@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "gortex": {
+      "type": "stdio",
+      "command": "/home/harsh/.local/bin/gortex",
+      "args": [
+        "mcp"
+      ],
+      "env": {}
+    }
+  }
+}
