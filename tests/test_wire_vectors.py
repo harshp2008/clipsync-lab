@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import struct
 import subprocess
 import sys
 from pathlib import Path
+
+import zlib
 
 import pytest
 from cryptography.fernet import Fernet
@@ -70,6 +74,46 @@ def test_state_frame_vector_decodes_and_decrypts(case: dict) -> None:
     )
     plaintext = GroupCipher(case["fernet_key"]).decrypt(body)
     assert decode_frame(plaintext).origin == "phone"
+
+
+def _png_rows(data: bytes) -> bytes:
+    """Concatenated IDAT data of a PNG, inflated."""
+    pos, idat = 8, b""
+    while pos < len(data):
+        (length,) = struct.unpack(">I", data[pos : pos + 4])
+        kind = data[pos + 4 : pos + 8]
+        if kind == b"IDAT":
+            idat += data[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+    return zlib.decompress(idat)
+
+
+@pytest.mark.parametrize("case", VECTORS["image_blobs"], ids=lambda c: c["name"])
+def test_image_blob_vector_is_a_real_png_through_the_whole_chain(case: dict) -> None:
+    key, version, body = decode_state_frame(raw(case["state_frame_b64"]))
+    assert key == "clipboard"
+    assert (version.wall_ms, version.counter, version.author) == (
+        case["wall_ms"],
+        case["counter"],
+        case["author"],
+    )
+    assert body == case["token"].encode("ascii")
+    made = Fernet(case["fernet_key"])._encrypt_from_parts(
+        raw(case["frame_b64"]), case["timestamp"], bytes.fromhex(case["nonce_hex"])
+    )
+    assert made == body
+    plaintext = GroupCipher(case["fernet_key"]).decrypt(body)
+    assert plaintext == raw(case["frame_b64"])
+    msg = decode_frame(plaintext)
+    data = msg.payload.data
+    assert (msg.origin, msg.seq, msg.msg_id) == (case["origin"], case["seq"], case["msg_id"])
+    assert (msg.payload.kind, msg.payload.mime) == ("image", case["mime"])
+    assert data == raw(case["body_b64"])
+    assert hashlib.sha256(data).hexdigest() == case["sha256"]
+    assert msg.content_hash == case["content_hash"]
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", data[16:24]) == (case["width"], case["height"])
+    assert len(_png_rows(data)) == case["height"] * (1 + 3 * case["width"])
 
 
 def test_control_vectors_decode() -> None:

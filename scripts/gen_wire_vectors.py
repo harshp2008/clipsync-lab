@@ -12,8 +12,11 @@ public, test-only value and must never be used for a real group.
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -44,6 +47,37 @@ TEST_TOKEN = "test-only-token-not-secret"
 TIMESTAMP = 1796400000
 # 1x1 PNG header bytes are enough: the protocol never decodes images.
 TINY_IMAGE = bytes.fromhex("89504e470d0a1a0a") + bytes(range(256))
+
+
+def stored_png(width: int, height: int) -> bytes:
+    """A real RGB PNG whose bytes do not depend on the zlib version.
+
+    The pixels go in stored (uncompressed) deflate blocks written by hand; only
+    CRC-32 and Adler-32 are computed, and those are fixed functions.
+    """
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)  # filter: none
+        for x in range(width):
+            raw += bytes(((x * 5 + y) % 256, (y * 7) % 256, (x * 3 + y * 2) % 256))
+    deflate = bytearray(b"\x78\x01")
+    for start in range(0, len(raw), 65535):
+        block = bytes(raw[start : start + 65535])
+        final = 1 if start + 65535 >= len(raw) else 0
+        deflate += bytes([final]) + struct.pack("<HH", len(block), len(block) ^ 0xFFFF) + block
+    deflate += struct.pack(">I", zlib.adler32(bytes(raw)) & 0xFFFFFFFF)
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", bytes(deflate))
+        + chunk(b"IEND", b"")
+    )
 
 
 def b64(data: bytes) -> str:
@@ -148,6 +182,51 @@ def state_cases() -> list[dict]:
     return cases
 
 
+def image_blob_cases() -> list[dict]:
+    """A real image through the whole chain, laptop -> phone: payload, plaintext
+    frame, Fernet with a fixed IV, state frame. The Kotlin test decrypts and checks
+    the pixels' header; it also re-encrypts and must get the same token."""
+    cases = []
+    for index, (width, height) in enumerate([(48, 32)]):
+        data = stored_png(width, height)
+        msg = ClipMessage(
+            origin="laptop",
+            seq=1796400001000 + index,
+            payload=image_payload(data, "image/png"),
+            msg_id=f"{0xB10B0000 + index:032x}",
+            created_at=1796400001.25,
+        )
+        plaintext = encode_frame(msg)
+        iv = bytes([0xC0 + index]) * 16
+        token = fernet_token(plaintext, iv)
+        version = StateVersion(wall_ms=1796400001000 + index, counter=0, author="laptop")
+        frame = encode_state_frame("clipboard", version, token.encode("ascii"))
+        cases.append(
+            {
+                "name": f"png_{width}x{height}",
+                "mime": "image/png",
+                "width": width,
+                "height": height,
+                "body_b64": b64(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "content_hash": msg.content_hash,
+                "origin": msg.origin,
+                "seq": msg.seq,
+                "msg_id": msg.msg_id,
+                "frame_b64": b64(plaintext),
+                "fernet_key": TEST_KEY,
+                "nonce_hex": iv.hex(),
+                "timestamp": TIMESTAMP,
+                "token": token,
+                "author": version.author,
+                "wall_ms": version.wall_ms,
+                "counter": version.counter,
+                "state_frame_b64": b64(frame),
+            }
+        )
+    return cases
+
+
 def beacon_case() -> dict:
     ts = 1796400000.123456
     datagram = encode_beacon(
@@ -177,6 +256,7 @@ def build() -> dict:
         "fernet": fernet_cases(),
         "messages": message_cases(),
         "state_frames": state_cases(),
+        "image_blobs": image_blob_cases(),
         "control": {
             "hello_default_group": encode_hello_message(
                 Hello(device_id="phone", name="Phone", will_hub=False)
