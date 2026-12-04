@@ -144,19 +144,27 @@ def _hermetic_xdg_state():
 
 # -- per-test hang guard ------------------------------------------------------
 #
-# A deadlocked test used to block the whole run with no output. Each test now has
-# a deadline: when it passes, every thread's stack is dumped and the process exits
-# non-zero. Stdlib only (pytest-timeout is not installed on the target machines).
-# Do not combine with pytest's ``faulthandler_timeout``: both use the same timer.
+# A deadlocked test used to block the whole run with no output. The process now
+# always has a deadline (per test, and around collection and exit): when it
+# passes, every thread's stack is dumped and the process exits non-zero. Stdlib
+# only (pytest-timeout is not installed on the target machines). Do not combine
+# with pytest's ``faulthandler_timeout``: both use the same timer.
 #
 # ``CLIPSYNC_TEST_TIMEOUT``    seconds per test (0 disables)
-# ``CLIPSYNC_HANG_DUMP_DIR``   also usable by nested pytest runs, whose stderr is
-#                              a pipe: the dump goes to a file there instead
+# ``CLIPSYNC_HANG_DUMP_DIR``   write the dump to a file there instead of stderr
+#                              (a nested pytest run's stderr is a pipe)
 
 _TEST_TIMEOUT_S = float(os.environ.get("CLIPSYNC_TEST_TIMEOUT", "90"))
 # These run a whole suite or the end-to-end smoke script in a subprocess.
 _SLOW_TESTS = {"test_g7_clean_shell_has_no_logging_noise": 360.0}
 _dump_file = None
+_deadline_s = _TEST_TIMEOUT_S
+
+
+def _arm(seconds: float) -> None:
+    """(Re)start the single process-wide dump-and-exit timer."""
+    if _TEST_TIMEOUT_S > 0 and _dump_file is not None:
+        faulthandler.dump_traceback_later(seconds, exit=True, file=_dump_file)
 
 
 def pytest_configure(config):
@@ -167,16 +175,26 @@ def pytest_configure(config):
     else:
         # Capture is suspended here, so this is the real stderr.
         _dump_file = os.fdopen(os.dup(sys.stderr.fileno()), "w")
+    _arm(_TEST_TIMEOUT_S)  # collection
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    timeout = _SLOW_TESTS.get(item.name, _TEST_TIMEOUT_S)
-    if _TEST_TIMEOUT_S <= 0 or _dump_file is None:
-        yield
-        return
-    faulthandler.dump_traceback_later(timeout, exit=True, file=_dump_file)
+    global _deadline_s
+    _deadline_s = _SLOW_TESTS.get(item.name, _TEST_TIMEOUT_S)
+    _arm(_deadline_s)
     try:
         yield
     finally:
-        faulthandler.cancel_dump_traceback_later()
+        _deadline_s = _TEST_TIMEOUT_S
+        _arm(_deadline_s)  # between tests and session teardown
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_exception_interact(node, call, report):
+    # pytest's own faulthandler plugin cancels the timer here (on every failure).
+    _arm(_deadline_s)
+
+
+def pytest_unconfigure(config):
+    _arm(_TEST_TIMEOUT_S)  # interpreter shutdown can hang too
