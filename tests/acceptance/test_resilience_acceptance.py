@@ -40,6 +40,7 @@ from clipsync.protocol import decode_frame, text_payload
 from clipsync.relay_server import RelayServer
 from clipsync.relay_transport import RelayTransport
 from clipsync.transport import TransportError
+from tests.ports import free_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "acceptance-resilience-token"
@@ -50,15 +51,6 @@ TOKEN = "acceptance-resilience-token"
 
 def relay_url(port: int) -> str:
     return f"ws://127.0.0.1:{port}/"
-
-
-def free_port() -> int:
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def write_toml(dirpath: Path, **values) -> Path:

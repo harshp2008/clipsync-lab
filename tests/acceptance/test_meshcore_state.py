@@ -48,6 +48,7 @@ from meshcore.config import GroupConfig, MeshConfig, PeerConfig, RelayConfig
 from meshcore.link import Link, relay_url
 from meshcore.messages import Hello
 from meshcore.node import Node, NodeError
+from tests.ports import free_port
 
 TOKEN = "state-channel-token"
 TOK_A = "state-channel-token-a"
@@ -67,16 +68,6 @@ QUIET = 0.3
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def free_port() -> int:
-    """Reserve an ephemeral loopback port for a node to listen on later."""
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 8.0, interval: float = 0.01) -> bool:

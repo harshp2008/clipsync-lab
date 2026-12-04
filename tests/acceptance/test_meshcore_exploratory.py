@@ -22,17 +22,9 @@ from clipsync.mesh_transport import NodeTransport
 from clipsync.protocol import text_payload
 from meshcore.config import MeshConfig, PeerConfig
 from meshcore.node import Node
+from tests.ports import free_port
 
 TOKEN = "phase2a-exploratory-token"
-
-
-def free_port() -> int:
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 8.0) -> bool:

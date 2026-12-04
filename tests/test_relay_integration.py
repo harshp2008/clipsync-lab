@@ -28,6 +28,7 @@ from clipsync.engine import SyncEngine
 from clipsync.protocol import image_payload, text_payload
 from clipsync.relay_server import RelayServer
 from clipsync.relay_transport import RelayTransport, relay_url
+from tests.ports import free_port
 
 TOKEN = "integration-test-secret-token"
 LOOPBACK = "127.0.0.1"
@@ -229,7 +230,7 @@ def test_encrypted_image_passthrough() -> None:
 def test_outbox_survives_relay_restart() -> None:
     """Outbox holds frame while relay is down; flushes exactly once on restart."""
     token = TOKEN
-    server = RelayServer(token=token, host=LOOPBACK, port=0)
+    server = RelayServer(token=token, host=LOOPBACK, port=free_port())
     server.start()
     port = server.port
 

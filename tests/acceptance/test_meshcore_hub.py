@@ -31,6 +31,7 @@ from meshcore.messages import (
     encode_roster,
 )
 from meshcore.node import Node
+from tests.ports import free_port
 
 TOKEN = "phase2a-acceptance-token"
 
@@ -43,16 +44,6 @@ CONNECT_TIMEOUT = 1.0
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def free_port() -> int:
-    """Reserve an ephemeral loopback port for a node to listen on later."""
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 6.0, interval: float = 0.01) -> bool:
