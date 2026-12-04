@@ -25,9 +25,14 @@ from meshcore.node import Node
 from tests.ports import free_port
 
 TOKEN = "phase2a-exploratory-token"
+# The copy must happen after the old hub dies and before the new one takes over.
+# That window is the debounce, which has to outlast a slow daemon.close() on a
+# loaded machine (0.2 s did not).
+FAILOVER_WINDOW_S = 5.0
+DEADLINE_S = 30.0
 
 
-def wait_until(predicate, timeout: float = 8.0) -> bool:
+def wait_until(predicate, timeout: float = DEADLINE_S) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -36,7 +41,7 @@ def wait_until(predicate, timeout: float = 8.0) -> bool:
     return bool(predicate())
 
 
-def pump_until(daemons, predicate, timeout: float = 8.0) -> bool:
+def pump_until(daemons, predicate, timeout: float = DEADLINE_S) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         for daemon in daemons:
@@ -75,8 +80,8 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
                     peers=peers,
                     heartbeat=0.02,
                     missed_pongs=2,
-                    probe_timeout=0.05,
-                    debounce=0.2,
+                    probe_timeout=1.0,
+                    debounce=FAILOVER_WINDOW_S,
                     reconnect_delay=0.02,
                     connect_timeout=1.0,
                 )
