@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import errno
 import json
 import logging
 import os
@@ -17,7 +18,9 @@ __all__ = [
     "DEFAULT_WS_PORT",
     "Address",
     "LastGoodStore",
+    "PortInUseError",
     "default_state_dir",
+    "describe_port_holder",
     "ordered_addresses",
     "parse_address",
 ]
@@ -28,6 +31,80 @@ ADDRESS_KINDS: tuple[str, ...] = ("tailnet", "lan", "hotspot", "static")
 DEFAULT_WS_PORT: int = 48765
 
 _KIND_RANKS: dict[str, int] = {kind: i for i, kind in enumerate(ADDRESS_KINDS)}
+
+
+class PortInUseError(OSError):
+    """A listen port is already taken. ``str()`` is one line fit for the user."""
+
+    def __init__(
+        self, port: int, proto: str, host: str, *, setting: str = "port"
+    ) -> None:
+        super().__init__(errno.EADDRINUSE, "address already in use")
+        self.port = port
+        self.proto = proto
+        holder = describe_port_holder(port, proto)
+        if holder is None:
+            holder = "an unknown process"
+        flag = "-ltnp" if proto == "tcp" else "-lunp"
+        self._message = (
+            f"port {port}/{proto} on {host} is already in use by {holder} "
+            "(perhaps a second clipsync, an MCP gateway or tailscale serve; "
+            f"check: sudo ss {flag} 'sport = :{port}'). "
+            f"Stop it or set a different '{setting}'."
+        )
+
+    def __str__(self) -> str:
+        return self._message
+
+
+def describe_port_holder(
+    port: int, proto: str = "tcp", *, proc_root: str = "/proc"
+) -> str | None:
+    """Best-effort name of whoever holds a local port (Linux), else None.
+
+    Reads only the kernel's socket tables and process names, never command lines,
+    which can carry tokens. Another user's process is reported by user name.
+    """
+    inodes: dict[str, int] = {}
+    for table in (proto, f"{proto}6"):
+        try:
+            lines = Path(proc_root, "net", table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split()
+            try:
+                local_port = int(fields[1].rsplit(":", 1)[1], 16)
+                state, uid, inode = fields[3], int(fields[7]), fields[9]
+            except (IndexError, ValueError):
+                continue
+            # 0A is LISTEN; UDP sockets have no listen state.
+            if local_port == port and (proto != "tcp" or state == "0A"):
+                inodes[f"socket:[{inode}]"] = uid
+    if not inodes:
+        return None
+
+    try:
+        pids = [name for name in os.listdir(proc_root) if name.isdigit()]
+    except OSError:
+        pids = []
+    for pid in pids:
+        try:
+            fd_dir = os.path.join(proc_root, pid, "fd")
+            for fd in os.listdir(fd_dir):
+                if os.readlink(os.path.join(fd_dir, fd)) in inodes:
+                    name = Path(proc_root, pid, "comm").read_text().split()
+                    return f"{' '.join(name)} (pid {pid})"
+        except OSError:
+            continue
+
+    uid = next(iter(inodes.values()))
+    try:
+        import pwd
+
+        return f"a process of user {pwd.getpwuid(uid).pw_name}"
+    except (ImportError, KeyError):
+        return f"a process of uid {uid}"
 
 
 @dataclass(frozen=True, eq=False)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
+import errno
 import hashlib
 import hmac
 import json
@@ -17,7 +18,7 @@ import threading
 import time
 from typing import Any, Callable, Iterable, Protocol
 
-from meshcore.addressing import Address
+from meshcore.addressing import Address, PortInUseError
 
 __all__ = [
     "BEACON_VERSION",
@@ -241,7 +242,15 @@ class _UdpDiscoverySocket:
         except OSError:
             pass
 
-        self._sock.bind(("", port))
+        try:
+            self._sock.bind(("", port))
+        except OSError as exc:
+            self._sock.close()
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            raise PortInUseError(
+                port, "udp", "0.0.0.0", setting="discovery_port"
+            ) from None
         self._closed = False
         self._lock = threading.Lock()
 

@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterable
 
 import websockets
 
+from meshcore.addressing import PortInUseError
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES, GroupConfig
 from meshcore.link import ws_auth_header, ws_is_closed, ws_serve
 from meshcore.coordination import (
@@ -426,6 +427,12 @@ class HubServer:
         self._loop = loop
         try:
             loop.run_until_complete(self._serve())
+        except BaseException as exc:
+            # start() waits on _started_event; never leave it waiting.
+            if not self._started_event.is_set():
+                self._start_error = exc
+                self._started_event.set()
+            raise
         finally:
             _cancel_pending_tasks(loop)
             with contextlib.suppress(Exception):
@@ -460,8 +467,10 @@ class HubServer:
                     )
                     break
                 except OSError as exc:
-                    if exc.errno != errno.EADDRINUSE or attempt == 19:
+                    if exc.errno != errno.EADDRINUSE:
                         raise
+                    if attempt == 19:
+                        raise PortInUseError(self._port, "tcp", self._host) from None
                     await asyncio.sleep(0.05)
             if self._server.sockets:
                 for sock in self._server.sockets:

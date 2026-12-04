@@ -12,6 +12,7 @@ import urllib.parse
 
 from meshcore.addressing import (
     LastGoodStore,
+    PortInUseError,
     default_state_dir,
     ordered_addresses,
     parse_address,
@@ -269,94 +270,105 @@ class Node:
             self._started = True
             self._stopped = False
 
-            if self._config.role == "relay":
-                relay_registers = {
-                    g.id: StateRegister(MAX_STATE_KEYS_PER_GROUP)
-                    for g in self._config.serve_groups
-                }
-                self._hub = HubServer(
-                    groups=self._config.serve_groups,
-                    host=self._config.bind,
-                    port=self._config.port,
-                    max_frame_bytes=self._config.max_frame_bytes,
-                    device_id=None,
-                    on_data=None,
-                    state_registers=relay_registers,
-                    wall_clock=time.time,
-                )
-                self._hub.start()
-                return
+            try:
+                self._start_services()
+            except BaseException:
+                # Leave nothing half-started: release the hub port and let a
+                # later start() try again instead of silently doing nothing.
+                self.stop()
+                raise
 
-            # Member role
-            # 1. Start hub server listener on bind:port
+    def _start_services(self) -> None:
+        if self._config.role == "relay":
+            relay_registers = {
+                g.id: StateRegister(MAX_STATE_KEYS_PER_GROUP)
+                for g in self._config.serve_groups
+            }
             self._hub = HubServer(
-                token=self._config.token,
+                groups=self._config.serve_groups,
                 host=self._config.bind,
                 port=self._config.port,
                 max_frame_bytes=self._config.max_frame_bytes,
-                device_id=self._config.device_id,
-                name=self._config.name,
-                perm=self._config.perm,
-                temp_rank=self._config.temp_rank,
-                will_hub=self._config.will_hub,
-                group_id=self._config.group_id,
-                on_data=self._on_hub_data,
-                state_registers={self._config.group_id: self._state_register},
-                wall_clock=self._wall_clock,
-                on_state_stat=self._record_state_stat,
-                on_state_won=self._on_hub_state_won,
+                device_id=None,
+                on_data=None,
+                state_registers=relay_registers,
+                wall_clock=time.time,
             )
             self._hub.start()
+            return
 
-            # 2. Start discovery (if enabled)
-            if self._config.discovery:
-                sock: DiscoverySocket | None = None
-                try:
-                    sock = (
-                        self._discovery_socket_factory()
-                        if self._discovery_socket_factory is not None
-                        else create_udp_socket(self._config.discovery_port)
-                    )
-                    self._discovery = Discovery(
-                        group_id=self._config.group_id,
-                        device_id=self._config.device_id,
-                        token=self._config.token,
-                        port=self._hub.port,
-                        socket=sock,
-                        peers={p.device_id for p in self._config.peers},
-                        # Discovery timestamps cross devices, so they must be wall
-                        # clock; the election clock is monotonic and stays there.
-                        clock=time.time,
-                        interval=self._config.discovery_interval,
-                        discovery_port=self._config.discovery_port,
-                        logger=logging.getLogger("meshcore.discovery"),
-                    )
-                    self._discovery.start()
-                except Exception as exc:
-                    logger.warning("Failed to start discovery: %s", exc)
-                    self._discovery = None
-                    if sock is not None:
-                        try:
-                            sock.close()
-                        except Exception:
-                            pass
+        # Member role
+        # 1. Start hub server listener on bind:port
+        self._hub = HubServer(
+            token=self._config.token,
+            host=self._config.bind,
+            port=self._config.port,
+            max_frame_bytes=self._config.max_frame_bytes,
+            device_id=self._config.device_id,
+            name=self._config.name,
+            perm=self._config.perm,
+            temp_rank=self._config.temp_rank,
+            will_hub=self._config.will_hub,
+            group_id=self._config.group_id,
+            on_data=self._on_hub_data,
+            state_registers={self._config.group_id: self._state_register},
+            wall_clock=self._wall_clock,
+            on_state_stat=self._record_state_stat,
+            on_state_won=self._on_hub_state_won,
+        )
+        self._hub.start()
 
-            # 3. Start election driver
-            preferred_id = self._config.relay.device_id if self._config.relay is not None else None
-            self._election = Election(
-                self_hello=self._config.hello(),
-                peers=self._config.peers,
-                ping=self._ping,
-                clock=self._clock if self._clock is not None else time.monotonic,
-                heartbeat=self._config.heartbeat,
-                missed_pongs=self._config.missed_pongs,
-                probe_timeout=self._config.probe_timeout,
-                debounce=self._config.debounce,
-                preferred_id=preferred_id,
-                on_hub_changed=self._handle_hub_changed,
-                logger=logging.getLogger("meshcore.election"),
-            )
-            self._election.start()
+        # 2. Start discovery (if enabled)
+        if self._config.discovery:
+            sock: DiscoverySocket | None = None
+            try:
+                sock = (
+                    self._discovery_socket_factory()
+                    if self._discovery_socket_factory is not None
+                    else create_udp_socket(self._config.discovery_port)
+                )
+                self._discovery = Discovery(
+                    group_id=self._config.group_id,
+                    device_id=self._config.device_id,
+                    token=self._config.token,
+                    port=self._hub.port,
+                    socket=sock,
+                    peers={p.device_id for p in self._config.peers},
+                    # Discovery timestamps cross devices, so they must be wall
+                    # clock; the election clock is monotonic and stays there.
+                    clock=time.time,
+                    interval=self._config.discovery_interval,
+                    discovery_port=self._config.discovery_port,
+                    logger=logging.getLogger("meshcore.discovery"),
+                )
+                self._discovery.start()
+            except PortInUseError:
+                raise  # a taken port is a setup mistake: fail loudly
+            except Exception as exc:
+                logger.warning("Failed to start discovery: %s", exc)
+                self._discovery = None
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
+
+        # 3. Start election driver
+        preferred_id = self._config.relay.device_id if self._config.relay is not None else None
+        self._election = Election(
+            self_hello=self._config.hello(),
+            peers=self._config.peers,
+            ping=self._ping,
+            clock=self._clock if self._clock is not None else time.monotonic,
+            heartbeat=self._config.heartbeat,
+            missed_pongs=self._config.missed_pongs,
+            probe_timeout=self._config.probe_timeout,
+            debounce=self._config.debounce,
+            preferred_id=preferred_id,
+            on_hub_changed=self._handle_hub_changed,
+            logger=logging.getLogger("meshcore.election"),
+        )
+        self._election.start()
 
     def stop(self) -> None:
         """Stop link, election, discovery, and hub server, and release listening port. Idempotent."""
@@ -373,14 +385,8 @@ class Node:
             discovery = self._discovery
             self._discovery = None
 
-            with self._link_lock:
-                link = self._link
-                self._link = None
-
             hub = self._hub
             self._hub = None
-            self._desired_hub = None
-            self._current_hub = None
 
         if election is not None:
             election.stop()

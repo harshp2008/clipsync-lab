@@ -19,6 +19,8 @@ import threading
 import time
 from typing import Any, Callable, Mapping, Sequence
 
+from meshcore.addressing import PortInUseError
+
 from .clipboard import (
     CLIPBOARD_FAILURES,
     ClipboardBackend,
@@ -587,6 +589,10 @@ def main(
             sys.stderr.write(f"Transport connection error: {exc}\n")
             daemon.close()
             return 1
+        except PortInUseError as exc:
+            sys.stderr.write(f"clipsync: {exc}\n")
+            daemon.close()
+            return 1
 
         try:
             stats = daemon.poll_once()
@@ -621,6 +627,9 @@ def main(
         daemon.run(stop_event=run_stop)
     except KeyboardInterrupt:
         pass
+    except PortInUseError as exc:
+        sys.stderr.write(f"clipsync: {exc}\n")
+        return 1
     finally:
         daemon.close()
 
