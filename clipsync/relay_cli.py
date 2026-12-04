@@ -24,7 +24,7 @@ class RelayConfig:
     """Configuration for the loopback WebSocket relay server."""
 
     token: str
-    port: int = 8765
+    port: int = 48765
     max_frame_bytes: int = RELAY_MAX_FRAME_BYTES
 
     def __post_init__(self) -> None:
@@ -131,8 +131,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--port",
         type=int,
-        default=8765,
-        help="Loopback TCP port to bind (default: 8765, 0 for ephemeral).",
+        default=48765,
+        help="Loopback TCP port to bind (default: 48765, 0 for ephemeral).",
     )
     parser.add_argument(
         "--max-frame-bytes",

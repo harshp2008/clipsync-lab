@@ -152,10 +152,10 @@ class MeshConfig:
     serve_groups: tuple[GroupConfig, ...] = ()
     relay: RelayConfig | None = None
     bind: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 48765
     peers: tuple[PeerConfig, ...] = ()
     discovery: bool = False
-    discovery_port: int = 8766
+    discovery_port: int = 48766
     discovery_interval: float = 5.0
     state_dir: str | None = None
     heartbeat: float = 10.0

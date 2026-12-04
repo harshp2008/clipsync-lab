@@ -61,8 +61,8 @@ def main() -> int:
     parser.add_argument(
         "--hub-port",
         type=int,
-        default=8765,
-        help="Hub port to advertise in outgoing beacons (default 8765)",
+        default=48765,
+        help="Hub port to advertise in outgoing beacons (default 48765)",
     )
     parser.add_argument(
         "--interval",

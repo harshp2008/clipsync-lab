@@ -25,7 +25,7 @@ __all__ = [
 logger = logging.getLogger("meshcore.addressing")
 
 ADDRESS_KINDS: tuple[str, ...] = ("tailnet", "lan", "hotspot", "static")
-DEFAULT_WS_PORT: int = 8765
+DEFAULT_WS_PORT: int = 48765
 
 _KIND_RANKS: dict[str, int] = {kind: i for i, kind in enumerate(ADDRESS_KINDS)}
 

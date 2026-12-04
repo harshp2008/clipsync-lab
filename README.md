@@ -4,7 +4,7 @@ Investigation + prototype for reliable **two-way clipboard sync (text and images
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
 Status: research complete; laptop-side app complete (resilient daemon, relay role,
-config, peer tool, 300 tests) and the packaged thing has been run as real daemon
+config, peer tool, 421 tests) and the packaged thing has been run as real daemon
 processes outside pytest (relay + two members on loopback). The phone side and any
 TV box are **not** implemented; deployment for the laptop is documented below. Items
 needing an account, the phone, or system changes are in
@@ -195,7 +195,7 @@ Phase 2b adds two independent mechanisms:
   remembered in `state_dir` (default `$XDG_STATE_HOME/meshcore`, usually
   `~/.local/state/meshcore`). A dead address costs at most its short timeout.
 - **Opt-in LAN discovery** (`discovery = true`, default **off**) using a stdlib UDP
-  beacon on `discovery_port` (default 8766). It only fills in a `lan` address for a
+  beacon on `discovery_port` (default 48766). It only fills in a `lan` address for a
   device id already listed in static `peers`; it never adds devices or changes the
   hub election. Beacons are HMAC-authenticated with the group token.
 
@@ -208,17 +208,17 @@ group_id = "family"
 token = "<long random token>"
 e2e_key_file = "family.key"      # required for any non-loopback address
 bind = "0.0.0.0"
-port = 8766                      # TCP hub port
+port = 48765                      # TCP hub port
 discovery = true
-discovery_port = 8766            # UDP; TCP and UDP 8766 do not collide
+discovery_port = 48766            # UDP; default UDP discovery port
 # state_dir = "~/.local/state/meshcore"   # default
 
 [[peers]]
 device_id = "phone"
 name = "Phone"
-address = "100.64.0.2:8765"      # optional old tailnet fallback
+address = "100.64.0.2:48765"      # optional old tailnet fallback
 addresses = [
-  { kind = "lan", host = "192.168.1.23", port = 8765 },
+  { kind = "lan", host = "192.168.1.23", port = 48765 },
 ]
 ```
 
@@ -250,8 +250,8 @@ python3 scripts/lan_check.py probe  --group family --token '<group token>'
 Both sides send their own authenticated beacons and listen. Each prints every beacon
 heard (source IP, device id, group, port) and the measured time to first sighting;
 after 20 s (`--duration`) each prints `PASS` (heard at least one valid beacon from the
-other device) or `FAIL`, and exits 0/1. Add `--port 8766` if you changed
-`discovery_port`, and `--hub-port 8765` to control the advertised WebSocket port.
+other device) or `FAIL`, and exits 0/1. Add `--port 48766` if you changed
+`discovery_port`, and `--hub-port 48765` to control the advertised WebSocket port.
 
 **Expected result:** within a second or two each side prints the other's source IP and
 `PASS` after 20 s. A `FAIL` with no beacons means broadcast/multicast is blocked or the
@@ -310,7 +310,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.config/clipsy
 chmod 600 ~/.config/clipsync/token.txt
 
 # loopback-only legacy relay
-clipsync-relay --token-file ~/.config/clipsync/token.txt --port 8765
+clipsync-relay --token-file ~/.config/clipsync/token.txt --port 48765
 
 # one poll, JSON statistics (legacy relay_url config)
 clipsync --config ~/.config/clipsync/config.toml --once
@@ -328,7 +328,7 @@ specifically need to exercise the peer tool.
 > **Warning:** this uses the real clipboard. Use non-sensitive content in a scratch
 > session, and do not run it while secrets may be copied.
 
-1. Start the relay: `clipsync-relay --token-file ~/.config/clipsync/token.txt --port 8765`.
+1. Start the relay: `clipsync-relay --token-file ~/.config/clipsync/token.txt --port 48765`.
 2. Run the daemon: `clipsync --config ~/.config/clipsync/config.toml`.
 3. Listen with the peer (save received images):
    `clipsync-peer --config ~/.config/clipsync/config.toml --device-id phone-test listen --output-dir ./received`

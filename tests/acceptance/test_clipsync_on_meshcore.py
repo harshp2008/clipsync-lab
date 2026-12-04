@@ -199,7 +199,7 @@ def test_a9_old_config_and_single_relay_still_work(tmp_path: Path) -> None:
     assert config.temp_rank is None
     assert config.will_hub is True
     assert config.bind == "127.0.0.1"
-    assert config.port == 8765
+    assert config.port == 48765
     # New config fields map into the meshcore config; old ones keep working.
     mesh = config.to_mesh_config()
     assert mesh.device_id == "laptop"

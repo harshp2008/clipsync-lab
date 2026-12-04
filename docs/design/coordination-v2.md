@@ -81,7 +81,7 @@ Implemented in phase 2b; the detailed contract is `docs/design/meshcore-lan.md`.
 - LAN discovery is opt-in (`discovery = true`, default off): each member sends a small
   HMAC-authenticated UDP beacon every 5 s to the subnet broadcast address, to
   `255.255.255.255` and to a fixed multicast group, and listens on a fixed UDP port
-  (`discovery_port`, default 8766). A beacon carries the group id, device id,
+  (`discovery_port`, default 48766). A beacon carries the group id, device id,
   WebSocket port, a timestamp and the mac; a wrong-group, bad-mac, stale (>30 s) or
   unknown-device beacon is ignored and counted. The sender's source IP is the address.
 - Discovery only supplies addresses for device ids already in static `peers`; it never

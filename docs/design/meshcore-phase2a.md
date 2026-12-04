@@ -67,7 +67,7 @@ class MeshConfig:
     temp_rank: int | None = None
     will_hub: bool = True
     bind: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 48765
     peers: tuple[PeerConfig, ...] = ()
     heartbeat: float = 10.0
     missed_pongs: int = 3
@@ -280,7 +280,7 @@ perm: int | None = None
 temp_rank: int | None = None
 will_hub: bool = True
 bind: str = "127.0.0.1"       # hub listen address (mesh mode only)
-port: int = 8765              # hub listen port (mesh mode only)
+port: int = 48765              # hub listen port (mesh mode only)
 peers: tuple[meshcore.config.PeerConfig, ...] = ()
 relay_url: str | None         # required only when peers is empty
 ```

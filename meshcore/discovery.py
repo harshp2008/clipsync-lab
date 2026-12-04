@@ -38,7 +38,7 @@ __all__ = [
 logger = logging.getLogger("meshcore.discovery")
 
 MULTICAST_GROUP: str = "239.255.76.67"
-DEFAULT_DISCOVERY_PORT: int = 8766
+DEFAULT_DISCOVERY_PORT: int = 48766
 BEACON_VERSION: int = 1
 DEFAULT_BEACON_INTERVAL: float = 5.0
 DEFAULT_MAX_AGE: float = 30.0

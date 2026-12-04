@@ -17,7 +17,7 @@ e2e_key = "CHANGE-ME-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 # Loopback is enough for this laptop plus the two-process smoke test.  For a real
 # phone, bind the laptop's tailnet/LAN address instead (and keep e2e_key set).
 bind = "127.0.0.1"
-port = 8766
+port = 48767
 poll_interval = 0.2
 
 # The default clipboard backend is auto (when clipboard_backend is unset or "auto").
@@ -35,7 +35,7 @@ poll_interval = 0.2
 # Preferred hub: the relay from examples/relay.toml.  If it is unreachable, the
 # members elect a hub among themselves and hand back when it returns.
 [relay]
-address = "ws://127.0.0.1:8765/"
+address = "ws://127.0.0.1:48765/"
 device_id = "relay"
 
 # One entry per other device in this group.  Replace the address with the
@@ -43,4 +43,4 @@ device_id = "relay"
 [[peers]]
 device_id = "phone"
 name = "Phone"
-address = "CHANGE-ME-phone-host:8766"
+address = "CHANGE-ME-phone-host:48768"

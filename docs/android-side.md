@@ -58,7 +58,7 @@ Intended invocation shape:
 # Intended server execution shape [UNTESTED]
 python3 -m clipsync.relay \
   --bind "<tailnet-ip>" \
-  --port 8765 \
+  --port 48765 \
   --auth-token "<pick-a-random-auth-token>" \
   --max-image-bytes 8388608
 ```

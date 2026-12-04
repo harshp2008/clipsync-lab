@@ -443,7 +443,7 @@ def test_daemon_main_connect_failure_returns_1(tmp_path: Path, capsys) -> None:
 
 
 def test_relay_config_validation() -> None:
-    assert RelayConfig(token=TOKEN).port == 8765
+    assert RelayConfig(token=TOKEN).port == 48765
     assert RelayConfig(token=TOKEN).max_frame_bytes == RELAY_MAX_FRAME_BYTES
     with pytest.raises(ValueError):
         RelayConfig(token="")

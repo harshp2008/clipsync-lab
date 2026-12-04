@@ -80,7 +80,7 @@ class DaemonConfig:
     serve_groups: tuple[GroupConfig, ...] = ()
     relay: RelayConfig | None = None
     bind: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 48765
     peers: tuple[PeerConfig, ...] = ()
     discovery: bool = False
     discovery_port: int = DEFAULT_DISCOVERY_PORT
@@ -357,7 +357,7 @@ def load_config(path: str | Path) -> DaemonConfig:
         bind = val.strip()
 
     # port
-    port: int = 8765
+    port: int = 48765
     if "port" in data and data["port"] is not None:
         val = data["port"]
         if isinstance(val, bool) or not isinstance(val, int) or not (0 <= val <= 65535):
