@@ -3,8 +3,8 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-04 by `2026-12-04-audit-and-plan.md` (branch
-`diag/clipsync-audit-2026-12-04`, base main 475b700).
+Last updated: 2026-12-04 by `2026-12-04-p0-websockets-and-ports.md` (branch
+`fix/p0-websockets-and-ports`, not merged).
 
 ## DONE (on main)
 
@@ -17,10 +17,15 @@ Last updated: 2026-12-04 by `2026-12-04-audit-and-plan.md` (branch
 * Smoke: PASS 1.88 s, 0 retries, failover 1.76 s (2026-12-04).
 * Gortex code graph installed + project MCP registered (2026-12-04).
 
+## DONE (on branch fix/p0-websockets-and-ports, not merged)
+
+* P0: websockets 10.4 and 15.0.1 both supported (B2); defaults TCP 48765 / UDP 48766
+  (B1); L8 uses port 0 (B3). 421 passed and smoke PASS in both environments
+  (2026-12-04; see B7/B8 for one flaky failure and one hang).
+
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
-- [ ] P0 websockets ≥14 API port, default ports → 48765/48766 + preflight, L8 port 0,
-      fix stale README/NEEDS_HUMAN (B1, B2, B3)
+- [ ] P0 leftovers: port-in-use preflight, stale NEEDS_HUMAN items; merge decision
 - [ ] Harsh: run Android test plan T0–T8 (docs/research/android-seamless-clipboard.md),
       **T2 first**
 - [ ] Harsh: approve the Gortex MCP server on next `claude` start in this repo
@@ -37,12 +42,13 @@ Last updated: 2026-12-04 by `2026-12-04-audit-and-plan.md` (branch
 
 | ID | Found | Summary | Where it started |
 |---|---|---|---|
-| B1 | 2026-12-04 | Default TCP 8765 taken by `mcpproxyd` on laptop **and** box; members always bind it | defaults in `meshcore/addressing.py:28`, `meshcore/config.py:155`, `clipsync/config.py:83,360` since integration/hub-election / integration/lan |
-| B2 | 2026-12-04 | Pre-14 websockets API (`extra_headers`, old `process_request`); fails on Debian trixie's 15.0.1 | `meshcore/link.py`, `meshcore/hub.py` (integration/hub-election); `pyproject.toml` unpinned |
-| B3 | 2026-12-04 | Test L8 binds fixed port 8765 | `tests/acceptance/test_meshcore_lan.py:963` (integration/lan) |
 | B4 | 2026-10-28 (H15) | Bearer token cleartext over `ws://` | `meshcore/link.py` |
 | B5 | design | Relay state memory-only (accepted) | meshcore-state design |
 | B6 | 2026-12-04 | Legacy single-relay path + duplicate crypto still present | `clipsync/relay_*`, `peer.py`, `crypto.py` |
+| B7 | 2026-12-04 | Test `free_port()` race: L5 failed once with Errno 98 | `tests/acceptance/test_meshcore_lan.py` |
+| B8 | 2026-12-04 | One full-suite run hung past 450 s (laptop env); no stack, not reproduced | unknown |
+
+Fixed on the branch 2026-12-04: B1, B2, B3.
 
 ## Decisions pending (Harsh)
 
@@ -60,3 +66,4 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 ## History
 
 * 2026-12-04 audit + plan run: created this file.
+* 2026-12-04 P0 run: websockets compat, new default ports, L8.

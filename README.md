@@ -357,7 +357,8 @@ tests use fake clipboards and a canned `CommandRunner`; nothing in the suite dri
 configs load and placeholders fail loudly, `gen_secrets.py` output/mode/overwrite
 behaviour, the real two-process smoke script (exit 0, under 60 s, no stray children),
 the systemd units parse and name a real entry point, the `file` backend is opt-in,
-and the previous 300 tests still collect. The full total is **307 passed**.
+and the previous 300 tests still collect. The full suite is currently **421 tests**
+and runs on websockets 10.4 through 15.
 
 The meshcore election probe is a real authenticated WebSocket connect followed by an
 immediate close, bounded by the configured `probe_timeout`; it does not change another
