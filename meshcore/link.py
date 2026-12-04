@@ -6,10 +6,10 @@ import asyncio
 import collections
 import contextlib
 import threading
+from http import HTTPStatus
 from typing import Any, Callable
 
 import websockets
-from websockets.client import WebSocketClientProtocol
 
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES
 from meshcore.messages import (
@@ -21,6 +21,80 @@ from meshcore.messages import (
     encode_leaving,
     unwrap_data_envelope,
 )
+
+# -- websockets compatibility -------------------------------------------------
+#
+# Every difference between the legacy API (10.4, Ubuntu's package) and the
+# ``websockets.asyncio`` API (13+, Debian trixie ships 15.0.1) is handled here;
+# hub.py imports these helpers. They live in this module because the frozen
+# dependency tests allow websockets imports only in hub.py and link.py.
+
+try:
+    from websockets.asyncio.client import connect as _ws_connect
+    from websockets.asyncio.server import serve as _ws_serve
+
+    _NEW_API = True
+except ImportError:  # websockets < 13
+    _ws_connect = websockets.connect
+    _ws_serve = websockets.serve
+    _NEW_API = False
+
+# websockets 15 started honouring proxy environment variables. The hub is always
+# a direct LAN/tailnet/loopback peer, and older releases never used a proxy.
+_NO_PROXY: dict[str, Any] = (
+    {"proxy": None} if int(websockets.__version__.split(".")[0]) >= 15 else {}
+)
+
+
+def ws_connect(url: str, token: str, **kwargs: Any) -> Any:
+    """Open a client connection authenticated with a Bearer ``token``."""
+    headers = {"Authorization": f"Bearer {token}"}
+    if _NEW_API:
+        return _ws_connect(url, additional_headers=headers, **_NO_PROXY, **kwargs)
+    return _ws_connect(url, extra_headers=headers, **kwargs)
+
+
+def ws_serve(
+    handler: Callable[..., Any],
+    *,
+    authorize: Callable[[str | None], bool],
+    **kwargs: Any,
+) -> Any:
+    """Serve ``handler``, answering 403 when ``authorize(header)`` is false."""
+    if _NEW_API:
+
+        def process_request(connection: Any, request: Any) -> Any:
+            if authorize(request.headers.get("Authorization")):
+                return None
+            return connection.respond(HTTPStatus.FORBIDDEN, "")
+
+    else:
+
+        async def process_request(path: str, request_headers: Any) -> Any:
+            if authorize(request_headers.get("Authorization")):
+                return None
+            return (HTTPStatus.FORBIDDEN, [], b"")
+
+    return _ws_serve(handler, process_request=process_request, **kwargs)
+
+
+def ws_auth_header(ws: Any) -> str:
+    """Return the Authorization header of a server-side connection."""
+    headers = ws.request.headers if _NEW_API else ws.request_headers
+    return headers.get("Authorization", "")
+
+
+def ws_is_open(ws: Any) -> bool:
+    """True while the connection is in the OPEN state."""
+    state = getattr(ws, "state", None)
+    return state is not None and state.name == "OPEN"
+
+
+def ws_is_closed(ws: Any) -> bool:
+    """True once the connection is in the CLOSED state."""
+    state = getattr(ws, "state", None)
+    return state is not None and state.name == "CLOSED"
+
 
 __all__ = [
     "Link",
@@ -62,9 +136,9 @@ def probe_hub(url: str, token: str, timeout: float) -> bool:
     probe has one named seam and its timeout is easy to test.
     """
     async def _connect_and_close() -> None:
-        ws = await websockets.connect(
+        ws = await ws_connect(
             url,
-            extra_headers={"Authorization": f"Bearer {token}"},
+            token,
             max_size=DEFAULT_MAX_FRAME_BYTES,
             ping_interval=None,
             open_timeout=timeout,
@@ -126,7 +200,7 @@ class Link:
 
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
-        self._ws: WebSocketClientProtocol | None = None
+        self._ws: Any = None
         self._send_lock: asyncio.Lock | None = None
         self._connected_event = threading.Event()
         self._connect_error: BaseException | None = None
@@ -143,7 +217,7 @@ class Link:
         return (
             self._connected
             and ws is not None
-            and getattr(ws, "open", False)
+            and ws_is_open(ws)
             and not self._closed
         )
 
@@ -316,7 +390,7 @@ class Link:
         assert self._send_lock is not None
         async with self._send_lock:
             ws = self._ws
-            if ws is None or not getattr(ws, "open", False):
+            if ws is None or not ws_is_open(ws):
                 raise LinkError("Link is disconnected")
             await ws.send(text)
 
@@ -324,7 +398,7 @@ class Link:
         assert self._send_lock is not None
         async with self._send_lock:
             ws = self._ws
-            if ws is None or not getattr(ws, "open", False):
+            if ws is None or not ws_is_open(ws):
                 raise LinkError("Link is disconnected")
             await ws.send(frame)
 
@@ -358,14 +432,13 @@ class Link:
 
     async def _connection_loop(self) -> None:
         first_attempt = True
-        extra_headers = {"Authorization": f"Bearer {self._token}"}
 
         while not self._closed:
             ws = None
             try:
-                ws = await websockets.connect(
+                ws = await ws_connect(
                     self._url,
-                    extra_headers=extra_headers,
+                    self._token,
                     max_size=self._max_frame_bytes,
                     ping_interval=None,
                     open_timeout=self._connect_timeout,

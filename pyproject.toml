@@ -7,7 +7,7 @@ name = "clipsync-lab"
 version = "0.1.0"
 description = "Two-way clipboard sync prototype (text + images) for GNOME Wayland <-> Android"
 requires-python = ">=3.11"
-dependencies = ["cryptography>=41", "websockets"]
+dependencies = ["cryptography>=41", "websockets>=10.4,<16"]
 
 [project.scripts]
 clipsync = "clipsync.daemon:main"

@@ -14,9 +14,9 @@ import time
 from typing import Any, Callable, Iterable
 
 import websockets
-from websockets.server import WebSocketServer
 
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES, GroupConfig
+from meshcore.link import ws_auth_header, ws_is_closed, ws_serve
 from meshcore.coordination import (
     MAX_CLOCK_AHEAD_S,
     MAX_STATE_KEYS_PER_GROUP,
@@ -134,7 +134,7 @@ class HubServer:
         self._running: bool = False
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
-        self._server: WebSocketServer | None = None
+        self._server: Any = None
         self._stop_event: asyncio.Event | None = None
         self._clients: dict[Any, asyncio.Queue[bytes | str]] = {}
         self._hello_by_ws: dict[Any, Hello] = {}
@@ -378,7 +378,7 @@ class HubServer:
                 if (
                     self._group_by_ws.get(other_ws) == group_id
                     and other_ws in self._state_capable_ws
-                    and not getattr(other_ws, "closed", False)
+                    and not ws_is_closed(other_ws)
                     and not self._already_sent_state(other_ws, key, version)
                 ):
                     other_queue.put_nowait(frame)
@@ -390,7 +390,7 @@ class HubServer:
         wrapped: bytes | None = None
         with self._clients_lock:
             for ws, queue in list(self._clients.items()):
-                if self._group_by_ws.get(ws) == target_group and not getattr(ws, "closed", False):
+                if self._group_by_ws.get(ws) == target_group and not ws_is_closed(ws):
                     if ws in self._hello_by_ws:
                         if wrapped is None:
                             wrapped = wrap_data_envelope(self._device_id, payload)
@@ -417,7 +417,7 @@ class HubServer:
             for ws, hello in list(self._hello_by_ws.items()):
                 if self._group_by_ws.get(ws) == group_id:
                     queue = self._clients.get(ws)
-                    if queue is not None and not getattr(ws, "closed", False):
+                    if queue is not None and not ws_is_closed(ws):
                         queue.put_nowait(roster_msg)
 
     def _run_loop(self) -> None:
@@ -434,21 +434,13 @@ class HubServer:
             self._loop = None
 
     async def _serve(self) -> None:
-        async def process_request(
-            path: str, request_headers: Any
-        ) -> tuple[HTTPStatus, list[tuple[str, str]], bytes] | None:
-            auth = request_headers.get("Authorization")
+        def authorize(auth: str | None) -> bool:
             if not isinstance(auth, str) or not auth.startswith("Bearer "):
-                return (HTTPStatus.FORBIDDEN, [], b"")
+                return False
             token_candidate = auth[7:]
-            matched = False
-            for g in self._groups:
-                if hmac.compare_digest(token_candidate, g.token):
-                    matched = True
-                    break
-            if not matched:
-                return (HTTPStatus.FORBIDDEN, [], b"")
-            return None
+            return any(
+                hmac.compare_digest(token_candidate, g.token) for g in self._groups
+            )
 
         try:
             # A test (or a real restart) may bind the same fixed port immediately
@@ -458,11 +450,11 @@ class HubServer:
             # startup failure; a genuinely occupied port still raises after ~1 s.
             for attempt in range(20):
                 try:
-                    self._server = await websockets.serve(
+                    self._server = await ws_serve(
                         self._handler,
+                        authorize=authorize,
                         host=self._host,
                         port=self._port,
-                        process_request=process_request,
                         max_size=self._max_frame_bytes,
                         ping_interval=None,
                     )
@@ -514,7 +506,7 @@ class HubServer:
             pass
 
     async def _handler(self, ws: Any, *args: Any) -> None:
-        auth = getattr(ws, "request_headers", {}).get("Authorization", "")
+        auth = ws_auth_header(ws)
         token_candidate = auth[7:] if isinstance(auth, str) and auth.startswith("Bearer ") else ""
         bound_group_id: str | None = None
         for g in self._groups:
@@ -582,7 +574,7 @@ class HubServer:
                                         other_ws != ws
                                         and self._group_by_ws.get(other_ws) == bound_group_id
                                         and other_ws in self._state_capable_ws
-                                        and not getattr(other_ws, "closed", False)
+                                        and not ws_is_closed(other_ws)
                                         and not self._already_sent_state(
                                             other_ws, key, version
                                         )
@@ -621,7 +613,7 @@ class HubServer:
                             if (
                                 other_ws != ws
                                 and self._group_by_ws.get(other_ws) == bound_group_id
-                                and not getattr(other_ws, "closed", False)
+                                and not ws_is_closed(other_ws)
                             ):
                                 if other_ws in self._hello_by_ws:
                                     if wrapped is None:
@@ -687,7 +679,7 @@ class HubServer:
                                         other_ws != ws
                                         and self._group_by_ws.get(other_ws) == bound_group_id
                                         and other_ws not in self._hello_by_ws
-                                        and not getattr(other_ws, "closed", False)
+                                        and not ws_is_closed(other_ws)
                                     ):
                                         other_queue.put_nowait(message)
         except websockets.exceptions.ConnectionClosed:

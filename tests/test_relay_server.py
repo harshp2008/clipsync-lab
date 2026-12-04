@@ -19,13 +19,28 @@ from typing import Callable
 
 import pytest
 import websockets
-from websockets.exceptions import ConnectionClosed, InvalidStatusCode
+from websockets.exceptions import ConnectionClosed
 
+from meshcore import link
+from meshcore.link import ws_is_closed, ws_is_open
 from clipsync.protocol import MAX_IMAGE_BYTES
 from clipsync.relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
 
 TOKEN = "unit-test-relay-token"
 LOOPBACK = "127.0.0.1"
+_HEADER_KWARG = "additional_headers" if link._NEW_API else "extra_headers"
+_REFUSED = websockets.exceptions.InvalidStatus if link._NEW_API else websockets.exceptions.InvalidStatusCode
+
+
+def _connect(url: str, headers: dict[str, str] | None = None, **kwargs):
+    """websockets.connect with the header keyword of the installed release."""
+    if headers is not None:
+        kwargs[_HEADER_KWARG] = headers
+    return websockets.connect(url, **kwargs)
+
+
+def _status(exc: Exception) -> int:
+    return exc.response.status_code if link._NEW_API else exc.status_code
 
 
 def _ws_url(port: int) -> str:
@@ -159,8 +174,8 @@ def test_handshake_auth_valid_token() -> None:
     with RelayServer(token=TOKEN) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
-            async with websockets.connect(url, extra_headers=_auth_headers()) as ws:
-                assert not ws.closed
+            async with _connect(url, _auth_headers()) as ws:
+                assert ws_is_open(ws)
                 assert await _wait_until(lambda: len(server._clients) == 1)
 
         asyncio.run(_test())
@@ -171,10 +186,10 @@ def test_handshake_auth_missing_token_refused() -> None:
     with RelayServer(token=TOKEN) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
-            with pytest.raises(InvalidStatusCode) as exc_info:
-                async with websockets.connect(url):
+            with pytest.raises(_REFUSED) as exc_info:
+                async with _connect(url):
                     pass
-            assert exc_info.value.status_code == 403
+            assert _status(exc_info.value) == 403
             assert len(server._clients) == 0
 
         asyncio.run(_test())
@@ -191,10 +206,10 @@ def test_handshake_auth_wrong_token_refused() -> None:
                 {"Authorization": TOKEN},
             ]
             for headers in bad_headers:
-                with pytest.raises(InvalidStatusCode) as exc_info:
-                    async with websockets.connect(url, extra_headers=headers):
+                with pytest.raises(_REFUSED) as exc_info:
+                    async with _connect(url, headers):
                         pass
-                assert exc_info.value.status_code == 403
+                assert _status(exc_info.value) == 403
                 assert len(server._clients) == 0
 
         asyncio.run(_test())
@@ -209,8 +224,8 @@ def test_forwarding_verbatim_and_no_echo() -> None:
         async def _test() -> None:
             url = _ws_url(server.port)
             headers = _auth_headers()
-            async with websockets.connect(url, extra_headers=headers) as ws_a:
-                async with websockets.connect(url, extra_headers=headers) as ws_b:
+            async with _connect(url, headers) as ws_a:
+                async with _connect(url, headers) as ws_b:
                     assert await _wait_until(lambda: len(server._clients) == 2)
 
                     # Non-JSON byte frame with nulls and high bytes
@@ -250,12 +265,8 @@ def test_oversize_frame_closes_offender_with_1009() -> None:
             url = _ws_url(server.port)
             headers = _auth_headers()
 
-            async with websockets.connect(
-                url, extra_headers=headers, max_size=None
-            ) as ws_bystander:
-                async with websockets.connect(
-                    url, extra_headers=headers, max_size=None
-                ) as ws_offender:
+            async with _connect(url, headers, max_size=None) as ws_bystander:
+                async with _connect(url, headers, max_size=None) as ws_offender:
                     assert await _wait_until(lambda: len(server._clients) == 2)
 
                     oversize_data = b"M" * (limit + 64)
@@ -269,17 +280,15 @@ def test_oversize_frame_closes_offender_with_1009() -> None:
 
                     # Offender is closed with 1009
                     await asyncio.wait_for(ws_offender.wait_closed(), timeout=2.0)
-                    assert ws_offender.closed
+                    assert ws_is_closed(ws_offender)
                     assert ws_offender.close_code == 1009
 
                 # Bystander was not dropped and received nothing from the offender
-                assert not ws_bystander.closed
+                assert ws_is_open(ws_bystander)
                 assert ws_bystander.close_code is None
 
                 # Server remains operational; legal frame forwards successfully
-                async with websockets.connect(
-                    url, extra_headers=headers, max_size=None
-                ) as ws_legal:
+                async with _connect(url, headers, max_size=None) as ws_legal:
                     assert await _wait_until(lambda: len(server._clients) == 2)
 
                     legal_data = b"legal frame within 256 bytes"
@@ -302,9 +311,9 @@ def test_stop_drops_connected_clients() -> None:
     try:
         async def _test() -> None:
             url = _ws_url(server.port)
-            ws = await websockets.connect(url, extra_headers=_auth_headers())
+            ws = await _connect(url, _auth_headers())
             try:
-                assert not ws.closed
+                assert ws_is_open(ws)
                 assert await _wait_until(lambda: len(server._clients) == 1)
 
                 # Stop server in a worker thread so client event loop can process close frame
@@ -312,7 +321,7 @@ def test_stop_drops_connected_clients() -> None:
 
                 # Client is closed promptly with 1001 (Server shutdown)
                 await asyncio.wait_for(ws.wait_closed(), timeout=2.0)
-                assert ws.closed
+                assert ws_is_closed(ws)
                 assert ws.close_code == 1001
             finally:
                 with contextlib.suppress(Exception):
