@@ -48,6 +48,8 @@ from .clipboard import (
 from .config import ConfigError, DaemonConfig, ensure_no_placeholders, load_config
 from .crypto import Codec, FernetCodec
 from .engine import SyncEngine, SyncStats
+from .imagefit import MESH_IMAGE_BYTES
+from .protocol import MAX_IMAGE_BYTES
 from .relay_transport import RelayTransport
 from .transport import Transport, TransportError
 
@@ -395,9 +397,12 @@ def build_clipboard(config: DaemonConfig) -> ClipboardBackend:
         if config.clipboard_file is None:
             raise ValueError("clipboard_backend='file' requires clipboard_file")
         return FileClipboardBackend(config.clipboard_file)
+    # A mesh state value holds less than the wire protocol allows: bigger images
+    # are shrunk on read.
+    limit = MESH_IMAGE_BYTES if config.uses_meshcore() else MAX_IMAGE_BYTES
     if backend == "xclip":
-        return XclipClipboardBackend()
-    return WlClipboardBackend()
+        return XclipClipboardBackend(max_image_bytes=limit)
+    return WlClipboardBackend(max_image_bytes=limit)
 
 
 def check_clipboard_backend(

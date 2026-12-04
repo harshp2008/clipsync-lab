@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping, Protocol, runtime_checkable
 
 from .config import ConfigError
+from .imagefit import ImageShrinker
 from .protocol import (
     MAX_IMAGE_BYTES,
     MAX_TEXT_BYTES,
@@ -337,8 +338,14 @@ class WlClipboardBackend:
     why the prototype ships a fake backend and a pluggable transport.
     """
 
-    def __init__(self, runner: CommandRunner | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        *,
+        max_image_bytes: int = MAX_IMAGE_BYTES,
+    ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._shrinker = ImageShrinker(max_image_bytes)
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -371,9 +378,7 @@ class WlClipboardBackend:
         if not raw:
             return None
         if mime.startswith("image/"):
-            if len(raw) > MAX_IMAGE_BYTES:
-                raise PayloadTooLarge(f"image is {len(raw)} bytes")
-            return image_payload(raw, mime)
+            return image_payload(*self._shrinker.fit(raw, mime))
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -492,8 +497,14 @@ class XclipClipboardBackend:
     READ_TIMEOUT = _XCLIP_READ_TIMEOUT
     WRITE_TIMEOUT = _XCLIP_WRITE_TIMEOUT
 
-    def __init__(self, runner: CommandRunner | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        *,
+        max_image_bytes: int = MAX_IMAGE_BYTES,
+    ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._shrinker = ImageShrinker(max_image_bytes)
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -547,9 +558,7 @@ class XclipClipboardBackend:
         if not raw:
             return None
         if target.lower().startswith("image/"):
-            if len(raw) > MAX_IMAGE_BYTES:
-                raise PayloadTooLarge(f"image is {len(raw)} bytes")
-            return image_payload(raw, target.lower())
+            return image_payload(*self._shrinker.fit(raw, target.lower()))
         if len(raw) > MAX_TEXT_BYTES:
             raise PayloadTooLarge("text payload is too large")
         try:
