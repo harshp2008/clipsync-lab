@@ -4,9 +4,10 @@ Investigation + prototype for reliable **two-way clipboard sync (text and images
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
 Status: research complete; laptop-side app complete (resilient daemon, relay role,
-config, peer tool, 442 tests) and the packaged thing has been run as real daemon
-processes outside pytest (relay + two members on loopback). The phone side and any
-TV box are **not** implemented; deployment for the laptop is documented below. Items
+config, peer tool, 460 tests) and the packaged thing has been run as real daemon
+processes outside pytest (relay + two members on loopback). An Android
+spike ([`android/`](android/README.md)) builds but has never run on a device; no TV box
+is set up; deployment for the laptop is documented below. Items
 needing an account, the phone, or system changes are in
 [`docs/orchestrator/NEEDS_HUMAN.md`](docs/orchestrator/NEEDS_HUMAN.md).
 
@@ -368,7 +369,7 @@ tests use fake clipboards and a canned `CommandRunner`; nothing in the suite dri
 configs load and placeholders fail loudly, `gen_secrets.py` output/mode/overwrite
 behaviour, the real two-process smoke script (exit 0, under 60 s, no stray children),
 the systemd units parse and name a real entry point, the `file` backend is opt-in,
-and the previous 300 tests still collect. The full suite is currently **442 tests**
+and the previous 300 tests still collect. The full suite is currently **460 tests**
 and runs on websockets 10.4 through 15.
 
 The meshcore election probe is a real authenticated WebSocket connect followed by an

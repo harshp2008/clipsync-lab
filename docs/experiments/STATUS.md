@@ -3,8 +3,8 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-04 by `2026-12-04-p0c-restart-loop-and-sigterm.md` (branch
-`fix/p0c-restart-loop-and-sigterm`, not merged).
+Last updated: 2026-12-04 by `2026-12-04-android-spike.md` (branch
+`feat/android-spike`, not merged).
 
 ## DONE (on main)
 
@@ -40,16 +40,28 @@ Last updated: 2026-12-04 by `2026-12-04-p0c-restart-loop-and-sigterm.md` (branch
 * SIGTERM during startup (B9) fixed in the daemon and in the test.
 * 442 tests. 10 consecutive clean runs on 3.12 and on 3.13.
 
+## DONE (on branch feat/android-spike, on top of P0c, not merged)
+
+* B11's two timing flakes fixed (tests only). 460 tests. 10 consecutive clean runs on 3.12 and on 3.13, run alone.
+* Android design, wire format, device test plan, cross-language vectors.
+* Android spike in `android/`: builds a debug APK; 15 Kotlin tests pass, 1 skipped
+  without the interop script; interop with the Python hub passes on loopback. **Never
+  run on a device or emulator.**
+
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
-- [ ] Fix test timing in the G3 failover and exploratory "window missed" tests (B11)
+- [ ] Harsh: run docs/research/android-device-tests.md on the phone, **step 8 first**
+      (background copy reaches the laptop within 2 s)
+- [ ] Fix B14 (stopping hub accepts reconnects)
+- [ ] Android: hub failback and discovery, "too large" notice, age limit on the hub's
+      stored value, QR setup
 - [ ] Harsh: run Android test plan T0–T8 (docs/research/android-seamless-clipboard.md),
       **T2 first**
 - [ ] Harsh: approve the Gortex MCP server on next `claude` start in this repo
-- [ ] P1 Android v0 laptop→phone (Kotlin, meshcore client, Fernet)
-- [ ] P2 phone→laptop hands-free (Shizuku helper)
+- [ ] P1 Android v0 laptop→phone (built, not yet run on the phone)
+- [ ] P2 phone→laptop hands-free (Shizuku helper built, not yet run on the phone)
 - [ ] P3 installer + relay on TV box (needs decision D3)
 - [ ] P4 images both ways
 - [ ] P5 hotspot/offline profile + challenge-response auth (B4)
@@ -65,19 +77,24 @@ Last updated: 2026-12-04 by `2026-12-04-p0c-restart-loop-and-sigterm.md` (branch
 | B5 | design | Relay state memory-only (accepted) | meshcore-state design |
 | B6 | 2026-12-04 | Legacy single-relay path + duplicate crypto still present | `clipsync/relay_*`, `peer.py`, `crypto.py` |
 | B10 | 2026-12-04 | A stuck client can keep the hub port bound after `HubServer.stop()` returns | `meshcore/hub.py` |
-| B11 | 2026-12-04 | Load flakes: G3 failover (50 ms test probe timeout), exploratory "window missed" (test timing), A7 partition (cause unknown) | acceptance tests |
+| B11 | 2026-12-04 | Load flake left: A7 partition (cause unknown). G3 and exploratory parts fixed 2026-12-04 (spike) | acceptance tests |
 | B12 | 2026-12-04 | One 300 s G7 stall before the fix, no stack; not seen again | unknown |
 | B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | unknown |
+| B14 | 2026-12-04 | websockets 10.4: a stopping `HubServer` still accepts reconnects, so `stop()` waits its full 5 s and members rejoin the dying hub | `meshcore/hub.py` |
+| B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost (the state channel, which the daemon uses, resends) | `meshcore/link.py` |
 
 Fixed on branches 2026-12-04: B1, B2, B3 (P0); B7, B8 (P0b); B9 (P0c).
 
 ## Decisions pending (Harsh)
 
-* D1 Android approach: Shizuku helper (re-arm after phone reboot) — recommended.
-* D2 Own Android app vs ClipCascade — recommended: own app.
 * D3 OK to apt-install `python3-websockets` + `python3-cryptography` and add a `clipsync`
   system user on the TV box in a later run — recommended: yes.
-* D4 Mom's phone: tile/share only vs full Shizuku setup — recommended: tile first.
+
+## Decided (2026-12-04)
+
+* D1 Shizuku helper, one tap to restart it after a phone reboot.
+* D2 Own Android app.
+* D4 Mom's phone: one-tap Quick Settings tiles.
 
 ## Stale items in docs/orchestrator/NEEDS_HUMAN.md (resolved by evidence 2026-12-04)
 
@@ -90,3 +107,4 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 * 2026-12-04 P0 run: websockets compat, new default ports, L8.
 * 2026-12-04 P0b run: deadlock fix, port preflight, test port race, hang guard.
 * 2026-12-04 P0c run: SIGTERM startup race, restart limits, discovery port warning.
+* 2026-12-04 Android spike: flake fixes, wire vectors, design, Android skeleton.
