@@ -94,11 +94,19 @@ Phone → laptop, `clip/ImageCodec.kt` with the policy in `clip/ImageFit.kt`:
 * The helper reads at most 48 MiB from another app; the app decodes at most 24 MP
   (bigger sources are subsampled).
 
-The laptop writes what it gets (`image/png` or `image/jpeg`) with xclip. Checked on the
-laptop 2026-12-05 (GNOME 46 Wayland): both round-trip byte for byte through xclip, and
-Wayland apps see them (wl-paste). Laptop → phone images over about 6.29 MB are still
-not sent (the laptop does not shrink them); a to-do. A "too large" notification is
-also a to-do.
+The laptop writes what it gets with xclip up to 1,000,000 bytes and with `wl-copy`
+above that: xclip 0.13 cannot serve about 1 MiB or more, readers hang (bug B19, found
+and fixed 2026-12-05). Checked on the laptop (GNOME 46 Wayland): images from 17 KB to
+6 MB round-trip byte for byte, and Wayland apps see them (wl-paste).
+
+Laptop → phone: an image over 6,000,000 bytes is shrunk on read (`clipsync/imagefit.py`,
+the same attempt order as `ImageFit.kt`; Pillow). The limit equals the phone's on
+purpose, so the phone never re-encodes what it received and sends it back. The laptop's
+own clipboard keeps the original. A "too large" notification is still a to-do.
+
+Not handled: a GIF or WebP copied on the laptop is re-encoded by the phone when it
+reads its own clipboard back, and comes back to the laptop as PNG (seen in the code,
+not on a device; bug B20).
 
 ## 5. Reconnect and offline
 
@@ -177,6 +185,7 @@ Later: QR code. The token still crosses `ws://` in clear (bug B4); content does 
 | Shizuku helper, foreground service, notification | Ran on the phone 2026-12-05: text both ways |
 | Image provider, laptop → phone image | Ran on the phone 2026-12-05 (old build): image arrived on the phone clipboard |
 | Image read in the helper (shell identity), conversion, debug clip activity | Built, unit tested where pure; **not run on the phone** |
+| Debug configure activity (`scripts/phone_configure.py`) | Compiled; **not run on the phone** |
 | Tiles, invisible activity, boot receiver, Keystore, setup screen | Setup screen used on the phone; tiles and boot **never run** |
 | Election / failback, discovery | Designed only |
 | QR setup, "too large" notice, age limit on the stored value, "Never sleeping" prompt | Designed only |

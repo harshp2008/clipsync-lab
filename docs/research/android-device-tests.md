@@ -4,6 +4,29 @@ Run 2026-12-05 on the A55: steps 1–9 passed for text; step 14 (images) failed 
 laptop and is fixed in a build that has **not run on the phone yet**: do "Images" at the
 end. Use **throwaway text** and test images, never a real password or private photo.
 
+## Status (updated 2026-12-05, run `2026-12-05-phone-verify-and-b17`)
+
+That run could not reach the phone (not on USB), so **nothing below was newly verified
+on the phone**. "Passed" means Harsh's earlier 2026-12-05 test, with the old build.
+
+| Step | State |
+|---|---|
+| 1 Build | Passed; rebuilt this run |
+| 2 Secrets and config | Done earlier; config still loads |
+| 3 Laptop daemon | Passed (old run) |
+| 4–6 Install, Shizuku, configure | Passed with the old build. **Redo once** with the new APK (uninstalled since) |
+| 7 Laptop → phone text | Passed (old build) |
+| 8 Phone → laptop, other app in front | Passed for text (old build). Not repeated with the new build |
+| 9 No loop | Passed (old build) |
+| 10 Screen off | Not run |
+| 11 Swiped away | Not run |
+| 12 Hub down and back | Not run |
+| 13 Sensitive clip | Not run |
+| 14 Images | Laptop → phone passed (old build). Phone → laptop **not verified** |
+| 15 Reboot | Not run |
+| 16 Mom mode | Not run |
+| 17 Battery | Not run |
+
 Replace `PHONE` with `ip:port` from Developer options → Wireless debugging (the port
 changes), `LAPTOP_IP` with the laptop's Wi-Fi address. Both on the same Wi-Fi. Run
 laptop commands from the repository root. Note PASS/FAIL per step.
@@ -66,7 +89,14 @@ adb shell pidof shizuku_server
 ```
 Expected: a number.
 
-**6. Configure the app.** To paste the token and key, use scrcpy with Ctrl+V, then
+**6. Configure the app.** With a debug build, from the laptop (the daemon config of
+step 2; the token and key are not printed):
+```bash
+python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial RZCX809Y0FT
+```
+Expected log: `clipsync: debug config saved, sync started`. Then open clipsync once, tap
+"Allow Shizuku" and allow notifications. (Not yet run on a phone. If it fails, type the
+values as below.) To paste the token and key, use scrcpy with Ctrl+V, then
 **close scrcpy** (it syncs the clipboard itself and would fake every result below).
 Address `ws://LAPTOP_IP:48765/`, device id `phone`, group `family-a`. Tap "Save and
 start background sync", allow notifications, tap "Allow Shizuku" and allow.
@@ -150,26 +180,21 @@ Record the app's estimated mAh. Also note whether One UI ever stopped it.
 
 ## Images (2026-12-05 build)
 
-**A. One-time reinstall (needed once).** The APK on the phone was signed with a
-throwaway key that no longer exists, so `adb install -r` of any new build fails with a
-signature error. Builds now always use `~/.android/debug.keystore`, so this is the
-last time. Uninstalling deletes the app's saved settings: have the token and key
-ready (`~/.config/clipsync/phone-test.toml`).
+**A. Install the new build.** The old app (wrong signing key, B16) has been
+uninstalled, so this is a fresh install. Builds always use `~/.android/debug.keystore`.
 ```bash
-adb uninstall app.clipsync.android
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
-```bash
-adb install android/app/build/outputs/apk/debug/app-debug.apk
-```
-Then step 6 again (scrcpy paste, close scrcpy, Save and start, **Allow Shizuku again**).
-Expected log: `clipsync-helper: listening`.
+Then step 6 again (**Allow Shizuku again**). Expected log: `clipsync-helper: listening`.
 
 **B. Test images without a real app (debug build only).**
 ```bash
 adb shell am start -n app.clipsync.android/.DebugClipActivity --es variant uri
 ```
 Variants: `uri` (Chrome/Gallery shape), `raw`, `rawuri`, `html` (Samsung Notes shape),
-`htmluri`, `text`; add `--es format jpeg` or `webp`, `--ei width 3000 --ei height 3000`.
+`htmluri`, `richtext` (formatted text, no image), `text`; add `--es format jpeg` or
+`webp`, `--ei width 3000 --ei height 3000`. (`html` and `htmluri` crashed before
+2026-12-05's second build: HTML needs a plain text beside it.)
 Expected for `uri`:
 ```
 clipsync: debug image: image/png, N bytes
@@ -182,6 +207,16 @@ clipsync: phone clip taken: image/png, N bytes
 and on the laptop `xclip -selection clipboard -t TARGETS -o` lists `image/png`. With
 `--es format webp` the app line is `image converted: image/webp … -> image/png …`.
 If a line says `shell open failed` or `image read failed`, send me that line.
+
+Other variants (byte counts differ):
+
+* `raw`: as `uri`, `clip seen: items=1 types=[image/png] #0{uri=content://app.clipsync.android.clips text=no html=no}`.
+* `html`: `clip seen: items=1 types=[text/html] #0{uri=none text=0ch html=…ch img=1}`,
+  `image read: content://app.clipsync.android.clips (from html) …`, then as `uri`.
+* `richtext`: `clip seen: items=1 types=[text/html] #0{uri=none text=…ch html=…ch img=0}`,
+  `clipboard changed: text/plain, N bytes`, `phone clip taken: text/plain, N bytes`.
+* An HTML clip with neither a `content://` image nor text logs
+  `nothing to forward: no readable image and no text`.
 
 **C. Real apps (the four checks).** Watch `adb logcat -v time -s clipsync clipsync-helper`.
 Laptop check after each phone copy: `xclip -selection clipboard -t TARGETS -o`.
@@ -203,6 +238,14 @@ Laptop check after each phone copy: `xclip -selection clipboard -t TARGETS -o`.
    then the echo `clipsync-helper: clipboard changed: image/png, N bytes`,
    `clipsync: image kept: …`, `not sent (echo, repeat or too large)`. In a WhatsApp chat,
    long-press the message box → Paste: the image preview opens. Repeat in Samsung Notes.
+
+5. Big laptop image (B17): copy a PNG over 6,000,000 bytes on the laptop. The daemon
+   logs `image shrunk to fit: image/png N bytes WxH -> image/jpeg M bytes WxH`, the
+   phone logs `hub clip received: image/jpeg, M bytes`, and the laptop clipboard still
+   holds the original.
+6. Big phone image → laptop (B19): `--ei width 3000 --ei height 3000`, or a photo over
+   1 MB. `xclip -selection clipboard -t TARGETS -o` must answer at once and the image
+   must paste.
 
 Report any app that refuses, with the log lines.
 

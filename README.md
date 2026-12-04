@@ -133,6 +133,16 @@ To give out-of-the-box reliability without requiring manual edits:
 # clipboard_backend = "xclip"
 ```
 
+Two limits on images:
+
+- A mesh member shrinks a copied image over 6,000,000 bytes before sending it (PNG,
+  then JPEG with falling quality, then smaller). This needs Pillow (`python3-pil`);
+  without it the image is not sent and the log says why. Smaller images are untouched.
+- `xclip` cannot serve about 1 MiB or more: pasting hangs. On a Wayland session the
+  `xclip` backend therefore writes anything over 1,000,000 bytes with `wl-copy`
+  (package `wl-clipboard`). A plain X11 session still uses `xclip` and is untested
+  above that size.
+
 The daemon refuses to start with a clear config error (exit code 2) if the selected
 backend's programs are missing or if `DISPLAY` is unset for `"xclip"`. At run time no
 clipboard read/write failure takes the daemon down: it logs a WARNING at most once per

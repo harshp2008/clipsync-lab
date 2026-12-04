@@ -104,7 +104,7 @@ the wire `v` must go to 2. Decide before P8.
 | Text | 1,000,000 UTF-8 bytes, not empty |
 | Image in the protocol | 8 MiB raw |
 | State value (the whole plaintext frame) | 8 MiB |
-| **Image that fits through the mesh** | about 6.29 MB raw; the app uses **6,000,000** |
+| **Image that fits through the mesh** | about 6.29 MB raw; the app and the laptop both use **6,000,000** and shrink bigger ones before sending (the laptop since B17). The wire format is unchanged |
 
 ## 8. LAN discovery (not implemented in Kotlin yet)
 
