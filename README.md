@@ -4,7 +4,7 @@ Investigation + prototype for reliable **two-way clipboard sync (text and images
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
 Status: research complete; laptop-side app complete (resilient daemon, relay role,
-config, peer tool, 436 tests) and the packaged thing has been run as real daemon
+config, peer tool, 442 tests) and the packaged thing has been run as real daemon
 processes outside pytest (relay + two members on loopback). The phone side and any
 TV box are **not** implemented; deployment for the laptop is documented below. Items
 needing an account, the phone, or system changes are in
@@ -199,9 +199,16 @@ Phase 2b adds two independent mechanisms:
   device id already listed in static `peers`; it never adds devices or changes the
   hub election. Beacons are HMAC-authenticated with the group token.
 
-If the hub port (TCP) or the discovery port (UDP) is already taken, the daemon,
-`clipsync-relay` and `scripts/lan_check.py` exit 1 with one line naming the port and
-the holder. Two clipsync instances of the same user may share the discovery port.
+If the hub port (TCP) is already taken, the daemon and `clipsync-relay` print one
+line naming the port and the holder and exit with code **3** (the `deploy/` units do
+not restart on it). If only the discovery port (UDP) is taken, the daemon logs one
+warning and runs **without LAN discovery**; the hub still works over its TCP port and
+the configured (for example Tailscale) addresses. `scripts/lan_check.py`, which only
+tests discovery, still fails with exit 1. Two clipsync instances of the same user may
+share the discovery port.
+
+Daemon exit codes: 0 clean stop, 1 transport or startup error, 2 config or
+command-line error, 3 listen port already in use.
 
 A member config for a hotspot (no internet, no Tailscale) can look like this:
 
@@ -361,7 +368,7 @@ tests use fake clipboards and a canned `CommandRunner`; nothing in the suite dri
 configs load and placeholders fail loudly, `gen_secrets.py` output/mode/overwrite
 behaviour, the real two-process smoke script (exit 0, under 60 s, no stray children),
 the systemd units parse and name a real entry point, the `file` backend is opt-in,
-and the previous 300 tests still collect. The full suite is currently **436 tests**
+and the previous 300 tests still collect. The full suite is currently **442 tests**
 and runs on websockets 10.4 through 15.
 
 The meshcore election probe is a real authenticated WebSocket connect followed by an

@@ -6,6 +6,7 @@ real default ports. No clipboard is touched.
 
 from __future__ import annotations
 
+import logging
 import errno
 import os
 import socket
@@ -315,19 +316,30 @@ def test_node_with_a_taken_hub_port_fails_and_can_start_later(tmp_path: Path) ->
         node.stop()
 
 
-def test_node_with_a_taken_discovery_port_releases_the_hub_port(
+def test_node_with_a_taken_discovery_port_runs_without_discovery(
     tmp_path: Path, taken_udp: int
 ) -> None:
     port = free_port()
     node = Node(
         _node_config(tmp_path, port=port, discovery=True, discovery_port=taken_udp)
     )
-    with pytest.raises(PortInUseError) as caught:
+    # Own handler: caplog misses it when an earlier test reconfigured logging.
+    messages: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: messages.append(record.getMessage())
+    logging.getLogger("meshcore.node").addHandler(handler)
+    try:
         node.start()
-    assert caught.value.proto == "udp"
-    with socket.socket() as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        probe.bind(("127.0.0.1", port))
+        assert wait_until(lambda: node.is_hub)
+        assert node.discovery is None
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            pass
+    finally:
+        logging.getLogger("meshcore.node").removeHandler(handler)
+        node.stop()
+    warnings = [m for m in messages if "LAN discovery is off" in m]
+    assert len(warnings) == 1, messages
+    assert_one_line_port_error(warnings[0], taken_udp, "udp")
 
 
 def _write(path: Path, text: str) -> Path:
@@ -336,7 +348,7 @@ def _write(path: Path, text: str) -> Path:
 
 
 @pytest.mark.parametrize("extra_args", [[], ["--once"]], ids=["run", "once"])
-def test_member_daemon_exits_1_with_one_line(
+def test_member_daemon_exits_3_with_one_line(
     tmp_path: Path, taken_tcp: int, extra_args: list[str]
 ) -> None:
     config = _write(
@@ -360,14 +372,14 @@ def test_member_daemon_exits_1_with_one_line(
         text=True,
         timeout=30,
     )
-    assert result.returncode == 1, result.stderr
+    assert result.returncode == 3, result.stderr
     assert "Traceback" not in result.stderr
     lines = [line for line in result.stderr.splitlines() if "already in use" in line]
     assert len(lines) == 1, result.stderr
     assert_one_line_port_error(lines[0], taken_tcp, "tcp")
 
 
-def test_relay_daemon_exits_1_with_one_line(tmp_path: Path, taken_tcp: int) -> None:
+def test_relay_daemon_exits_3_with_one_line(tmp_path: Path, taken_tcp: int) -> None:
     config = _write(
         tmp_path / "relay.toml",
         'device_id = "relay"\n'
@@ -387,7 +399,7 @@ def test_relay_daemon_exits_1_with_one_line(tmp_path: Path, taken_tcp: int) -> N
         text=True,
         timeout=30,
     )
-    assert result.returncode == 1, result.stderr
+    assert result.returncode == 3, result.stderr
     assert "Traceback" not in result.stderr
     lines = [line for line in result.stderr.splitlines() if "already in use" in line]
     assert len(lines) == 1, result.stderr
@@ -395,7 +407,7 @@ def test_relay_daemon_exits_1_with_one_line(tmp_path: Path, taken_tcp: int) -> N
 
 def test_relay_cli_reports_one_line(capsys, taken_tcp: int) -> None:
     config = relay_cli.RelayConfig(token=TOKEN, port=taken_tcp)
-    assert relay_cli.run_relay(config) == 1
+    assert relay_cli.run_relay(config) == 3
     assert_one_line_port_error(capsys.readouterr().err, taken_tcp, "tcp")
 
 

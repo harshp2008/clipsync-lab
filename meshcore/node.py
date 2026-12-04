@@ -12,7 +12,6 @@ import urllib.parse
 
 from meshcore.addressing import (
     LastGoodStore,
-    PortInUseError,
     default_state_dir,
     ordered_addresses,
     parse_address,
@@ -342,10 +341,10 @@ class Node:
                     logger=logging.getLogger("meshcore.discovery"),
                 )
                 self._discovery.start()
-            except PortInUseError:
-                raise  # a taken port is a setup mistake: fail loudly
             except Exception as exc:
-                logger.warning("Failed to start discovery: %s", exc)
+                # Discovery is optional (a taken UDP port included): the hub still
+                # works over its TCP port and the configured peer addresses.
+                logger.warning("LAN discovery is off, continuing without it: %s", exc)
                 self._discovery = None
                 if sock is not None:
                     try:
