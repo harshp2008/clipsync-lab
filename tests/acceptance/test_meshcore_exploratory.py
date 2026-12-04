@@ -103,6 +103,9 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
 
         # Kill the hub, then copy while the replacement is still being elected.
         daemons[0].close()
+        # n2's link thread may not have processed the close yet; a publish before
+        # it has is written to a dead socket and is gone (event channel, no resend).
+        assert wait_until(lambda: not nodes[2].connected)
         during_failover = text_payload("copied during the failover window")
         clips[2].set_payload(during_failover)
         assert nodes[1].hub_id != "n1", "new hub was already up; window missed"
