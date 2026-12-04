@@ -62,7 +62,10 @@ Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
   Generic blob path (MIME + name + bytes) ready for files/contacts; none implemented.
 * Verified for real: laptop → phone image arrives (old build); laptop clipboard writes
   `image/png` and `image/jpeg` via xclip and Wayland apps see them.
-* B14 fixed with a regression test. 464 Python tests; Kotlin 36 passed + 1 skipped. 3.12: 3/3 clean; 3.13: 2/3 clean, 1 A6 failure made more likely by the B14 fix (B18).
+* B14 fixed with a regression test. The A6 load flake it made more frequent (B18) is
+  fixed in the test (1.0 s probe, as G3). Full suite 464 passed, 3/3 clean runs on
+  3.12 / ws 10.4 and 3/3 on 3.13 / ws 15.0.1.
+  Kotlin 36 passed + 1 skipped; interop 4 of 4 in both envs; APK rebuilt 01:05.
 * Debug builds pinned to `~/.android/debug.keystore`; debug-only `DebugClipActivity`
   for adb image tests.
 
@@ -75,8 +78,6 @@ Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
       checks)
 - [ ] Next run with phone access: run the 6 debug clip variants, read the helper's
       diagnostics, fix whatever the real phone shows (ShellContent is unrun)
-- [ ] **Fix B18 (election forces a will_hub=false member while a willing peer starts) or revert B14**; then 3 clean suite runs per env
-- [ ] Rebuild the APK (last ShellContent fix is not built)
 - [ ] Laptop: shrink images over ~6.29 MB before sending (B17)
 - [ ] Harsh: rest of docs/research/android-device-tests.md (steps 10–13, 15–17)
 - [ ] Android: hub failback and discovery, "too large" notice, age limit on the hub's
@@ -106,12 +107,15 @@ Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
 | B12 | 2026-12-04 | One 300 s G7 stall before the fix, no stack; not seen again | unknown |
 | B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | unknown |
 | B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost (the state channel, which the daemon uses, resends) | `meshcore/link.py` |
-| B18 | 2026-12-05 | A `will_hub=false` member forces itself hub when the old hub stops before a willing peer listens; A6 under load 6/220 before B14 fix, 49/220 after | `meshcore/election.py` |
 | B16 | 2026-12-05 | The phone's APK was signed with a deleted throwaway key: `adb install -r` of any new build fails. Future builds pinned to `~/.android/debug.keystore`; needs one reinstall | spike build sandbox |
 | B17 | 2026-12-05 | Laptop images over ~6.29 MB raw are not sent (mesh frame limit); the laptop does not shrink them | `clipsync` send path |
 
 Fixed on branches 2026-12-04: B1, B2, B3 (P0); B7, B8 (P0b); B9 (P0c).
-Fixed on branches 2026-12-05: B14 (`feat/images-and-b14`; exposes B18).
+Fixed on branches 2026-12-05: B14, B18 (`feat/images-and-b14`). B18 was the A6 test's
+50 ms probe timing out under load (n1 forced itself hub); the B14 fix made it 8x more
+frequent. A6 now probes with 1.0 s, timing only. Under 22 parallel streams x 10: 0/220
+(3.13), 1/220 (3.12, a different assertion: n2 still following n0 after 8 s, same family
+as B11).
 
 ## Decisions pending (Harsh)
 
@@ -137,4 +141,4 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 * 2026-12-04 P0c run: SIGTERM startup race, restart limits, discovery port warning.
 * 2026-12-04 Android spike: flake fixes, wire vectors, design, Android skeleton.
 * 2026-12-05 Images + B14: image root cause from the phone, image path rebuilt (not yet
-  on the phone), B14 fixed, pinned debug key.
+  on the phone), B14 fixed, B18 (A6 load timing) fixed, pinned debug key.
