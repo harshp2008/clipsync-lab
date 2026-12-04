@@ -3,8 +3,8 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
-`feat/images-and-b14`, not merged).
+Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
+`feat/phone-verify-b17`, not merged).
 
 ## DONE (on main)
 
@@ -69,16 +69,30 @@ Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
 * Debug builds pinned to `~/.android/debug.keystore`; debug-only `DebugClipActivity`
   for adb image tests.
 
+## DONE (on branch feat/phone-verify-b17, on top of images-and-b14, not merged)
+
+* **Phone checks not done: the phone was not on USB.** Phone → laptop images are still
+  unverified.
+* B17 fixed: laptop images over 6,000,000 bytes are shrunk before sending. Checked on
+  the real laptop clipboard with a loopback peer, not with the phone.
+* B19 found and fixed: images over about 1 MiB written with xclip stuck the laptop
+  clipboard; they are now written with `wl-copy`.
+* Debug configure intent (`scripts/phone_configure.py`); `html`/`htmluri` debug clip
+  variants fixed; `richtext` added. None run on a device.
+* 486 passed 3/3 on 3.12; 480 passed + 6 skipped (no Pillow) 3/3 on 3.13. Kotlin 37
+  passed + 1 skipped; interop 4 of 4 in both envs; APK rebuilt 01:39.
+
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
-- [ ] **Harsh: one-time uninstall + reinstall of the app** (B16), then the "Images"
-      section of docs/research/android-device-tests.md (debug intent, then the 4 real-app
-      checks)
-- [ ] Next run with phone access: run the 6 debug clip variants, read the helper's
-      diagnostics, fix whatever the real phone shows (ShellContent is unrun)
-- [ ] Laptop: shrink images over ~6.29 MB before sending (B17)
+- [x] Harsh: uninstall the old app (B16)
+- [ ] **Next run with the phone on USB:** install the new APK, `phone_configure.py`,
+      allow Shizuku, run the debug clip variants, read the helper's diagnostics, fix
+      whatever the real phone shows (ShellContent is unrun)
+- [ ] Harsh: the real-app checks in "Images" of docs/research/android-device-tests.md
+- [x] Laptop: shrink oversize images before sending (B17, 2026-12-05)
+- [ ] Keep GIF/WebP from coming back as PNG (B20)
 - [ ] Harsh: rest of docs/research/android-device-tests.md (steps 10–13, 15–17)
 - [ ] Android: hub failback and discovery, "too large" notice, age limit on the hub's
       stored value, QR setup
@@ -89,7 +103,7 @@ Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
 - [ ] P2 phone→laptop hands-free (text passed on the phone 2026-12-05, other app in front)
 - [ ] P3 installer + relay on TV box (needs decision D3)
 - [ ] P4 images both ways (built 2026-12-05; laptop → phone seen on the phone; phone →
-      laptop waiting for the reinstall)
+      laptop waiting for a phone run)
 - [ ] P5 hotspot/offline profile + challenge-response auth (B4)
 - [ ] P6 mom's group
 - [ ] P7 delete legacy relay path, duplicate crypto; archive merged branches
@@ -108,9 +122,11 @@ Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
 | B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | unknown |
 | B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost (the state channel, which the daemon uses, resends) | `meshcore/link.py` |
 | B16 | 2026-12-05 | The phone's APK was signed with a deleted throwaway key: `adb install -r` of any new build fails. Future builds pinned to `~/.android/debug.keystore`; needs one reinstall | spike build sandbox |
-| B17 | 2026-12-05 | Laptop images over ~6.29 MB raw are not sent (mesh frame limit); the laptop does not shrink them | `clipsync` send path |
+| B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device) | Android `ImageFit` |
 
 Fixed on branches 2026-12-04: B1, B2, B3 (P0); B7, B8 (P0b); B9 (P0c).
+Fixed on `feat/phone-verify-b17` 2026-12-05: B17, B19 (xclip cannot serve about 1 MiB
+or more; present on every earlier branch with the xclip backend, `main` included).
 Fixed on branches 2026-12-05: B14, B18 (`feat/images-and-b14`). B18 was the A6 test's
 50 ms probe timing out under load (n1 forced itself hub); the B14 fix made it 8x more
 frequent. A6 now probes with 1.0 s, timing only. Under 22 parallel streams x 10: 0/220
@@ -142,3 +158,5 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 * 2026-12-04 Android spike: flake fixes, wire vectors, design, Android skeleton.
 * 2026-12-05 Images + B14: image root cause from the phone, image path rebuilt (not yet
   on the phone), B14 fixed, B18 (A6 load timing) fixed, pinned debug key.
+* 2026-12-05 Phone verify + B17: phone not on USB; B17 fixed, B19 (stuck clipboard on
+  large images) found and fixed, debug configure intent.
