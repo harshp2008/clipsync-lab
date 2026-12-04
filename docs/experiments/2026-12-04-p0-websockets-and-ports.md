@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Date | 2026-12-04 |
-| Start / end | 15:22:27 / about 15:50 +05:30 |
+| Start / end | 15:22:27 / 15:46 +05:30 |
 | Model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort medium |
 | Prompt | CC-clipsync-p0-websockets-and-ports |
 | Branch | `fix/p0-websockets-and-ports` from `diag/clipsync-audit-2026-12-04` @ `a21c096`. Not merged, not pushed |
