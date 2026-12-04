@@ -409,6 +409,10 @@ def wl_clipboard_available() -> bool:
 
 _XCLIP_READ_TIMEOUT = 2.0
 _XCLIP_WRITE_TIMEOUT = 3.0
+# xclip 0.13 cannot hand out more than one X request's worth of data (just under
+# 1 MiB here): above that every paste hangs and the clipboard is stuck until the
+# xclip process dies (bug B19).
+XCLIP_MAX_WRITE_BYTES = 1_000_000
 
 # X selection targets -> the text MIME type clipsync puts on the wire.
 _TEXT_TARGET_ALIASES: dict[str, str] = {
@@ -486,6 +490,9 @@ def _xclip_write_target(mime: str) -> str:
 class XclipClipboardBackend:
     """X11/XWayland clipboard backend based on ``xclip``.
 
+    On a Wayland session anything over :data:`XCLIP_MAX_WRITE_BYTES` is written with
+    ``wl-copy`` instead (reading it back through xclip works).
+
     Selected with ``clipboard_backend = "xclip"`` on GNOME Wayland sessions where
     the compositor has no data-control protocol.  NOT EXECUTED IN THIS RUN: every
     test drives ``runner`` with canned output, so no real xclip call is made.
@@ -502,9 +509,13 @@ class XclipClipboardBackend:
         runner: CommandRunner | None = None,
         *,
         max_image_bytes: int = MAX_IMAGE_BYTES,
+        env: Mapping[str, str] | None = None,
+        which: Callable[[str], str | None] | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._shrinker = ImageShrinker(max_image_bytes)
+        self._env = env
+        self._which = which
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -574,12 +585,25 @@ class XclipClipboardBackend:
         data = payload.text.encode("utf-8") if payload.kind == "text" else payload.data
         if data is None:  # pragma: no cover - ClipPayload validates this
             raise ClipboardError("payload has no data to write")
-        rc, _out, err = self._run(
-            self.build_write_command(target), data, timeout=self.WRITE_TIMEOUT
-        )
+        argv = self.build_write_command(target)
+        if len(data) > XCLIP_MAX_WRITE_BYTES and self._on_wayland():
+            lookup = shutil.which if self._which is None else self._which
+            if lookup("wl-copy") is None:
+                raise ClipboardError(
+                    f"{len(data)} bytes is more than xclip can serve; "
+                    "install wl-clipboard"
+                )
+            argv = WlClipboardBackend.build_write_command(payload.mime)
+        rc, _out, err = self._run(argv, data, timeout=self.WRITE_TIMEOUT)
         if rc != 0:
             detail = err.decode("utf-8", "replace").strip()[:200]
-            raise ClipboardError(f"xclip -i exited {rc}" + (f": {detail}" if detail else ""))
+            raise ClipboardError(
+                f"{argv[0]} exited {rc}" + (f": {detail}" if detail else "")
+            )
+
+    def _on_wayland(self) -> bool:
+        environ = os.environ if self._env is None else self._env
+        return bool(str(environ.get("WAYLAND_DISPLAY") or "").strip())
 
 
 def xclip_unavailable_reason(
