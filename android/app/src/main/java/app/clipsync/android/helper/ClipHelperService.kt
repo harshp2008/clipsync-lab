@@ -133,6 +133,5 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
     private companion object {
         const val TAG = "clipsync-helper"
         const val SHELL_PACKAGE = "com.android.shell"
-        const val SHELL_UID = 2000
     }
 }

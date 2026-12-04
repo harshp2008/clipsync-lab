@@ -81,6 +81,19 @@ body                       Fernet token, ASCII
   the hash, the state header fields and the Fernet bytes are exact.
 * **`seq` must keep rising for one `origin`, across restarts and across several senders
   on one device**, or receivers drop the clip as stale. Use `max(now_ms, last + 1)`.
+
+**Images (2026-12-05): no wire change.** The phone sends only `image/png` or
+`image/jpeg`; it converts anything else (WebP, GIF, HEIC, oversize) before sending.
+The laptop writes the received type as is (xclip `-t image/png` or `-t image/jpeg`).
+Vector: `image_blobs` in the vector file is a real 48x32 PNG through the whole chain.
+
+**Later kinds (files, contacts): reserved, not implemented.** The apps already move a
+generic blob (MIME type, bytes, optional name). The planned payload is
+`{"kind":"file","mime":…,"name":…,"data_b64":…}` (a vCard is a file with
+`text/vcard`), hashed like an image with the name added to the hash prefix. Today's
+receivers reject an unknown `kind` as invalid and drop the clip, so a sender must
+only send it to devices that announce support (a `hello` field, to be designed) or
+the wire `v` must go to 2. Decide before P8.
 * Receivers also drop their own `origin`, a repeated `id`, and content already on their
   clipboard.
 

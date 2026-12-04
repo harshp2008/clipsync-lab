@@ -4,11 +4,14 @@ Wire details: [android-wire-format.md](android-wire-format.md). Device checks:
 [../research/android-device-tests.md](../research/android-device-tests.md).
 
 Decisions already made: own app; one tap in Shizuku after a reboot is fine; mom's phone
-gets Quick Settings tiles instead of the hands-free setup. Text and images only.
+gets Quick Settings tiles instead of the hands-free setup. Text and images only; files
+and contacts later on the same blob path.
 
 Evidence from the real phone (A55, Android 16, One UI 8.0.5): scrcpy 5.0.1 read the
-clipboard in the background with no taps, so a shell-UID process can do it. **This
-app's own helper has not run on any device.**
+clipboard in the background with no taps, so a shell-UID process can do it. On
+2026-12-05 this app's helper ran on the phone: text both ways passed, phone → laptop
+with another app in front. Images failed phone → laptop; the fix (below) is built but
+**not yet run on the phone** (see `docs/experiments/2026-12-05-images-and-b14.md`).
 
 ## 1. Two processes
 
@@ -32,15 +35,34 @@ the app. Reading uses a `ClipboardManager` built on a context that names
 approach scrcpy takes).
 
 Clips cross the binder through a pipe: a binder transaction cannot hold 1 MB of text
-or an image.
+or an image. What crosses is a generic blob: MIME type, optional name, bytes.
+
+**Reading a copied image.** Apps copy an image as a `content://` URI of their own
+provider (Chrome, Gallery) or inside HTML (Samsung Notes); the clipboard grants read
+access on the URI to the package that reads the clip, which for the helper is
+`com.android.shell`. Opening a URI through the helper's `ContentResolver` threw
+`SecurityException` on the phone; most likely because in the Shizuku user-service
+process that resolver is attributed to `app.clipsync.android` while the uid is 2000
+(the exact message is logged by the new build, not yet seen). So the helper opens
+URIs with the shell's own identity, like `adb shell content read`:
+`IActivityManager.getContentProviderExternal`, then `IContentProvider.openFile` with
+an `AttributionSource` for uid 2000 / `com.android.shell` (hidden APIs, reflection,
+`helper/ShellContent.kt`). The old route is still tried after a failure, only to log
+its error.
 
 ## 2. Flows
 
-* **Phone → laptop:** copy → helper listener → skip if marked sensitive → pipe →
-  `SyncState.onLocalCopy` → encrypt → state frame → hub.
+* **Phone → laptop:** copy → helper listener → skip if marked sensitive → pick an item
+  (content URIs, then `<img src="content://…">` in HTML, then text) → pipe →
+  images made sendable (below) → `SyncState.onLocalCopy` → encrypt → state frame → hub.
+  Every outcome logs a content-free line (types, sizes, provider authority); nothing
+  is dropped silently.
 * **Laptop → phone:** hub → `SyncState.onFrame` → `setPrimaryClip`. Writing needs no
   privilege. An image is stored in app cache and put on the clipboard as a
-  `content://` URI served by `ImageProvider` (one file kept).
+  `content://` URI served by `ImageProvider` (one file kept), with the image's MIME type
+  in the clip description; the provider also answers the name/size query some paste
+  targets make. Verified on the phone 2026-12-05: a laptop PNG arrived and One UI's
+  clipboard listed it as `image/png`.
 
 Clips marked `EXTRA_IS_SENSITIVE` (password managers) never leave the phone. Clip
 content is never logged.
@@ -60,9 +82,23 @@ stops. To be measured on the device.
 ## 4. Images and size limits
 
 Text 1,000,000 bytes. Images 6,000,000 bytes raw (the mesh limit, lower than the
-protocol's 8 MiB). Larger ones are skipped, today silently apart from a log line; a
-notification is a to-do. No downscaling or format conversion in v0: a laptop that
-receives `image/jpeg` or `webp` must be able to paste it (untested).
+protocol's 8 MiB).
+
+Phone → laptop, `clip/ImageCodec.kt` with the policy in `clip/ImageFit.kt`:
+
+* PNG or JPEG within the limit: sent as is (same bytes, so the echo check still works).
+* Anything else (WebP, GIF, HEIC/HEIF, AVIF, BMP) or too big: decoded and re-encoded.
+  Not a photo: PNG first. Then JPEG at quality 90, 80, 70; then JPEG 80 at 3/4 size,
+  repeated until it fits or a side would drop below 64 px. Alpha goes on white for
+  JPEG. An animated GIF keeps its first frame.
+* The helper reads at most 48 MiB from another app; the app decodes at most 24 MP
+  (bigger sources are subsampled).
+
+The laptop writes what it gets (`image/png` or `image/jpeg`) with xclip. Checked on the
+laptop 2026-12-05 (GNOME 46 Wayland): both round-trip byte for byte through xclip, and
+Wayland apps see them (wl-paste). Laptop → phone images over about 6.29 MB are still
+not sent (the laptop does not shrink them); a to-do. A "too large" notification is
+also a to-do.
 
 ## 5. Reconnect and offline
 
@@ -95,8 +131,8 @@ Current hub behaviour the phone must live with:
 * Hub port (TCP 48765) taken: the hub exits with **code 3** and systemd does not
   restart it. The phone only sees "connection refused": it must try the next candidate
   and say "hub unreachable" in the notification; the fix is on the hub.
-* A hub that stops gracefully can accept a reconnect while closing (see the run
-  record); the next ping or failover drops that link.
+* A hub that stops gracefully could accept a reconnect while closing (B14). Fixed on
+  `feat/images-and-b14`: the hub stops listening before it closes its clients.
 
 ## 7. Battery
 
@@ -138,8 +174,10 @@ Later: QR code. The token still crosses `ws://` in clear (bug B4); content does 
 |---|---|
 | Fernet, frames, hello, versions, loop prevention | Built, unit tested against Python vectors |
 | Hub client, tile send/fetch logic | Built, tested against the Python hub and daemon on loopback |
-| Shizuku helper, foreground service, notification | Built and compiles; **never run** |
-| Tiles, invisible activity, boot receiver, image provider, Keystore, setup screen | Built and compiles; **never run** |
+| Shizuku helper, foreground service, notification | Ran on the phone 2026-12-05: text both ways |
+| Image provider, laptop → phone image | Ran on the phone 2026-12-05 (old build): image arrived on the phone clipboard |
+| Image read in the helper (shell identity), conversion, debug clip activity | Built, unit tested where pure; **not run on the phone** |
+| Tiles, invisible activity, boot receiver, Keystore, setup screen | Setup screen used on the phone; tiles and boot **never run** |
 | Election / failback, discovery | Designed only |
 | QR setup, "too large" notice, age limit on the stored value, "Never sleeping" prompt | Designed only |
-| Files, contacts | Later |
+| Files, contacts | Later: the blob path carries MIME and name; wire kind reserved, see the wire doc |

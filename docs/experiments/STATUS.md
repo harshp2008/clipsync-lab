@@ -3,8 +3,8 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-04 by `2026-12-04-android-spike.md` (branch
-`feat/android-spike`, not merged).
+Last updated: 2026-12-05 by `2026-12-05-images-and-b14.md` (branch
+`feat/images-and-b14`, not merged).
 
 ## DONE (on main)
 
@@ -48,22 +48,47 @@ Last updated: 2026-12-04 by `2026-12-04-android-spike.md` (branch
   without the interop script; interop with the Python hub passes on loopback. **Never
   run on a device or emulator.**
 
+## DONE (on branch feat/images-and-b14, on top of the spike, not merged)
+
+* Phone test 2026-12-05 (Harsh): APK installs, helper runs as shell, text both ways,
+  phone → laptop with another app in front (35 ms helper → app). Images failed
+  phone → laptop.
+* Root cause found from the phone's log: Samsung Notes image copies were dropped
+  silently by the helper, and the helper's ContentResolver cannot open a copied
+  `content://` URI (SecurityException, reproduced with a laptop → phone image).
+* Fix built, **not run on the phone** (could not install, B16): helper reads URIs with
+  the shell's identity, tries every clip item, logs a content-free reason for every
+  outcome; app converts non-PNG/JPEG or oversize images to PNG/JPEG ≤ 6,000,000 bytes.
+  Generic blob path (MIME + name + bytes) ready for files/contacts; none implemented.
+* Verified for real: laptop → phone image arrives (old build); laptop clipboard writes
+  `image/png` and `image/jpeg` via xclip and Wayland apps see them.
+* B14 fixed with a regression test. 464 Python tests; Kotlin 36 passed + 1 skipped. 3.12: 3/3 clean; 3.13: 2/3 clean, 1 A6 failure made more likely by the B14 fix (B18).
+* Debug builds pinned to `~/.android/debug.keystore`; debug-only `DebugClipActivity`
+  for adb image tests.
+
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
-- [ ] Harsh: run docs/research/android-device-tests.md on the phone, **step 8 first**
-      (background copy reaches the laptop within 2 s)
-- [ ] Fix B14 (stopping hub accepts reconnects)
+- [ ] **Harsh: one-time uninstall + reinstall of the app** (B16), then the "Images"
+      section of docs/research/android-device-tests.md (debug intent, then the 4 real-app
+      checks)
+- [ ] Next run with phone access: run the 6 debug clip variants, read the helper's
+      diagnostics, fix whatever the real phone shows (ShellContent is unrun)
+- [ ] **Fix B18 (election forces a will_hub=false member while a willing peer starts) or revert B14**; then 3 clean suite runs per env
+- [ ] Rebuild the APK (last ShellContent fix is not built)
+- [ ] Laptop: shrink images over ~6.29 MB before sending (B17)
+- [ ] Harsh: rest of docs/research/android-device-tests.md (steps 10–13, 15–17)
 - [ ] Android: hub failback and discovery, "too large" notice, age limit on the hub's
       stored value, QR setup
 - [ ] Harsh: run Android test plan T0–T8 (docs/research/android-seamless-clipboard.md),
       **T2 first**
 - [ ] Harsh: approve the Gortex MCP server on next `claude` start in this repo
-- [ ] P1 Android v0 laptop→phone (built, not yet run on the phone)
-- [ ] P2 phone→laptop hands-free (Shizuku helper built, not yet run on the phone)
+- [ ] P1 Android v0 laptop→phone (text passed on the phone 2026-12-05)
+- [ ] P2 phone→laptop hands-free (text passed on the phone 2026-12-05, other app in front)
 - [ ] P3 installer + relay on TV box (needs decision D3)
-- [ ] P4 images both ways
+- [ ] P4 images both ways (built 2026-12-05; laptop → phone seen on the phone; phone →
+      laptop waiting for the reinstall)
 - [ ] P5 hotspot/offline profile + challenge-response auth (B4)
 - [ ] P6 mom's group
 - [ ] P7 delete legacy relay path, duplicate crypto; archive merged branches
@@ -80,10 +105,13 @@ Last updated: 2026-12-04 by `2026-12-04-android-spike.md` (branch
 | B11 | 2026-12-04 | Load flake left: A7 partition (cause unknown). G3 and exploratory parts fixed 2026-12-04 (spike) | acceptance tests |
 | B12 | 2026-12-04 | One 300 s G7 stall before the fix, no stack; not seen again | unknown |
 | B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | unknown |
-| B14 | 2026-12-04 | websockets 10.4: a stopping `HubServer` still accepts reconnects, so `stop()` waits its full 5 s and members rejoin the dying hub | `meshcore/hub.py` |
 | B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost (the state channel, which the daemon uses, resends) | `meshcore/link.py` |
+| B18 | 2026-12-05 | A `will_hub=false` member forces itself hub when the old hub stops before a willing peer listens; A6 under load 6/220 before B14 fix, 49/220 after | `meshcore/election.py` |
+| B16 | 2026-12-05 | The phone's APK was signed with a deleted throwaway key: `adb install -r` of any new build fails. Future builds pinned to `~/.android/debug.keystore`; needs one reinstall | spike build sandbox |
+| B17 | 2026-12-05 | Laptop images over ~6.29 MB raw are not sent (mesh frame limit); the laptop does not shrink them | `clipsync` send path |
 
 Fixed on branches 2026-12-04: B1, B2, B3 (P0); B7, B8 (P0b); B9 (P0c).
+Fixed on branches 2026-12-05: B14 (`feat/images-and-b14`; exposes B18).
 
 ## Decisions pending (Harsh)
 
@@ -108,3 +136,5 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 * 2026-12-04 P0b run: deadlock fix, port preflight, test port race, hang guard.
 * 2026-12-04 P0c run: SIGTERM startup race, restart limits, discovery port warning.
 * 2026-12-04 Android spike: flake fixes, wire vectors, design, Android skeleton.
+* 2026-12-05 Images + B14: image root cause from the phone, image path rebuilt (not yet
+  on the phone), B14 fixed, pinned debug key.

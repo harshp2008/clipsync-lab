@@ -1,7 +1,8 @@
 # Android device tests (Harsh runs these by hand)
 
-Nothing here has been run on a phone. The APK builds; the Shizuku helper, service,
-tiles and screens are untried code. Use **throwaway text**, never a real password.
+Run 2026-12-05 on the A55: steps 1–9 passed for text; step 14 (images) failed phone →
+laptop and is fixed in a build that has **not run on the phone yet**: do "Images" at the
+end. Use **throwaway text** and test images, never a real password or private photo.
 
 Replace `PHONE` with `ip:port` from Developer options → Wireless debugging (the port
 changes), `LAPTOP_IP` with the laptop's Wi-Fi address. Both on the same Wi-Fi. Run
@@ -125,12 +126,7 @@ Start the daemon again. Expected within 30 s: laptop clipboard `queued-1`.
 **13. Sensitive clip.** Copy a **dummy** entry from your password manager. Expected:
 nothing on the laptop. If it arrives, tell me which manager.
 
-**14. Images.** Chrome on the phone: long-press an image → Copy image. Then:
-```bash
-xclip -selection clipboard -t TARGETS -o
-```
-Expected: `image/png` (or `image/jpeg`). Then copy an image on the laptop and paste it
-into a phone chat. Note any app that refuses it.
+**14. Images.** See "Images (2026-12-05 build)" below.
 
 **15. After reboot.**
 ```bash
@@ -151,6 +147,64 @@ tap Get: toast `Ready to paste`, paste gives `tile-2`.
 adb shell dumpsys batterystats --charged app.clipsync.android
 ```
 Record the app's estimated mAh. Also note whether One UI ever stopped it.
+
+## Images (2026-12-05 build)
+
+**A. One-time reinstall (needed once).** The APK on the phone was signed with a
+throwaway key that no longer exists, so `adb install -r` of any new build fails with a
+signature error. Builds now always use `~/.android/debug.keystore`, so this is the
+last time. Uninstalling deletes the app's saved settings: have the token and key
+ready (`~/.config/clipsync/phone-test.toml`).
+```bash
+adb uninstall app.clipsync.android
+```
+```bash
+adb install android/app/build/outputs/apk/debug/app-debug.apk
+```
+Then step 6 again (scrcpy paste, close scrcpy, Save and start, **Allow Shizuku again**).
+Expected log: `clipsync-helper: listening`.
+
+**B. Test images without a real app (debug build only).**
+```bash
+adb shell am start -n app.clipsync.android/.DebugClipActivity --es variant uri
+```
+Variants: `uri` (Chrome/Gallery shape), `raw`, `rawuri`, `html` (Samsung Notes shape),
+`htmluri`, `text`; add `--es format jpeg` or `webp`, `--ei width 3000 --ei height 3000`.
+Expected for `uri`:
+```
+clipsync: debug image: image/png, N bytes
+clipsync-helper: clip seen: items=1 types=[image/png] #0{uri=content://app.clipsync.android.clips text=no html=no}
+clipsync-helper: image read: content://app.clipsync.android.clips provider type image/png, sniffed image/png, N bytes
+clipsync-helper: clipboard changed: image/png, N bytes
+clipsync: image kept: image/png, N bytes
+clipsync: phone clip taken: image/png, N bytes
+```
+and on the laptop `xclip -selection clipboard -t TARGETS -o` lists `image/png`. With
+`--es format webp` the app line is `image converted: image/webp … -> image/png …`.
+If a line says `shell open failed` or `image read failed`, send me that line.
+
+**C. Real apps (the four checks).** Watch `adb logcat -v time -s clipsync clipsync-helper`.
+Laptop check after each phone copy: `xclip -selection clipboard -t TARGETS -o`.
+
+1. Chrome: long-press an image → Copy image. Expected `clip seen: … uri=content://<Chrome's
+   provider> …`, `image read: … sniffed image/png` (or jpeg/webp), `clipboard changed:
+   image/…`, then `image kept: …` or `image converted: … -> image/png …`, `phone clip
+   taken: image/png` (or jpeg). Laptop: `image/png` or `image/jpeg`; paste into a chat
+   or LibreOffice.
+2. Samsung Gallery: open a photo → ⋮ / long-press → Copy (to clipboard). Expected `image
+   read: content://media …` (or a Samsung authority), `image/jpeg` kept, or `image/heic
+   … -> image/jpeg …` converted; `phone clip taken: image/jpeg, N bytes`.
+3. Screenshot: take one, open it in Gallery, Copy. Expected as 2, usually `image/jpeg`
+   or `image/png`. Also try Samsung Notes: tap an image in a note → Copy (this is the
+   shape that failed on 2026-12-05); expected `clip seen: … html=…ch img=1 …`.
+4. Laptop → phone, paste in WhatsApp: on the laptop copy a test image
+   (`xclip -selection clipboard -t image/png -i some.png`). Expected `hub clip received:
+   image/png, N bytes`, `clipboard set: image/png as content://app.clipsync.android.clips`,
+   then the echo `clipsync-helper: clipboard changed: image/png, N bytes`,
+   `clipsync: image kept: …`, `not sent (echo, repeat or too large)`. In a WhatsApp chat,
+   long-press the message box → Paste: the image preview opens. Repeat in Samsung Notes.
+
+Report any app that refuses, with the log lines.
 
 ## Clean up
 ```bash

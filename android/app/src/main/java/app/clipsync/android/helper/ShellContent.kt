@@ -33,8 +33,14 @@ class ShellContent(private val attribution: AttributionSource?) : StreamOpener {
             ?: throw IllegalStateException("no ActivityManager")
     }
 
+    // Methods come from the public interfaces, not from the binder proxy classes
+    // (IActivityManager.Stub.Proxy, ContentProviderProxy), which are not public:
+    // invoking a method looked up on a non-public class throws IllegalAccessException.
+    private val amMethods: Array<Method> by lazy { Class.forName("android.app.IActivityManager").methods }
+    private val providerMethods: Array<Method> by lazy { Class.forName("android.content.IContentProvider").methods }
+
     override fun type(uri: Uri): String? = withProvider(uri) { provider ->
-        val method = provider.javaClass.methods.firstOrNull { it.name == "getType" && it.parameterTypes.lastOrNull() == Uri::class.java }
+        val method = providerMethods.firstOrNull { it.name == "getType" && it.parameterTypes.lastOrNull() == Uri::class.java }
             ?: throw NoSuchMethodException("IContentProvider.getType")
         val args: Array<Any?> = if (method.parameterTypes.size == 2) arrayOf(attribution, uri) else arrayOf(uri)
         call(method, provider, args) as String?
@@ -47,7 +53,7 @@ class ShellContent(private val attribution: AttributionSource?) : StreamOpener {
     }
 
     private fun openFile(provider: Any, uri: Uri): ParcelFileDescriptor? {
-        for (method in provider.javaClass.methods) {
+        for (method in providerMethods) {
             if (method.name != "openFile") continue
             val p = method.parameterTypes
             val args: Array<Any?> = when {
@@ -68,7 +74,7 @@ class ShellContent(private val attribution: AttributionSource?) : StreamOpener {
         val (authority, userId) = splitAuthority(uri)
         val token: IBinder = Binder()
         val am = activityManager
-        val get = am.javaClass.methods.firstOrNull { it.name == "getContentProviderExternal" && it.parameterTypes.size == 4 }
+        val get = amMethods.firstOrNull { it.name == "getContentProviderExternal" && it.parameterTypes.size == 4 }
             ?: throw NoSuchMethodException("IActivityManager.getContentProviderExternal")
         val holder = call(get, am, arrayOf(authority, userId, token, TAG))
             ?: throw FileNotFoundException("no provider for ${uri.scheme}://$authority")
@@ -78,13 +84,13 @@ class ShellContent(private val attribution: AttributionSource?) : StreamOpener {
             return block(provider)
         } finally {
             runCatching {
-                val remove = am.javaClass.methods.firstOrNull {
+                val remove = amMethods.firstOrNull {
                     it.name == "removeContentProviderExternalAsUser" && it.parameterTypes.size == 3
                 }
                 if (remove != null) {
                     remove.invoke(am, authority, token, userId)
                 } else {
-                    am.javaClass.getMethod("removeContentProviderExternal", String::class.java, IBinder::class.java)
+                    amMethods.first { it.name == "removeContentProviderExternal" && it.parameterTypes.size == 2 }
                         .invoke(am, authority, token)
                 }
             }
@@ -101,6 +107,7 @@ class ShellContent(private val attribution: AttributionSource?) : StreamOpener {
 
     /** Reflection hides the real exception; hand it back as it was thrown. */
     private fun call(method: Method, target: Any, args: Array<Any?>): Any? = try {
+        method.isAccessible = true
         method.invoke(target, *args)
     } catch (e: InvocationTargetException) {
         throw e.targetException ?: e
