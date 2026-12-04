@@ -11,8 +11,12 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.annotation.Keep
-import app.clipsync.android.wire.Limits
-import java.io.ByteArrayOutputStream
+import android.net.Uri
+import app.clipsync.android.clip.ClipBlob
+import app.clipsync.android.clip.ClipExtractor
+import app.clipsync.android.clip.ClipPick
+import app.clipsync.android.clip.StreamOpener
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.util.concurrent.Executors
 
@@ -21,7 +25,8 @@ import java.util.concurrent.Executors
  * READ_CLIPBOARD_IN_BACKGROUND. It only watches the clipboard and hands each new clip to
  * the app; it has no network and no keys.
  *
- * NOT RUN ON A DEVICE YET.
+ * Text forwarding ran on the phone 2026-12-05. The image path (ClipExtractor +
+ * ShellContent) is NOT RUN ON A DEVICE YET.
  */
 @Keep
 class ClipHelperService(context: Context) : IClipHelper.Stub() {
@@ -31,6 +36,7 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
     @Volatile private var sink: IClipSink? = null
     private var clipboard: ClipboardManager? = null
     private val listener = ClipboardManager.OnPrimaryClipChangedListener { worker.execute(::forward) }
+    private val extractor = ClipExtractor(HelperOpener()) { Log.i(TAG, it) }
 
     @SuppressLint("DiscouragedPrivateApi")
     override fun setSink(sink: IClipSink?) {
@@ -58,50 +64,58 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
         System.exit(0)
     }
 
-    /** Never logs clip content. */
+    /** Never logs clip content: only types, counts, sizes and provider authorities. */
     private fun forward() {
-        val target = sink ?: return
+        val target = sink ?: return Unit.also { Log.i(TAG, "clipboard changed, but the app is not connected") }
         try {
-            val clip = clipboard?.primaryClip ?: return // cleared (Android does after 1 h)
-            if (clip.itemCount == 0) return
-            // Password managers mark their clips; those never leave the phone.
-            if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
-            val item = clip.getItemAt(0)
-            val uri = item.uri
-            val imageMime = uri?.let { shell.contentResolver.getType(it) }?.takeIf { it in Limits.IMAGE_MIMES }
-            val mime: String
-            val data: ByteArray
-            if (uri != null && imageMime != null) {
-                data = shell.contentResolver.openInputStream(uri)?.use { readAtMost(it, Limits.MAX_IMAGE_BYTES) }
-                    ?: return
-                mime = imageMime
-            } else {
-                data = item.text?.toString()?.toByteArray(Charsets.UTF_8) ?: return
-                if (data.size > Limits.MAX_TEXT_BYTES) return
-                mime = "text/plain"
+            val clip = clipboard?.primaryClip
+            if (clip == null || clip.itemCount == 0) {
+                Log.i(TAG, "clipboard changed: empty or cleared")
+                return
             }
-            if (data.isEmpty()) return
-            Log.i(TAG, "clipboard changed: $mime, ${data.size} bytes")
-            send(target, mime, data)
+            // Password managers mark their clips; those never leave the phone.
+            if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) {
+                Log.i(TAG, "clipboard changed: sensitive, not sent")
+                return
+            }
+            val blob = extractor.extract(clip) ?: return
+            Log.i(TAG, "clipboard changed: ${blob.mime}, ${blob.bytes.size} bytes")
+            send(target, blob)
         } catch (e: Exception) {
-            Log.w(TAG, "could not forward a clip: ${e.javaClass.simpleName}")
+            Log.w(TAG, "could not forward a clip: ${ClipPick.describeError(e)}")
         }
     }
 
-    private fun send(target: IClipSink, mime: String, data: ByteArray) {
+    private fun send(target: IClipSink, blob: ClipBlob) {
         val (read, write) = ParcelFileDescriptor.createPipe()
-        read.use { target.onClip(mime, it) } // oneway: the app reads on its own thread
-        ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(data) }
+        read.use { target.onClip(blob.mime, blob.name, it) } // oneway: the app reads on its own thread
+        ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(blob.bytes) }
     }
 
-    private fun readAtMost(input: InputStream, limit: Int): ByteArray? {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) return out.toByteArray()
-            if (out.size() + count > limit) return null
-            out.write(buffer, 0, count)
+    /**
+     * Shell identity first (the route that holds the clipboard's URI grant). If that
+     * fails, the old ContentResolver route is tried too, only so its error is logged.
+     */
+    private inner class HelperOpener : StreamOpener {
+        private val shellContent = ShellContent(ShellContent.shellAttribution())
+
+        override fun type(uri: Uri): String? = try {
+            shellContent.type(uri)
+        } catch (e: Exception) {
+            Log.w(TAG, "shell getType failed: ${ClipPick.authorityOf(uri.toString())} ${ClipPick.describeError(e)}")
+            shell.contentResolver.getType(uri)
+        }
+
+        override fun open(uri: Uri): InputStream = try {
+            shellContent.open(uri)
+        } catch (e: Exception) {
+            Log.w(TAG, "shell open failed: ${ClipPick.authorityOf(uri.toString())} ${ClipPick.describeError(e)}")
+            try {
+                shell.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("resolver returned null")
+            } catch (e2: Exception) {
+                Log.w(TAG, "resolver open failed: ${ClipPick.authorityOf(uri.toString())} ${ClipPick.describeError(e2)}")
+                throw e
+            }
         }
     }
 
@@ -112,7 +126,7 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
 
         override fun getAttributionSource(): AttributionSource {
             check(Build.VERSION.SDK_INT >= 31)
-            return AttributionSource.Builder(SHELL_UID).setPackageName(SHELL_PACKAGE).build()
+            return ShellContent.shellAttribution()!!
         }
     }
 

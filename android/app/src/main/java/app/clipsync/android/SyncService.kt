@@ -20,7 +20,10 @@ import app.clipsync.android.helper.ClipHelperService
 import app.clipsync.android.helper.IClipHelper
 import app.clipsync.android.helper.IClipSink
 import app.clipsync.android.net.HubClient
-import app.clipsync.android.wire.ClipPayload
+import app.clipsync.android.clip.BlobTypes
+import app.clipsync.android.clip.ClipBlob
+import app.clipsync.android.clip.ImageCodec
+import app.clipsync.android.clip.readAtMost
 import app.clipsync.android.wire.Fernet
 import app.clipsync.android.wire.Limits
 import app.clipsync.android.wire.SyncState
@@ -29,7 +32,7 @@ import java.util.concurrent.Executors
 
 /**
  * Foreground service: holds the hub connection, writes incoming clips, and receives
- * the clips the shell helper reports. NOT RUN ON A DEVICE YET.
+ * the clips the shell helper reports. Text both ways ran on the phone 2026-12-05.
  */
 class SyncService : Service() {
     private var client: HubClient? = null
@@ -38,17 +41,17 @@ class SyncService : Service() {
     private val reader = Executors.newSingleThreadExecutor()
 
     private val sink = object : IClipSink.Stub() {
-        override fun onClip(mime: String, data: ParcelFileDescriptor) {
+        override fun onClip(mime: String, name: String?, data: ParcelFileDescriptor) {
             reader.execute {
                 try {
-                    val image = mime in Limits.IMAGE_MIMES
-                    val limit = if (image) Limits.MAX_IMAGE_BYTES else Limits.MAX_TEXT_BYTES
-                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(data).use { it.readNBytesCompat(limit) }
-                        ?: return@execute
-                    // The client's SyncState drops the echo of a clip we just wrote.
-                    val taken = client?.publish(ClipPayload.of(if (image) "image" else "text", mime, bytes))
-                    // Never the content: only type and size.
-                    Log.i(TAG, if (taken == true) "phone clip taken: $mime, ${bytes.size} bytes" else "not sent (echo, repeat or too large)")
+                    val image = BlobTypes.isImage(mime)
+                    val limit = if (image) BlobTypes.MAX_RAW_IMAGE_READ else Limits.MAX_TEXT_BYTES
+                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(data).use { it.readAtMost(limit) }
+                    if (bytes == null) {
+                        Log.i(TAG, "not sent: $mime over $limit bytes")
+                        return@execute
+                    }
+                    publishLocal(ClipBlob(mime, bytes, name))
                 } catch (e: Exception) {
                     Log.w(TAG, "bad clip from helper: ${e.javaClass.simpleName}")
                 }
@@ -56,12 +59,32 @@ class SyncService : Service() {
         }
     }
 
+    /** A clip copied on the phone. Logs type and size only, never the content. */
+    private fun publishLocal(raw: ClipBlob) {
+        var blob = raw
+        if (BlobTypes.isImage(blob.mime)) {
+            val prepared = ImageCodec.prepare(blob)
+            Log.i(TAG, prepared.note)
+            blob = prepared.blob ?: return
+        }
+        val payload = BlobTypes.toPayload(blob)
+        if (payload == null) {
+            Log.i(TAG, "not sent: ${blob.mime}, ${blob.bytes.size} bytes is not a sendable kind or size")
+            return
+        }
+        // The client's SyncState drops the echo of a clip we just wrote.
+        val taken = client?.publish(payload)
+        Log.i(TAG, if (taken == true) "phone clip taken: ${payload.mime}, ${payload.body.size} bytes" else "not sent (echo, repeat or too large)")
+    }
+
     private val helperArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(packageName, ClipHelperService::class.java.name))
             .daemon(false)
             .processNameSuffix("helper")
             .debuggable(BuildConfig.DEBUG)
-            .version(1)
+            // Bump whenever the helper's code or interface changes: Shizuku keeps a running
+            // helper of the same version alive across app updates.
+            .version(2)
     }
 
     private val helperConnection = object : ServiceConnection {
@@ -112,6 +135,7 @@ class SyncService : Service() {
             onRemoteClip = { clip ->
                 Log.i(TAG, "hub clip received: ${clip.mime}, ${clip.body.size} bytes")
                 runCatching { Clipboard.write(this, clip) }
+                    .onSuccess { Log.i(TAG, "clipboard set: ${clip.mime}" + if (clip.kind == "text") "" else " as content://${packageName}.clips") }
                     .onFailure { Log.w(TAG, "clipboard write failed: ${it.javaClass.simpleName}") }
             },
             onStatus = {

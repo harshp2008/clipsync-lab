@@ -17,6 +17,17 @@ android {
         versionName = "0.0.1-spike"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // Always the laptop's own debug key. The spike built with ANDROID_USER_HOME in
+            // a sandbox, so its APK got a throwaway key that was then deleted, and no later
+            // build could `adb install -r` over it (2026-12-05 record). Pinning the path
+            // keeps every debug build on one key, so updates keep the app's settings.
+            val home = file(System.getProperty("user.home") + "/.android/debug.keystore")
+            if (home.isFile) storeFile = home
+        }
+    }
+
     buildFeatures {
         aidl = true
         buildConfig = true
