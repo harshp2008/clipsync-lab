@@ -2,8 +2,8 @@
 
 Design: [../docs/design/android-app.md](../docs/design/android-app.md). Manual device
 tests: [../docs/research/android-device-tests.md](../docs/research/android-device-tests.md).
-Ran on a Galaxy A55 on 2026-12-05 (text both ways). The image path of the
-2026-12-05 build has **not** run on a device yet.
+Ran on a Galaxy A55 on 2026-12-05: text and images both ways (images with debug-tool
+clips; real apps not yet checked).
 
 Debug builds are signed with `~/.android/debug.keystore` (pinned in
 `app/build.gradle.kts`) so `adb install -r` keeps the app's settings. Debug builds also

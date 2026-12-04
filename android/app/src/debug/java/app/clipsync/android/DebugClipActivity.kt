@@ -13,6 +13,7 @@ import android.util.Log
 import app.clipsync.android.clip.ClipBlob
 import app.clipsync.android.wire.ClipPayload
 import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 
 /**
  * DEBUG BUILDS ONLY. Puts a generated test image (never user data) on the clipboard in
@@ -29,6 +30,7 @@ import java.io.ByteArrayOutputStream
  *          richtext formatted text with no image (must arrive as plain text)
  *          text     plain text "clipsync-debug-<time>"
  * format:  png (default) | jpeg | webp      width/height: pixels (default 640x480)
+ * noise:   --ez noise true fills it with random pixels, for images of several MB
  */
 class DebugClipActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +60,7 @@ class DebugClipActivity : Activity() {
             "webp" -> "image/webp" to Bitmap.CompressFormat.WEBP_LOSSLESS
             else -> "image/png" to Bitmap.CompressFormat.PNG
         }
-        val bytes = testImage(width, height, compress)
+        val bytes = testImage(width, height, compress, intent.getBooleanExtra("noise", false))
         val payload = ClipPayload.image(bytes, if (mime == "image/webp") "image/webp" else mime)
         val uri = BlobStore.put(this, ClipBlob(mime, bytes), payload.contentHash())
         Log.i(TAG, "debug image: $mime, ${bytes.size} bytes")
@@ -78,11 +80,18 @@ class DebugClipActivity : Activity() {
     }
 
     /** A gradient with a time stamp in its pixels, so every run is a new clip. */
-    private fun testImage(width: Int, height: Int, format: Bitmap.CompressFormat): ByteArray {
+    private fun testImage(width: Int, height: Int, format: Bitmap.CompressFormat, noise: Boolean): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint()
-        for (y in 0 until height step 4) {
+        if (noise) {
+            val row = IntArray(width)
+            val random = Random(System.nanoTime())
+            for (y in 0 until height) {
+                for (x in 0 until width) row[x] = random.nextInt() or Color.BLACK
+                bitmap.setPixels(row, 0, width, 0, y, width, 1)
+            }
+        } else for (y in 0 until height step 4) {
             paint.color = Color.rgb(y * 255 / height, 128, 255 - y * 255 / height)
             canvas.drawRect(0f, y.toFloat(), width.toFloat(), (y + 4).toFloat(), paint)
         }

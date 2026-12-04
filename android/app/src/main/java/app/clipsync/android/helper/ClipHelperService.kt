@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  * the app; it has no network and no keys.
  *
  * Text forwarding ran on the phone 2026-12-05. The image path (ClipExtractor +
- * ShellContent) is NOT RUN ON A DEVICE YET.
+ * ShellContent) ran on the phone 2026-12-05 with debug-tool clips.
  */
 @Keep
 class ClipHelperService(context: Context) : IClipHelper.Stub() {

@@ -25,7 +25,7 @@ import java.lang.reflect.Method
  * the one that can open it.
  *
  * Hidden APIs, called by reflection; shapes for API 29, 30 and 31+ are handled.
- * NOT RUN ON A DEVICE YET (the APK could not be installed, see the 2026-12-05 record).
+ * Ran on the phone 2026-12-05 (Android 16): content URIs of a non-exported provider read.
  */
 class ShellContent(private val attribution: AttributionSource?) : StreamOpener {
     private val activityManager: Any by lazy {

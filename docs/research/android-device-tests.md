@@ -15,16 +15,16 @@ earlier 2026-12-05 test with the old build.
 | 2 Secrets and config | Done earlier; used again |
 | 3 Laptop daemon | New |
 | 4 Install | New (USB) |
-| 5 Shizuku | **Was not running**; start it |
-| 6 Configure | New (`phone_configure.py`). "Allow Shizuku" still to be tapped |
+| 5 Shizuku | New: helper listening |
+| 6 Configure | New (`phone_configure.py`, Shizuku allowed) |
 | 7 Laptop → phone text | New |
-| 8 Phone → laptop, other app in front | Old only (text). Not run with the new build |
-| 9 No loop | Old only |
+| 8 Phone → laptop, other app in front | Old only (text). With the new build, phone → laptop passed for debug-tool copies, **not yet for a copy inside another app** |
+| 9 No loop | New: text and images, including a shrunk one |
 | 10 Screen off | Not run |
 | 11 Swiped away | Not run |
 | 12 Hub down and back | Not run |
 | 13 Sensitive clip | Not run |
-| 14 Images | Laptop → phone: new, including a shrunk 8.5 MB image (B17). Phone → laptop **not verified** |
+| 14 Images | New, both ways (sections B below and items 5, 6 of C). **Real apps (C 1–4) still to do** |
 | 15 Reboot | Not run |
 | 16 Mom mode | Not run |
 | 17 Battery | Not run |
@@ -195,7 +195,8 @@ adb shell am start -n app.clipsync.android/.DebugClipActivity --es variant uri
 ```
 Variants: `uri` (Chrome/Gallery shape), `raw`, `rawuri`, `html` (Samsung Notes shape),
 `htmluri`, `richtext` (formatted text, no image), `text`; add `--es format jpeg` or
-`webp`, `--ei width 3000 --ei height 3000`. (`html` and `htmluri` crashed before
+`webp`, `--ei width 3000 --ei height 3000`, `--ez noise true` for a multi-MB image
+(stay under 8 MiB: 1700x1280 gives about 7.5 MB). (`html` and `htmluri` crashed before
 2026-12-05's second build: HTML needs a plain text beside it.)
 Expected for `uri`:
 ```
@@ -214,7 +215,8 @@ Other variants (byte counts differ):
 
 * `raw`: as `uri`, `clip seen: items=1 types=[image/png] #0{uri=content://app.clipsync.android.clips text=no html=no}`.
 * `html`: `clip seen: items=1 types=[text/html] #0{uri=none text=0ch html=…ch img=1}`,
-  `image read: content://app.clipsync.android.clips (from html) …`, then as `uri`.
+  then **it fails, as expected** (B21): `shell open failed … not exported`,
+  `image read failed: … (from html)`, `nothing to forward: no readable image and no text`.
 * `richtext`: `clip seen: items=1 types=[text/html] #0{uri=none text=…ch html=…ch img=0}`,
   `clipboard changed: text/plain, N bytes`, `phone clip taken: text/plain, N bytes`.
 * An HTML clip with neither a `content://` image nor text logs

@@ -10,8 +10,9 @@ and contacts later on the same blob path.
 Evidence from the real phone (A55, Android 16, One UI 8.0.5): scrcpy 5.0.1 read the
 clipboard in the background with no taps, so a shell-UID process can do it. On
 2026-12-05 this app's helper ran on the phone: text both ways passed, phone → laptop
-with another app in front. Images failed phone → laptop; the fix (below) is built but
-**not yet run on the phone** (see `docs/experiments/2026-12-05-images-and-b14.md`).
+with another app in front. Images failed phone → laptop; the fix (below) **passed on the phone** later the same
+day with debug-tool clips (`docs/experiments/2026-12-05-phone-verify-and-b17.md`). One
+limit remains: an image referenced only inside a clip's HTML cannot be read (B21).
 
 ## 1. Two processes
 
@@ -184,7 +185,7 @@ Later: QR code. The token still crosses `ws://` in clear (bug B4); content does 
 | Hub client, tile send/fetch logic | Built, tested against the Python hub and daemon on loopback |
 | Shizuku helper, foreground service, notification | Ran on the phone 2026-12-05: text both ways |
 | Image provider, laptop → phone image | Ran on the phone 2026-12-05 (old build): image arrived on the phone clipboard |
-| Image read in the helper (shell identity), conversion, debug clip activity | Built, unit tested where pure; **not run on the phone** |
+| Image read in the helper (shell identity), conversion, debug clip activity | Ran on the phone 2026-12-05 with debug-tool clips; not yet with real apps |
 | Debug configure activity (`scripts/phone_configure.py`) | Ran on the phone 2026-12-05 |
 | Tiles, invisible activity, boot receiver, Keystore, setup screen | Setup screen used on the phone; tiles and boot **never run** |
 | Election / failback, discovery | Designed only |
