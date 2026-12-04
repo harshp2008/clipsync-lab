@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-04 |
 | Start | 14:32:32 +05:30 |
-| End | see the last commit's time on this branch (≈15:05 +05:30) |
+| End | 14:54 +05:30 (≈22 min) |
 | Model | Claude Opus 5.5 (`claude-opus-5-5`), effort high, Claude Code desktop |
 | Prompt | CC-clipsync-audit-and-plan |
 | Branch | `diag/clipsync-audit-2026-12-04`, created from `main` @ `475b7001f57ec05aac6e7e5dd549a8f1802654c0` |
@@ -100,7 +100,7 @@
 ```bash
 git checkout main && git branch -D diag/clipsync-audit-2026-12-04
 ```
-(nothing was merged or pushed, so this removes every change in git). Gortex:
+(nothing was merged or pushed, so this removes every change in git). Commits on the branch: 32035bc (.mcp.json), 4b7af35 (research), dd21f2c (design), 8b17e7b (run record + STATUS), plus the commit that adds this line. To drop only one: `git revert <hash>`. Gortex:
 ```bash
 gortex daemon stop; gortex untrack "/home/harsh/Documents/GITHUB PROJECTS/clipsync-lab"; rm ~/.local/bin/gortex
 ```
