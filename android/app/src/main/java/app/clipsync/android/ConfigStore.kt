@@ -1,0 +1,80 @@
+package app.clipsync.android
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import app.clipsync.android.net.HubConfig
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** Settings; the token and the E2E key are wrapped with an Android Keystore key. */
+class ConfigStore(context: Context) {
+    private val prefs = context.getSharedPreferences("clipsync", Context.MODE_PRIVATE)
+
+    var serviceEnabled: Boolean
+        get() = prefs.getBoolean("service", false)
+        set(value) = prefs.edit().putBoolean("service", value).apply()
+
+    fun load(): HubConfig? {
+        val urls = prefs.getString("urls", null)?.split(Regex("[\\s,]+"))?.filter { it.isNotEmpty() }
+        val token = unwrap("token")
+        val key = unwrap("e2e_key")
+        if (urls.isNullOrEmpty() || token == null || key == null) return null
+        return HubConfig(
+            urls, token, key,
+            deviceId = prefs.getString("device_id", "phone")!!,
+            name = prefs.getString("name", "Phone")!!,
+            groupId = prefs.getString("group_id", "default")!!,
+        )
+    }
+
+    /** An empty token or key keeps the stored one. */
+    fun save(urls: String, token: String, key: String, deviceId: String, groupId: String) {
+        val edit = prefs.edit()
+            .putString("urls", urls.trim())
+            .putString("device_id", deviceId.trim().ifEmpty { "phone" })
+            .putString("group_id", groupId.trim().ifEmpty { "default" })
+        if (token.isNotBlank()) edit.putString("token", wrap(token.trim()))
+        if (key.isNotBlank()) edit.putString("e2e_key", wrap(key.trim()))
+        edit.apply()
+    }
+
+    fun field(name: String): String = prefs.getString(name, "") ?: ""
+
+    private fun wrappingKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    private fun wrap(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
+        val encoder = Base64.getEncoder()
+        return encoder.encodeToString(cipher.iv) + ":" + encoder.encodeToString(cipher.doFinal(value.toByteArray()))
+    }
+
+    private fun unwrap(name: String): String? = try {
+        val (iv, body) = prefs.getString(name, "")!!.split(":").map { Base64.getDecoder().decode(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, iv))
+        String(cipher.doFinal(body))
+    } catch (e: Exception) {
+        null
+    }
+
+    private companion object {
+        const val ALIAS = "clipsync-config"
+    }
+}
