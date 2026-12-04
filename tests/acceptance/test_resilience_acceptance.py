@@ -41,6 +41,7 @@ from clipsync.relay_server import RelayServer
 from clipsync.relay_transport import RelayTransport
 from clipsync.transport import TransportError
 from tests.ports import free_port
+from tests.procwait import wait_for_stderr
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "acceptance-resilience-token"
@@ -489,10 +490,11 @@ def test_daemon_process_exits_cleanly_on_sigterm_while_retrying(
         text=True,
     )
     try:
-        time.sleep(1.5)
+        started = wait_for_stderr(proc, "Transport connect failed")
         assert proc.poll() is None, "daemon exited instead of retrying a down relay"
         proc.send_signal(signal.SIGTERM)
         _out, err = proc.communicate(timeout=10)
+        err = started + err
     finally:
         if proc.poll() is None:
             proc.kill()
