@@ -3,8 +3,8 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-04 by `2026-12-04-p0-websockets-and-ports.md` (branch
-`fix/p0-websockets-and-ports`, not merged).
+Last updated: 2026-12-04 by `2026-12-04-p0b-flakes-and-preflight.md` (branch
+`fix/p0b-flakes-and-preflight`, not merged).
 
 ## DONE (on main)
 
@@ -23,9 +23,21 @@ Last updated: 2026-12-04 by `2026-12-04-p0-websockets-and-ports.md` (branch
   (B1); L8 uses port 0 (B3). 421 passed and smoke PASS in both environments
   (2026-12-04; see B7/B8 for one flaky failure and one hang).
 
+## DONE (on branch fix/p0b-flakes-and-preflight, on top of the P0 branch, not merged)
+
+* **Election/link deadlock that froze a running node (B8): fixed. It is still live on
+  `main`.** Also fixed: late reconnect after stop, link thread death on cancel,
+  traceback on a taken port, half-started node after a failed start.
+* Port-in-use preflight for hub and LAN discovery: one-line error, exit 1.
+* Test port race (B7) fixed; per-test hang guard in `tests/conftest.py`.
+* 436 tests. Proof and stress counts are in the run record (2026-12-04).
+
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
-- [ ] P0 leftovers: port-in-use preflight, stale NEEDS_HUMAN items; merge decision
+- [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
+      deadlock fix to `main`; do it before the TV box runs anything)
+- [ ] Deploy units: a taken port likely restart-loops (`Restart=on-failure`, 2 s); decide
+      on `RestartPreventExitStatus=` or a start limit
 - [ ] Harsh: run Android test plan T0–T8 (docs/research/android-seamless-clipboard.md),
       **T2 first**
 - [ ] Harsh: approve the Gortex MCP server on next `claude` start in this repo
@@ -45,10 +57,13 @@ Last updated: 2026-12-04 by `2026-12-04-p0-websockets-and-ports.md` (branch
 | B4 | 2026-10-28 (H15) | Bearer token cleartext over `ws://` | `meshcore/link.py` |
 | B5 | design | Relay state memory-only (accepted) | meshcore-state design |
 | B6 | 2026-12-04 | Legacy single-relay path + duplicate crypto still present | `clipsync/relay_*`, `peer.py`, `crypto.py` |
-| B7 | 2026-12-04 | Test `free_port()` race: L5 failed once with Errno 98 | `tests/acceptance/test_meshcore_lan.py` |
-| B8 | 2026-12-04 | One full-suite run hung past 450 s (laptop env); no stack, not reproduced | unknown |
+| B9 | 2026-12-04 | SIGTERM test fails under heavy load (handler installed late in startup) | `clipsync/daemon.py`, frozen test |
+| B10 | 2026-12-04 | A stuck client can keep the hub port bound after `HubServer.stop()` returns | `meshcore/hub.py` |
+| B11 | 2026-12-04 | Load flakes, cause unknown: G3 failover, A7 partition, exploratory "window missed" | acceptance tests |
+| B12 | 2026-12-04 | One 300 s G7 stall before the fix, no stack; not seen again | unknown |
+| B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | unknown |
 
-Fixed on the branch 2026-12-04: B1, B2, B3.
+Fixed on branches 2026-12-04: B1, B2, B3 (P0); B7, B8 (P0b).
 
 ## Decisions pending (Harsh)
 
@@ -67,3 +82,4 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 
 * 2026-12-04 audit + plan run: created this file.
 * 2026-12-04 P0 run: websockets compat, new default ports, L8.
+* 2026-12-04 P0b run: deadlock fix, port preflight, test port race, hang guard.
