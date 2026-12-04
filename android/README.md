@@ -12,7 +12,7 @@ contain `DebugClipActivity`, which puts a generated test image on the clipboard:
 (see `docs/research/android-device-tests.md`, "Images").
 
 Debug builds can also be configured from the laptop, without typing on the phone
-(`DebugConfigActivity`, not yet run on a device):
+(`DebugConfigActivity`, used on the A55 2026-12-05):
 `python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial SERIAL`
 
 ## Build (from the repository root)

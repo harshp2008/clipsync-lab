@@ -185,7 +185,7 @@ Later: QR code. The token still crosses `ws://` in clear (bug B4); content does 
 | Shizuku helper, foreground service, notification | Ran on the phone 2026-12-05: text both ways |
 | Image provider, laptop → phone image | Ran on the phone 2026-12-05 (old build): image arrived on the phone clipboard |
 | Image read in the helper (shell identity), conversion, debug clip activity | Built, unit tested where pure; **not run on the phone** |
-| Debug configure activity (`scripts/phone_configure.py`) | Compiled; **not run on the phone** |
+| Debug configure activity (`scripts/phone_configure.py`) | Ran on the phone 2026-12-05 |
 | Tiles, invisible activity, boot receiver, Keystore, setup screen | Setup screen used on the phone; tiles and boot **never run** |
 | Election / failback, discovery | Designed only |
 | QR setup, "too large" notice, age limit on the stored value, "Never sleeping" prompt | Designed only |

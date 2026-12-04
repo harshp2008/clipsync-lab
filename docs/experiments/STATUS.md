@@ -71,8 +71,9 @@ Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
 
 ## DONE (on branch feat/phone-verify-b17, on top of images-and-b14, not merged)
 
-* **Phone checks not done: the phone was not on USB.** Phone → laptop images are still
-  unverified.
+* Phone (second pass): new APK installed and configured over adb; laptop → phone text
+  and image and the B17 shrink verified on the phone. **Shizuku was not running, so
+  phone → laptop is still unverified** with the new build, images included.
 * B17 fixed: laptop images over 6,000,000 bytes are shrunk before sending. Checked on
   the real laptop clipboard with a loopback peer, not with the phone.
 * B19 found and fixed: images over about 1 MiB written with xclip stuck the laptop
@@ -87,9 +88,9 @@ Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
 - [x] Harsh: uninstall the old app (B16)
-- [ ] **Next run with the phone on USB:** install the new APK, `phone_configure.py`,
-      allow Shizuku, run the debug clip variants, read the helper's diagnostics, fix
-      whatever the real phone shows (ShellContent is unrun)
+- [ ] **Harsh: start Shizuku and tap "Allow Shizuku" in clipsync**; then run the debug
+      clip variants, read the helper's diagnostics and fix whatever the phone shows
+      (ShellContent is unrun). The new APK is installed and configured
 - [ ] Harsh: the real-app checks in "Images" of docs/research/android-device-tests.md
 - [x] Laptop: shrink oversize images before sending (B17, 2026-12-05)
 - [ ] Keep GIF/WebP from coming back as PNG (B20)
@@ -102,8 +103,8 @@ Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
 - [ ] P1 Android v0 laptop→phone (text passed on the phone 2026-12-05)
 - [ ] P2 phone→laptop hands-free (text passed on the phone 2026-12-05, other app in front)
 - [ ] P3 installer + relay on TV box (needs decision D3)
-- [ ] P4 images both ways (built 2026-12-05; laptop → phone seen on the phone; phone →
-      laptop waiting for a phone run)
+- [ ] P4 images both ways (built 2026-12-05; laptop → phone verified with the new
+      build; phone → laptop waiting for Shizuku)
 - [ ] P5 hotspot/offline profile + challenge-response auth (B4)
 - [ ] P6 mom's group
 - [ ] P7 delete legacy relay path, duplicate crypto; archive merged branches

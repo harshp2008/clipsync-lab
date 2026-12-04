@@ -6,23 +6,25 @@ end. Use **throwaway text** and test images, never a real password or private ph
 
 ## Status (updated 2026-12-05, run `2026-12-05-phone-verify-and-b17`)
 
-That run could not reach the phone (not on USB), so **nothing below was newly verified
-on the phone**. "Passed" means Harsh's earlier 2026-12-05 test, with the old build.
+"New" means verified on the phone with the new build in that run. "Old" means Harsh's
+earlier 2026-12-05 test with the old build.
 
 | Step | State |
 |---|---|
-| 1 Build | Passed; rebuilt this run |
-| 2 Secrets and config | Done earlier; config still loads |
-| 3 Laptop daemon | Passed (old run) |
-| 4–6 Install, Shizuku, configure | Passed with the old build. **Redo once** with the new APK (uninstalled since) |
-| 7 Laptop → phone text | Passed (old build) |
-| 8 Phone → laptop, other app in front | Passed for text (old build). Not repeated with the new build |
-| 9 No loop | Passed (old build) |
+| 1 Build | New |
+| 2 Secrets and config | Done earlier; used again |
+| 3 Laptop daemon | New |
+| 4 Install | New (USB) |
+| 5 Shizuku | **Was not running**; start it |
+| 6 Configure | New (`phone_configure.py`). "Allow Shizuku" still to be tapped |
+| 7 Laptop → phone text | New |
+| 8 Phone → laptop, other app in front | Old only (text). Not run with the new build |
+| 9 No loop | Old only |
 | 10 Screen off | Not run |
 | 11 Swiped away | Not run |
 | 12 Hub down and back | Not run |
 | 13 Sensitive clip | Not run |
-| 14 Images | Laptop → phone passed (old build). Phone → laptop **not verified** |
+| 14 Images | Laptop → phone: new, including a shrunk 8.5 MB image (B17). Phone → laptop **not verified** |
 | 15 Reboot | Not run |
 | 16 Mom mode | Not run |
 | 17 Battery | Not run |
@@ -95,8 +97,8 @@ step 2; the token and key are not printed):
 python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial RZCX809Y0FT
 ```
 Expected log: `clipsync: debug config saved, sync started`. Then open clipsync once, tap
-"Allow Shizuku" and allow notifications. (Not yet run on a phone. If it fails, type the
-values as below.) To paste the token and key, use scrcpy with Ctrl+V, then
+"Allow Shizuku" and allow notifications. (Worked on the A55 on 2026-12-05. If it fails,
+type the values as below.) To paste the token and key, use scrcpy with Ctrl+V, then
 **close scrcpy** (it syncs the clipboard itself and would fake every result below).
 Address `ws://LAPTOP_IP:48765/`, device id `phone`, group `family-a`. Tap "Save and
 start background sync", allow notifications, tap "Allow Shizuku" and allow.

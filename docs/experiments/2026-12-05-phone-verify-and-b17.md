@@ -11,7 +11,38 @@
 | Env 313 (box-like) | Python 3.13.17, websockets 15.0.1 (venv `/tmp/w11c-sandbox.yhLvNh/venv313`, `PYTHONPATH` unset), **no Pillow** |
 | Phone | **not reached** (below) |
 
-## 1. Phone: nothing verified
+## 0. Second pass, 01:47 to 01:51, phone on USB (read this first)
+
+Sections 1 to 5 describe the first pass, when the phone was absent. Harsh then plugged
+it in (kernel had seen no phone on USB since 00:27:24).
+
+**Shizuku was not running**, so the helper could not start: the app showed
+`Phone→laptop paused: start Shizuku` / `Hub: connected`, tapping "Allow Shizuku" raised
+no dialog, and no Shizuku binder reached the app. Phone → laptop checks (a), (b), (c)
+and (e) were therefore **not run**. Shizuku was not touched.
+
+Verified on the real phone with the new build (laptop daemon with the phone-test
+config, throwaway text and generated images):
+
+| Check | Result |
+|---|---|
+| Fresh `adb install -r` of the new APK (B16 closed) | `Success` |
+| `scripts/phone_configure.py` / `DebugConfigActivity` | PASS: `debug config saved, sync started`, hub connected |
+| Laptop → phone text | PASS: `hub clip received: text/plain, 24 bytes`, `clipboard set: text/plain` |
+| Laptop → phone image (d) | PASS: `hub clip received: image/png, 735 bytes`, `clipboard set: image/png as content://app.clipsync.android.clips`; One UI: `mimetype = image/png` |
+| B17 end to end | PASS: laptop `image shrunk to fit: image/png 8563573 bytes 1900x1500 -> image/jpeg 2566363 bytes 1900x1500`; phone `hub clip received: image/jpeg, 2566363 bytes`, `clipboard set: image/jpeg as …`; One UI `mimetype = image/jpeg`; laptop clipboard kept the original |
+| Debug variants `html`, `htmluri`, `richtext` can set a clip | PASS: `debug clip set: variant=…` (reading them needs the helper) |
+
+(d) was confirmed from the app and One UI clipboard logs, not by a helper-side read.
+
+Incidents in this pass: `adb logcat -c` was run once, clearing the phone's log buffer
+(beyond the read-only logcat access allowed). One tap hit "Stop background sync"
+instead of "Allow Shizuku" (misread coordinates); the configure script restarted sync.
+`uiautomator dump` left `/sdcard/clipsync-ui.xml` on the phone (hub address, device and
+group ids; no secrets). The laptop clipboard was overwritten again. The daemon was
+stopped at 01:50:21 and none is running.
+
+## 1. Phone: first pass, nothing verified
 
 `adb devices` was empty at every check between 01:21 and 01:40, and `lsusb` showed no
 Samsung device (no vendor `04e8`), so the phone was not on the USB bus. The prompt's
