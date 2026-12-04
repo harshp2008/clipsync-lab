@@ -20,10 +20,12 @@ are never read.
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -139,3 +141,42 @@ def _hermetic_xdg_state():
                 pytrace=False,
             )
 
+
+# -- per-test hang guard ------------------------------------------------------
+#
+# A deadlocked test used to block the whole run with no output. Each test now has
+# a deadline: when it passes, every thread's stack is dumped and the process exits
+# non-zero. Stdlib only (pytest-timeout is not installed on the target machines).
+# Do not combine with pytest's ``faulthandler_timeout``: both use the same timer.
+#
+# ``CLIPSYNC_TEST_TIMEOUT``    seconds per test (0 disables)
+# ``CLIPSYNC_HANG_DUMP_DIR``   also usable by nested pytest runs, whose stderr is
+#                              a pipe: the dump goes to a file there instead
+
+_TEST_TIMEOUT_S = float(os.environ.get("CLIPSYNC_TEST_TIMEOUT", "90"))
+# These run a whole suite or the end-to-end smoke script in a subprocess.
+_SLOW_TESTS = {"test_g7_clean_shell_has_no_logging_noise": 360.0}
+_dump_file = None
+
+
+def pytest_configure(config):
+    global _dump_file
+    dump_dir = os.environ.get("CLIPSYNC_HANG_DUMP_DIR")
+    if dump_dir:
+        _dump_file = open(Path(dump_dir) / f"hang-{os.getpid()}.txt", "w")
+    else:
+        # Capture is suspended here, so this is the real stderr.
+        _dump_file = os.fdopen(os.dup(sys.stderr.fileno()), "w")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    timeout = _SLOW_TESTS.get(item.name, _TEST_TIMEOUT_S)
+    if _TEST_TIMEOUT_S <= 0 or _dump_file is None:
+        yield
+        return
+    faulthandler.dump_traceback_later(timeout, exit=True, file=_dump_file)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
