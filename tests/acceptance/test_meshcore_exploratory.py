@@ -11,6 +11,7 @@ Owner: orchestrator (frozen with the contract; never edited during the job).
 from __future__ import annotations
 
 import socket
+import threading
 import time
 
 import pytest
@@ -57,6 +58,10 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
     ids = ["n0", "n1", "n2"]
     ports = [free_port() for _ in range(3)]
     nodes = []
+    # A dead machine accepts nothing. An in-process stop() keeps listening while it
+    # closes its clients, so a member can reconnect to the dying hub (websockets
+    # 10.4: stop() then takes 5 s). This flag makes n0 unreachable as it dies.
+    n0_dead = threading.Event()
     for i, device_id in enumerate(ids):
         peers = tuple(
             PeerConfig(
@@ -82,9 +87,12 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
                     missed_pongs=2,
                     probe_timeout=1.0,
                     debounce=FAILOVER_WINDOW_S,
-                    reconnect_delay=0.02,
+                    # The link's own retry ignores can_reach, so keep it out of
+                    # the way; the node still opens new links when it needs them.
+                    reconnect_delay=DEADLINE_S * 4,
                     connect_timeout=1.0,
-                )
+                ),
+                can_reach=lambda _a, b: not (b == "n0" and n0_dead.is_set()),
             )
         )
     clips = [FakeClipboard() for _ in nodes]
@@ -96,13 +104,15 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
         )
         for node, clip in zip(nodes, clips)
     ]
+    killer = threading.Thread(target=daemons[0].close, daemon=True)
     try:
         for daemon in daemons:
             daemon.connect()
         assert wait_until(lambda: all(node.hub_id == "n0" for node in nodes))
 
         # Kill the hub, then copy while the replacement is still being elected.
-        daemons[0].close()
+        n0_dead.set()
+        killer.start()  # not waited for here: a slow stop() must not use up the window
         # n2's link thread may not have processed the close yet; a publish before
         # it has is written to a dead socket and is gone (event channel, no resend).
         assert wait_until(lambda: not nodes[2].connected)
@@ -127,6 +137,8 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
             f"(queued_during_failover={queued_during_failover})"
         )
     finally:
+        if killer.ident is not None:
+            killer.join(DEADLINE_S)
         for daemon in daemons:
             try:
                 daemon.close()
