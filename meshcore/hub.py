@@ -40,6 +40,10 @@ from meshcore.messages import (
 RELAY_MAX_FRAME_BYTES: int = DEFAULT_MAX_FRAME_BYTES
 logger = logging.getLogger("meshcore.hub")
 
+# Upper bound on each wait in the shutdown sequence (B14). A healthy stop takes a
+# few milliseconds; these only matter for a peer that never answers the close.
+_SHUTDOWN_STEP_TIMEOUT_S = 1.0
+
 __all__ = [
     "DEFAULT_MAX_FRAME_BYTES",
     "HubServer",
@@ -64,6 +68,26 @@ def _cancel_pending_tasks(loop: asyncio.AbstractEventLoop) -> None:
         task.cancel()
     with contextlib.suppress(Exception):
         loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+
+
+def _server_connections(server: Any) -> list[Any]:
+    """Every connection the websockets server tracks, handshakes included.
+
+    10.4 (legacy API) keeps them in ``server.websockets``; 13+ in
+    ``server.connections``.
+    """
+    conns = getattr(server, "connections", None)
+    if conns is None:
+        conns = getattr(server, "websockets", None)
+    return list(conns or ())
+
+
+def _ws_state_name(ws: Any) -> str:
+    state = getattr(ws, "state", None)
+    if state is None:
+        protocol = getattr(ws, "protocol", None)
+        state = getattr(protocol, "state", None)
+    return getattr(state, "name", "")
 
 
 class HubServer:
@@ -137,6 +161,9 @@ class HubServer:
         self._thread: threading.Thread | None = None
         self._server: Any = None
         self._stop_event: asyncio.Event | None = None
+        # Set when shutdown begins; the handler turns away anything that still
+        # gets through (B14).
+        self._stopping: bool = False
         self._clients: dict[Any, asyncio.Queue[bytes | str]] = {}
         self._hello_by_ws: dict[Any, Hello] = {}
         self._group_by_ws: dict[Any, str] = {}
@@ -477,6 +504,7 @@ class HubServer:
                     self._bound_port = sock.getsockname()[1]
                     break
             self._running = True
+            self._stopping = False
             self._stop_event = asyncio.Event()
             self._started_event.set()
         except BaseException as exc:
@@ -485,19 +513,59 @@ class HubServer:
             return
 
         await self._stop_event.wait()
-
-        # Close all accepted client connections promptly
-        close_tasks = []
-        with self._clients_lock:
-            clients_to_close = list(self._clients.keys())
-        for ws in clients_to_close:
-            close_tasks.append(asyncio.create_task(ws.close(1001, "Server shutdown")))
-        if close_tasks:
-            await asyncio.gather(*close_tasks, return_exceptions=True)
-
-        self._server.close()
-        await self._server.wait_closed()
+        await self._shutdown()
         self._running = False
+
+    async def _shutdown(self) -> None:
+        """Stop listening first, then close every connection, then the server.
+
+        B14: closing the clients while the socket still listened let a member
+        reconnect in between. websockets 10.4 then awaits
+        ``asyncio.Server.wait_closed()`` before closing connections, and on
+        Python 3.12 that call waits for every open connection, so ``stop()`` sat
+        out its whole join timeout.
+        """
+        self._stopping = True
+        server = self._server
+        listener = getattr(server, "server", None)  # the asyncio.Server
+        if listener is not None:
+            listener.close()  # refuse new TCP connections from here on
+        # Let connections accepted just before the close reach the library's
+        # registry, so the sweep below sees them.
+        await asyncio.sleep(0)
+
+        with self._clients_lock:
+            open_conns = set(self._clients.keys())
+        open_conns.update(_server_connections(server))
+        close_tasks = [
+            asyncio.create_task(ws.close(1001, "Server shutdown"))
+            for ws in open_conns
+            if _ws_state_name(ws) not in ("CONNECTING", "CLOSED")
+        ]
+        if close_tasks:
+            _done, pending = await asyncio.wait(close_tasks, timeout=_SHUTDOWN_STEP_TIMEOUT_S)
+            for task in pending:
+                task.cancel()
+
+        # Connections still in their handshake get HTTP 503 from the library now
+        # that the listener is closed. Anything that has not finished closing by
+        # the deadline is aborted so wait_closed() cannot block.
+        server.close()
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(server.wait_closed()), _SHUTDOWN_STEP_TIMEOUT_S
+            )
+        except asyncio.TimeoutError:
+            stuck = _server_connections(server)
+            logger.warning("hub stop: aborting %d connection(s) that did not close", len(stuck))
+            for ws in stuck:
+                transport = getattr(ws, "transport", None)
+                if transport is not None:
+                    transport.abort()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.shield(server.wait_closed()), _SHUTDOWN_STEP_TIMEOUT_S
+                )
 
     async def _client_sender(
         self, ws: Any, queue: asyncio.Queue[bytes | str]
@@ -525,6 +593,10 @@ class HubServer:
 
         if bound_group_id is None:
             await ws.close(1008, "Unauthorized")
+            return
+        if self._stopping:
+            # Got through just as shutdown began (B14): never register it.
+            await ws.close(1001, "Server shutdown")
             return
 
         queue: asyncio.Queue[bytes | str] = asyncio.Queue()
