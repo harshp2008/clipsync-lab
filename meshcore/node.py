@@ -388,6 +388,14 @@ class Node:
         if discovery is not None:
             discovery.stop()
 
+        # Only after the election has stopped: until then it can still replace the
+        # link or the hub id.
+        with self._link_lock:
+            link = self._link
+            self._link = None
+            self._desired_hub = None
+            self._current_hub = None
+
         if link is not None:
             link.close()
 
@@ -661,6 +669,11 @@ class Node:
         candidate_urls = [c.websocket_url for c in candidates]
 
         with self._link_lock:
+            # An election cycle can still be running while stop() waits for it;
+            # it must not give a stopped node a new link.
+            if self._stopped:
+                return
+
             if self._link is not None:
                 if self._link.url in candidate_urls and self._link.connected:
                     matching_addr = next(

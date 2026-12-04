@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import contextlib
+import logging
 import threading
 from http import HTTPStatus
 from typing import Any, Callable
@@ -21,6 +22,11 @@ from meshcore.messages import (
     encode_leaving,
     unwrap_data_envelope,
 )
+
+logger = logging.getLogger("meshcore.link")
+
+# Upper bound on Link.close(): the worker's own teardown takes about 1 s.
+CLOSE_JOIN_TIMEOUT_S = 5.0
 
 # -- websockets compatibility -------------------------------------------------
 #
@@ -315,24 +321,40 @@ class Link:
 
             loop = self._loop
             if loop is not None and loop.is_running():
-                loop.call_soon_threadsafe(self._cancel_tasks)
+                # Pass loop and socket: if the worker is busy, this runs after
+                # close() has already cleared them from self.
+                loop.call_soon_threadsafe(self._cancel_tasks, loop, self._ws)
 
+            # Never join without a bound: if the worker is stuck in a callback
+            # that waits for something our caller holds, giving up releases the
+            # caller and lets the worker finish. The thread is a daemon and its
+            # loop exits once it is no longer self._thread.
             thread = self._thread
-            if thread is not None and thread.is_alive():
-                thread.join()
+            if (
+                thread is not None
+                and thread.is_alive()
+                and thread is not threading.current_thread()
+            ):
+                thread.join(timeout=CLOSE_JOIN_TIMEOUT_S)
+                if thread.is_alive():
+                    logger.error(
+                        "link to %s did not close within %.0f s; abandoning its thread",
+                        self._url,
+                        CLOSE_JOIN_TIMEOUT_S,
+                    )
 
             self._thread = None
             self._loop = None
             self._ws = None
 
-    def _cancel_tasks(self) -> None:
-        if self._ws is not None:
+    @staticmethod
+    def _cancel_tasks(loop: asyncio.AbstractEventLoop, ws: Any) -> None:
+        if ws is not None:
             with contextlib.suppress(Exception):
-                if hasattr(self._ws, "transport") and self._ws.transport is not None:
-                    self._ws.transport.close()
-        if self._loop is not None:
-            for task in asyncio.all_tasks(self._loop):
-                task.cancel()
+                if hasattr(ws, "transport") and ws.transport is not None:
+                    ws.transport.close()
+        for task in asyncio.all_tasks(loop):
+            task.cancel()
 
     def _is_loop_thread(self) -> bool:
         return threading.current_thread() is self._thread
@@ -425,15 +447,19 @@ class Link:
             pass
         finally:
             _cancel_pending_tasks(loop)
-            with contextlib.suppress(Exception):
+            # close() cancels every task, and that can land on this one.
+            # CancelledError is not an Exception and would kill the thread.
+            with contextlib.suppress(Exception, asyncio.CancelledError):
                 loop.run_until_complete(loop.shutdown_asyncgens())
             loop.close()
-            self._loop = None
+            if self._loop is loop:
+                self._loop = None
 
     async def _connection_loop(self) -> None:
         first_attempt = True
+        me = threading.current_thread()
 
-        while not self._closed:
+        while not self._closed and self._thread is me:
             ws = None
             try:
                 ws = await ws_connect(
@@ -504,7 +530,7 @@ class Link:
                             asyncio.shield(ws.close()), timeout=1.0
                         )
 
-            if self._closed or not self._reconnect:
+            if self._closed or not self._reconnect or self._thread is not me:
                 break
 
             try:
