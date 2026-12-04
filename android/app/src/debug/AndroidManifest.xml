@@ -12,5 +12,15 @@
             android:permission="android.permission.DUMP"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Saves the connection settings and starts sync (scripts/phone_configure.py).
+             DUMP matters more here: without it any app could point sync at its own hub. -->
+        <activity
+            android:name=".DebugConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:permission="android.permission.DUMP"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

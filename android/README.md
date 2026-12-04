@@ -11,6 +11,10 @@ contain `DebugClipActivity`, which puts a generated test image on the clipboard:
 `adb shell am start -n app.clipsync.android/.DebugClipActivity --es variant uri`
 (see `docs/research/android-device-tests.md`, "Images").
 
+Debug builds can also be configured from the laptop, without typing on the phone
+(`DebugConfigActivity`, not yet run on a device):
+`python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial SERIAL`
+
 ## Build (from the repository root)
 
 Needs JDK 17+, Android SDK platform 36 and build-tools 35.0.0, `ANDROID_HOME` set.

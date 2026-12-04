@@ -26,6 +26,7 @@ import java.io.ByteArrayOutputStream
  *          rawuri   ClipData.newRawUri: description text/uri-list only
  *          html     description text/html, image only inside <img src> (Samsung Notes shape, guessed)
  *          htmluri  html plus the URI on the same item
+ *          richtext formatted text with no image (must arrive as plain text)
  *          text     plain text "clipsync-debug-<time>"
  * format:  png (default) | jpeg | webp      width/height: pixels (default 640x480)
  */
@@ -37,10 +38,11 @@ class DebugClipActivity : Activity() {
         val width = intent.getIntExtra("width", 640).coerceIn(1, 8000)
         val height = intent.getIntExtra("height", 480).coerceIn(1, 8000)
         try {
-            val clip = if (variant == "text") {
-                ClipData.newPlainText(LABEL, "clipsync-debug-${System.currentTimeMillis()}")
-            } else {
-                imageClip(variant, format, width, height)
+            val stamp = "clipsync-debug-${System.currentTimeMillis()}"
+            val clip = when (variant) {
+                "text" -> ClipData.newPlainText(LABEL, stamp)
+                "richtext" -> ClipData.newHtmlText(LABEL, stamp, "<p><b>$stamp</b></p>")
+                else -> imageClip(variant, format, width, height)
             }
             getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             Log.i(TAG, "debug clip set: variant=$variant format=$format ${width}x$height")
@@ -65,11 +67,11 @@ class DebugClipActivity : Activity() {
             "rawuri" -> ClipData.newRawUri(LABEL, uri)
             "html" -> ClipData(
                 ClipDescription(LABEL, arrayOf(ClipDescription.MIMETYPE_TEXT_HTML)),
-                ClipData.Item(null, "<p><img src=\"$uri\"></p>", null, null),
+                ClipData.Item("", "<p><img src=\"$uri\"></p>", null, null),
             )
             "htmluri" -> ClipData(
                 ClipDescription(LABEL, arrayOf(mime, ClipDescription.MIMETYPE_TEXT_HTML)),
-                ClipData.Item(null, "<p><img src=\"$uri\"></p>", null, uri),
+                ClipData.Item("", "<p><img src=\"$uri\"></p>", null, uri),
             )
             else -> ClipData.newUri(contentResolver, LABEL, uri)
         }

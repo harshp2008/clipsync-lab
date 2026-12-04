@@ -44,6 +44,12 @@ class ClipPickTest {
     }
 
     @Test
+    fun htmlWithoutAContentImageIsSentAsItsPlainText() {
+        val items = listOf(ItemInfo("rich words", "<p><b>rich words</b><img src=\"https://x/a.png\"></p>", null))
+        assertEquals(listOf(Candidate.Text("rich words")), ClipPick.candidates(listOf("text/html"), items))
+    }
+
+    @Test
     fun plainTextAndNonContentUrisAreNotStreams() {
         assertEquals(listOf(Candidate.Text("probe-bg-1")), ClipPick.candidates(listOf("text/plain"), listOf(ItemInfo("probe-bg-1", null, null))))
         val web = ClipPick.candidates(listOf("text/uri-list"), listOf(ItemInfo("https://x", null, "https://example.com/a.png")))
