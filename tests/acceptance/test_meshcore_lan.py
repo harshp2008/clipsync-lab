@@ -14,6 +14,7 @@ sleeps used for correctness.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import logging
 import os
@@ -972,6 +973,7 @@ def test_l8_discovery_default_off_opens_no_socket(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     config = load_config(old_toml)
+    config = dataclasses.replace(config, port=0)  # never bind a fixed port
     assert config.discovery is False
     assert config.discovery_port == DEFAULT_DISCOVERY_PORT
     assert config.state_dir is None
