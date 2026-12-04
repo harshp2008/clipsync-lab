@@ -29,18 +29,25 @@ sys.path.insert(0, str(ROOT))
 from clipsync.clipboard import FakeClipboard  # noqa: E402
 from clipsync.config import DaemonConfig  # noqa: E402
 from clipsync.daemon import ClipboardDaemon  # noqa: E402
-from clipsync.protocol import text_payload  # noqa: E402
+from clipsync.protocol import image_payload, text_payload  # noqa: E402
 from clipsync.state_transport import MeshStateTransport  # noqa: E402
 from meshcore.config import GroupConfig, MeshConfig, RelayConfig  # noqa: E402
 from meshcore.hub import HubServer  # noqa: E402
 from meshcore.node import Node  # noqa: E402
 from tests.ports import free_port  # noqa: E402
 
-IMAGE = bytes((i * 31) % 256 for i in range(2_000_000))
+sys.path.insert(0, str(ROOT / "scripts"))
+from gen_wire_vectors import stored_png  # noqa: E402
+
+# Real PNGs. About 2 MB phone -> laptop (big frames through the hub), a small one back.
+PHONE_IMAGE = stored_png(800, 830)
+LAPTOP_IMAGE = stored_png(64, 40)
+# (text the phone sends, image the phone sends, reply: text or PNG bytes)
 EXPECTED = [
     ("from kotlin tile \U0001f4cb", None, "ack tile"),
     ("from kotlin service", None, "ack service"),
-    (None, IMAGE, "ack image"),
+    (None, PHONE_IMAGE, LAPTOP_IMAGE),
+    ("got laptop image", None, "ack done"),
 ]
 
 
@@ -82,11 +89,17 @@ def main(argv: list[str]) -> int:
             while node.state_stats.sent < 1 and time.monotonic() < deadline:
                 daemon.poll_once()
                 time.sleep(0.05)
+            phone_image = Path(state_dir) / "phone.png"
+            laptop_image = Path(state_dir) / "laptop.png"
+            phone_image.write_bytes(PHONE_IMAGE)
+            laptop_image.write_bytes(LAPTOP_IMAGE)
             env = dict(
                 os.environ,
                 CLIPSYNC_INTEROP_URL=f"ws://127.0.0.1:{hub.port}/",
                 CLIPSYNC_INTEROP_TOKEN=token,
                 CLIPSYNC_INTEROP_KEY=key,
+                CLIPSYNC_INTEROP_PHONE_IMAGE=str(phone_image),
+                CLIPSYNC_INTEROP_LAPTOP_IMAGE=str(laptop_image),
             )
             process = subprocess.Popen(command, env=env)
             seen = 0
@@ -97,10 +110,14 @@ def main(argv: list[str]) -> int:
                     text, data, reply = EXPECTED[seen]
                     got = clipboard.payload
                     if got is not None and (got.text, got.data) == (text, data):
-                        print(f"python received item {seen + 1} of {len(EXPECTED)}", flush=True)
+                        kind = f"{got.mime}, {got.size_bytes} bytes"
+                        print(f"python received item {seen + 1} of {len(EXPECTED)}: {kind}", flush=True)
                         # Give a one-shot sender time to disconnect before replying.
                         time.sleep(0.3)
-                        clipboard.set_payload(text_payload(reply))
+                        if isinstance(reply, bytes):
+                            clipboard.set_payload(image_payload(reply, "image/png"))
+                        else:
+                            clipboard.set_payload(text_payload(reply))
                         seen += 1
                 time.sleep(0.05)
             if process.poll() is None:

@@ -6,11 +6,14 @@ import app.clipsync.android.net.OneShot
 import app.clipsync.android.wire.ClipPayload
 import app.clipsync.android.wire.Fernet
 import app.clipsync.android.wire.SyncState
+import app.clipsync.android.clip.ImageSniffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -42,14 +45,30 @@ class InteropTest {
             awaitText(received, "ack tile")
             assertTrue(client.publish(ClipPayload.text("from kotlin service")))
             awaitText(received, "ack service")
-            val image = ByteArray(2_000_000) { (it * 31).toByte() }
-            assertTrue(client.publish(ClipPayload.image(image, "image/png")))
-            awaitText(received, "ack image")
+            // Images both ways: a real ~2 MB PNG to the laptop, a real PNG back.
+            val phoneImage = File(System.getenv("CLIPSYNC_INTEROP_PHONE_IMAGE")!!).readBytes()
+            val laptopImage = File(System.getenv("CLIPSYNC_INTEROP_LAPTOP_IMAGE")!!).readBytes()
+            assertEquals("image/png", ImageSniffer.mimeOf(phoneImage))
+            assertTrue(client.publish(ClipPayload.image(phoneImage, "image/png")))
+            val back = awaitImage(received)
+            assertEquals("image/png", back.mime)
+            assertArrayEquals(laptopImage, back.body)
+            assertTrue(client.publish(ClipPayload.text("got laptop image")))
+            awaitText(received, "ack done")
         } finally {
             client.close()
         }
 
         assertNull(OneShot.fetch(config.copy(token = "wrong"), timeoutMs = 1500))
+    }
+
+    private fun awaitImage(queue: LinkedBlockingQueue<ClipPayload>): ClipPayload {
+        val deadline = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < deadline) {
+            val got = queue.poll(500, TimeUnit.MILLISECONDS)
+            if (got?.kind == "image") return got
+        }
+        throw AssertionError("did not receive an image")
     }
 
     private fun awaitText(queue: LinkedBlockingQueue<ClipPayload>, expected: String) {
