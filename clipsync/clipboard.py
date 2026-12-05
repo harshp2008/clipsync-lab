@@ -64,8 +64,6 @@ class ClipboardError(Exception):
 _FILE_COPY_MARKER = "x-special/gnome-copied-files"
 # Set by password managers (KeePassXC and others) next to a secret.
 _SENSITIVE_MARKER = "x-kde-passwordmanagerhint"
-# Automatic sync skips a clip whose hint has this value.
-_SECRET_VALUE = b"secret"
 
 
 def _offered_set(types: Iterable[str]) -> set[str]:
@@ -76,15 +74,6 @@ def is_file_manager_copy(types: Iterable[str]) -> bool:
     """True for a file copy in a file manager (and no image offered)."""
     offered = _offered_set(types)
     return _FILE_COPY_MARKER in offered and not offered & set(SUPPORTED_IMAGE_MIMES)
-
-
-def _hint_target(types: Iterable[str]) -> str | None:
-    """The password-manager hint among ``types``, spelled as it was offered."""
-    return next((t.strip() for t in types if t.strip().lower() == _SENSITIVE_MARKER), None)
-
-
-def _says_secret(value: bytes) -> bool:
-    return value.strip(b"\0 \t\r\n") == _SECRET_VALUE
 
 
 def is_local_file_list(raw: bytes) -> bool:
@@ -123,9 +112,6 @@ class FakeClipboard:
     sensitive: bool = False
 
     def is_sensitive(self) -> bool:
-        return self.sensitive
-
-    def is_secret(self) -> bool:
         return self.sensitive
 
     def read(self) -> ClipPayload | None:
@@ -389,7 +375,6 @@ class WlClipboardBackend:
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._shrinker = ImageShrinker(max_image_bytes)
-        self.read_was_secret = False  # set by read(), for the clip it returned
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -427,18 +412,10 @@ class WlClipboardBackend:
     def is_sensitive(self) -> bool:
         return _SENSITIVE_MARKER in _offered_set(self._list_types())
 
-    # No is_secret() here: the frozen acceptance test allows a read exactly two
-    # wl-paste calls, so only the listing that read() already made is checked.
-    def _hint_is_secret(self, types: Iterable[str]) -> bool:
-        hint = _hint_target(types)
-        return hint is not None and _says_secret(self._run(self.build_read_command(hint)))
-
     def read(self) -> ClipPayload | None:
-        self.read_was_secret = False
         types = self._list_types()
         if is_file_manager_copy(types):
             return None
-        self.read_was_secret = self._hint_is_secret(types)
         mime = choose_mime(types)
         if mime is None:
             return None
@@ -586,7 +563,6 @@ class XclipClipboardBackend:
         self._shrinker = ImageShrinker(max_image_bytes)
         self._env = env
         self._which = which
-        self.read_was_secret = False  # set by read(), for the clip it returned
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -624,27 +600,10 @@ class XclipClipboardBackend:
     def is_sensitive(self) -> bool:
         return _SENSITIVE_MARKER in _offered_set(self._list_targets() or ())
 
-    def is_secret(self) -> bool:
-        return self._hint_is_secret(self._list_targets() or ())
-
-    def _hint_is_secret(self, targets: Iterable[str]) -> bool:
-        hint = _hint_target(targets)
-        if hint is None:
-            return False
-        rc, value, err = self._run(self.build_read_command(hint), timeout=self.READ_TIMEOUT)
-        if rc != 0:
-            # Unknown is not "not secret": fail the read so it is tried again.
-            raise ClipboardError(
-                f"xclip exited {rc}: {err.decode('utf-8', 'replace').strip()[:200]}"
-            )
-        return _says_secret(value)
-
     def read(self) -> ClipPayload | None:
-        self.read_was_secret = False
         targets = self._list_targets()
         if targets is None or is_file_manager_copy(targets):
             return None
-        self.read_was_secret = self._hint_is_secret(targets)
         target = choose_xclip_target(targets)
         if target is None:
             return None

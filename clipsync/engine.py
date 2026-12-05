@@ -307,36 +307,14 @@ class SyncEngine:
         if content_hash == self._last_local_hash:
             return  # unchanged, or the echo of a payload we just applied
 
-        try:
-            secret = self._marked_secret()
-        except CLIPBOARD_FAILURES as exc:
-            self.last_clipboard_error = f"read: {exc}"
-            stats.dropped_invalid += 1
-            stats.clipboard_errors += 1
-            return
-
-        reason = self._suppression(content_hash)  # always, so a paste uses the arm up
-        if secret:
-            reason = "marked secret"  # in every mode; only send_now() may refuse it too
+        reason = self._suppression(content_hash)
         if reason is not None:
             self._last_local_hash = content_hash
-            if not secret:
-                self._remember(content_hash)
+            self._remember(content_hash)
             stats.suppressed += 1
             logger.info("clipboard change not sent: %s", reason)
             return
         self._enqueue(payload, content_hash)
-
-    def _marked_secret(self) -> bool:
-        """Did the source mark the clip just read as secret (password managers)?
-
-        A backend with ``is_secret()`` (xclip) is asked again after the read, in case
-        the clipboard changed in between.
-        """
-        if getattr(self._clipboard, "read_was_secret", False):
-            return True
-        is_secret = getattr(self._clipboard, "is_secret", None)
-        return is_secret is not None and is_secret()
 
     def _suppression(self, content_hash: str) -> str | None:
         """Why a changed clipboard is not to be sent, or ``None`` to send it."""
