@@ -58,6 +58,53 @@ class SyncStateTest {
         assertNull(phone.pendingFrame())
     }
 
+    /** The frame `clipsync send` on a freshly started laptop would make, later than before. */
+    private fun sentAgain(text: String): ByteArray {
+        now += 1000
+        return device("laptop").onLocalCopy(ClipPayload.text(text))!!
+    }
+
+    @Test
+    fun anEqualValueIsSkippedOnlyWhileTheClipboardIsWatched() {
+        val phone = device("phone")
+        phone.setWatched(true)
+        assertNotNull(phone.onFrame(sentAgain("a")))
+        assertNull(phone.onFrame(sentAgain("a")))
+        // Shizuku stopped: the user may have copied something else, unseen (B25).
+        phone.setWatched(false)
+        assertNotNull(phone.onFrame(sentAgain("a")))
+        assertNotNull(phone.onFrame(sentAgain("a")))
+    }
+
+    @Test
+    fun whatChangedBeforeWatchingStartedAgainIsUnknown() {
+        val phone = device("phone")
+        phone.setWatched(true)
+        phone.onFrame(sentAgain("a"))
+        phone.setWatched(false)
+        phone.setWatched(true)
+        assertNotNull(phone.onFrame(sentAgain("a")))
+        // It is on the clipboard now: the helper's report of that write is not sent back.
+        assertNull(phone.onLocalCopy(ClipPayload.text("a")))
+        assertNull(phone.onFrame(sentAgain("a")))
+    }
+
+    @Test
+    fun aChangeThatIsNotSentMakesTheNextEqualValueBeWritten() {
+        val phone = device("phone")
+        phone.setWatched(true)
+        phone.onFrame(sentAgain("a"))
+        phone.onUnsentChange() // too large, or a kind that is not sent
+        assertNotNull(phone.onFrame(sentAgain("a")))
+    }
+
+    @Test
+    fun aRepeatedCopyOnThePhoneIsStillSentOnceWhetherWatchedOrNot() {
+        val phone = device("phone")
+        assertNotNull(phone.onLocalCopy(ClipPayload.text("a")))
+        assertNull(phone.onLocalCopy(ClipPayload.text("a")))
+    }
+
     @Test
     fun ownEchoWrongKeyAndFutureClockAreDropped() {
         val phone = device("phone")

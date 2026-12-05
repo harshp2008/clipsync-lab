@@ -73,6 +73,12 @@ class HubClient(
         return true
     }
 
+    /** See [SyncState.setWatched]. */
+    fun setWatched(watched: Boolean) = state.setWatched(watched)
+
+    /** See [SyncState.onUnsentChange]. */
+    fun onUnsentChange() = state.onUnsentChange()
+
     /** Network came back: skip the back-off delay. */
     @Synchronized
     fun retryNow() {

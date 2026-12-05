@@ -48,6 +48,7 @@ class SyncService : Service() {
                     val limit = if (image) BlobTypes.MAX_RAW_IMAGE_READ else Limits.MAX_TEXT_BYTES
                     val bytes = ParcelFileDescriptor.AutoCloseInputStream(data).use { it.readAtMost(limit) }
                     if (bytes == null) {
+                        client?.onUnsentChange()
                         Log.i(TAG, "not sent: $mime over $limit bytes")
                         return@execute
                     }
@@ -65,10 +66,16 @@ class SyncService : Service() {
         if (BlobTypes.isImage(blob.mime)) {
             val prepared = ImageCodec.prepare(blob)
             Log.i(TAG, prepared.note)
-            blob = prepared.blob ?: return
+            val fitted = prepared.blob
+            if (fitted == null) {
+                client?.onUnsentChange()
+                return
+            }
+            blob = fitted
         }
         val payload = BlobTypes.toPayload(blob)
         if (payload == null) {
+            client?.onUnsentChange()
             Log.i(TAG, "not sent: ${blob.mime}, ${blob.bytes.size} bytes is not a sendable kind or size")
             return
         }
@@ -90,16 +97,20 @@ class SyncService : Service() {
     private val helperConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             try {
+                // Before setSink: nothing is reported until the helper has the sink.
+                client?.setWatched(true)
                 IClipHelper.Stub.asInterface(binder).setSink(sink)
                 helperUp = true
             } catch (e: Exception) {
                 helperUp = false
+                client?.setWatched(false)
             }
             notifyState()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             helperUp = false
+            client?.setWatched(false)
             notifyState()
         }
     }
@@ -107,6 +118,7 @@ class SyncService : Service() {
     private val shizukuStarted = Shizuku.OnBinderReceivedListener { bindHelper() }
     private val shizukuDied = Shizuku.OnBinderDeadListener {
         helperUp = false
+        client?.setWatched(false)
         notifyState()
     }
 

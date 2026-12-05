@@ -55,6 +55,25 @@ class SyncState(
     private var sentSeq = 0L
     private val lastSeq = HashMap<String, Long>()
     private val seenIds = LinkedHashSet<String>()
+    private var watched = false
+
+    /**
+     * Whether something reports the phone clipboard's changes to [onLocalCopy] (the Shizuku
+     * helper). Only then does the phone know that it still holds the last value it saw, and
+     * may skip writing an equal one (B25). When watching starts again, what changed in the
+     * meantime is unknown.
+     */
+    @Synchronized
+    fun setWatched(now: Boolean) {
+        if (now && !watched) lastLocalHash = null
+        watched = now
+    }
+
+    /** The clipboard changed to something that is not sent, so it no longer holds that value. */
+    @Synchronized
+    fun onUnsentChange() {
+        lastLocalHash = null
+    }
 
     /** A clip copied on the phone. Returns the frame to send, or null if nothing is new. */
     @Synchronized
@@ -108,7 +127,7 @@ class SyncState(
         lastSeq[message.origin] = message.seq
         if (!remember(message.msgId)) return null
         val hash = readBackHash(message.payload)
-        if (hash == lastLocalHash) return null
+        if (watched && hash == lastLocalHash) return null
         lastLocalHash = hash
         return message.payload
     }
