@@ -64,6 +64,10 @@ class SyncService : Service() {
     private fun publishLocal(raw: ClipBlob) {
         var blob = raw
         if (BlobTypes.isImage(blob.mime)) {
+            if (client?.isSameImage(blob.mime, blob.bytes) == true) {
+                Log.i(TAG, "not sent (echo): ${blob.mime}, ${blob.bytes.size} bytes")
+                return
+            }
             val prepared = ImageCodec.prepare(blob)
             Log.i(TAG, prepared.note)
             val fitted = prepared.blob

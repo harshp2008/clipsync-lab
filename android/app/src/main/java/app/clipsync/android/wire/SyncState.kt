@@ -75,6 +75,15 @@ class SyncState(
         lastLocalHash = null
     }
 
+    /**
+     * Whether image bytes read from the clipboard are the last value, unchanged. Asked before
+     * any conversion: a GIF or WebP we wrote would otherwise go back as a PNG (B20).
+     */
+    @Synchronized
+    fun isSameImage(mime: String, bytes: ByteArray): Boolean =
+        runCatching { ClipPayload.image(bytes, mime).contentHash() }.getOrNull() == lastLocalHash &&
+            lastLocalHash != null
+
     /** A clip copied on the phone. Returns the frame to send, or null if nothing is new. */
     @Synchronized
     fun onLocalCopy(payload: ClipPayload): ByteArray? {

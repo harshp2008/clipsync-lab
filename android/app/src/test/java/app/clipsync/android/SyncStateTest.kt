@@ -5,6 +5,7 @@ import app.clipsync.android.wire.Fernet
 import app.clipsync.android.wire.StateFrame
 import app.clipsync.android.wire.SyncState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -96,6 +97,22 @@ class SyncStateTest {
         phone.onFrame(sentAgain("a"))
         phone.onUnsentChange() // too large, or a kind that is not sent
         assertNotNull(phone.onFrame(sentAgain("a")))
+    }
+
+    @Test
+    fun aReceivedGifReadBackUnchangedIsRecognisedBeforeConversion() {
+        val phone = device("phone")
+        val gif = "GIF89a, not a real picture".toByteArray()
+        assertFalse(phone.isSameImage("image/gif", gif)) // nothing seen yet
+        val frame = device("laptop").onLocalCopy(ClipPayload.image(gif, "image/gif"))!!
+        assertNotNull(phone.onFrame(frame))
+        assertTrue(phone.isSameImage("image/gif", gif))
+        assertFalse(phone.isSameImage("image/gif", gif + 1))
+        assertFalse(phone.isSameImage("image/webp", gif))
+        // A kind that is not sent at all is never "the same".
+        assertFalse(phone.isSameImage("image/bmp", gif))
+        phone.onUnsentChange()
+        assertFalse(phone.isSameImage("image/gif", gif))
     }
 
     @Test

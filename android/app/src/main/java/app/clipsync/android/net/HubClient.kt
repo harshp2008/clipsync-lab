@@ -76,6 +76,9 @@ class HubClient(
     /** See [SyncState.setWatched]. */
     fun setWatched(watched: Boolean) = state.setWatched(watched)
 
+    /** See [SyncState.isSameImage]. */
+    fun isSameImage(mime: String, bytes: ByteArray) = state.isSameImage(mime, bytes)
+
     /** See [SyncState.onUnsentChange]. */
     fun onUnsentChange() = state.onUnsentChange()
 
