@@ -41,6 +41,11 @@ class MainActivity : Activity() {
             },
         )
 
+        val status = TextView(this).also { column.addView(it) }
+        fun showStatus() {
+            status.text = setupStatus(store.load() != null, store.serviceEnabled)
+        }
+
         val urls = input("Hub addresses, preferred first (ws://host:48765/)", store.field("urls"))
         val token = input("Group token (blank = keep)", "", secret = true)
         val key = input("E2E key (blank = keep)", "", secret = true)
@@ -58,17 +63,22 @@ class MainActivity : Activity() {
             return ok
         }
 
-        button("Save only (tiles / mom mode)") { if (save()) toast("Saved") }
+        button("Save only (tiles / mom mode)") {
+            if (save()) toast("Saved")
+            showStatus()
+        }
         button("Save and start background sync") {
             if (save()) {
                 store.serviceEnabled = true
                 stopService(Intent(this, SyncService::class.java))
                 SyncService.start(this)
             }
+            showStatus()
         }
         button("Stop background sync") {
             store.serviceEnabled = false
             stopService(Intent(this, SyncService::class.java))
+            showStatus()
         }
         button("Allow Shizuku") { requestShizuku() }
         column.addView(
@@ -76,6 +86,7 @@ class MainActivity : Activity() {
                 text = "Add the \"Send clip\" and \"Get clip\" tiles from the Quick Settings edit screen."
             },
         )
+        showStatus()
         setContentView(ScrollView(this).apply { addView(column) })
 
         // Sync that was on comes back: after a force stop nothing else starts it again.
