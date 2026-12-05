@@ -3,8 +3,10 @@
 
 Reads the hub address, group, token and E2E key from the laptop's TOML file and hands
 them to the app's debug-only ``DebugConfigActivity`` over adb.  The token and the key
-are never printed, and nothing is written anywhere.  (They are visible in the process
-list of both machines for the moment adb runs: use throwaway test values.)
+are never printed, and nothing is written anywhere.  They go to the phone's shell over
+standard input: a command given to ``adb shell`` is written to the phone's system log
+(B32).  (On the phone they are still arguments of ``am`` for the moment it runs: use
+throwaway test values.)
 
     python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial SERIAL
     python3 scripts/phone_configure.py ... --check     # show the non-secret values only
@@ -61,10 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         remote += ["--es", name, value]
     command = ["adb"] + (["-s", args.serial] if args.serial else [])
     # adb joins the arguments into one phone-side shell line: quote each of them.
-    command += ["shell", shlex.join(remote)]
+    command += ["shell"]
+    script = shlex.join(remote) + "\n"
     try:
         # Output is captured and not shown: an error message could repeat the line.
-        done = subprocess.run(command, capture_output=True, timeout=30)
+        done = subprocess.run(command, input=script.encode(), capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"adb failed: {type(exc).__name__}", file=sys.stderr)
         return 1
