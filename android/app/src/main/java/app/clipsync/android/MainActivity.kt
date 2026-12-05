@@ -78,6 +78,9 @@ class MainActivity : Activity() {
         )
         setContentView(ScrollView(this).apply { addView(column) })
 
+        // Sync that was on comes back: after a force stop nothing else starts it again.
+        if (Resume.onOpen(store.serviceEnabled, store.load() != null)) SyncService.start(this)
+
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

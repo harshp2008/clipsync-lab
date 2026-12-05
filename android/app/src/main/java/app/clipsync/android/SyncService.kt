@@ -204,7 +204,7 @@ class SyncService : Service() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED && ConfigStore(context).serviceEnabled) {
+        if (Resume.afterBroadcast(intent.action, ConfigStore(context).serviceEnabled)) {
             SyncService.start(context)
         }
     }
