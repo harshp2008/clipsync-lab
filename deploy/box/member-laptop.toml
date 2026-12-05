@@ -1,0 +1,26 @@
+# Laptop member of the TV box hub. TEMPLATE, not applied.
+# Copy to ~/.config/clipsync/member-laptop.toml (mode 0600) and fill the CHANGE-ME
+# values from ~/.config/clipsync/family-a-real.secrets.
+
+device_id = "laptop"
+name = "Laptop"
+group_id = "family-a"
+perm = 0
+token = "CHANGE-ME-token-family-a"
+e2e_key = "CHANGE-ME-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+# The laptop's tailnet address: it serves as hub only while the box is away.
+bind = "100.78.225.111"
+port = 48765
+poll_interval = 0.2
+
+[relay]
+address = "ws://100.102.147.28:48765/"
+device_id = "relay"
+
+[[peers]]
+device_id = "phone"
+name = "Phone"
+# The phone does not hub; this placeholder is the same as in the test config.
+address = "127.0.0.1:9"
+will_hub = false

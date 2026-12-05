@@ -64,19 +64,13 @@ After 10 starts in 10 minutes a unit stays failed: fix the cause, then
 
 ### Hub on the TV box (rk3188-box, Debian trixie armv7, tailnet 100.102.147.28)
 
-Not installed yet (see roadmap). Plan, with a dry run first:
-
-```bash
-sudo useradd --system --home-dir /var/lib/clipsync --shell /usr/sbin/nologin clipsync
-sudo install -d -o root -g clipsync -m 0750 /etc/clipsync
-sudo install -o root -g clipsync -m 0640 examples/relay.toml /etc/clipsync/relay.toml   # after replacing CHANGE-ME
-sudo cp deploy/clipsync-relay.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now clipsync-relay.service
-```
+Not installed yet. Prepared 2026-12-06: follow `deploy/box/README.md` (bundle, dry run, `--apply`,
+`scripts/box_check.py`, rollback). The box has **no `sudo` and no `harsh` user**: log in as root by key.
+The installer adds a drop-in that waits for the tailnet address (B33).
 
 * The unit assumes the checkout is at `/opt/clipsync`; edit paths if not.
 * The unit runs `python3 -m clipsync.daemon --config /etc/clipsync/relay.toml` with hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, and more) and `StateDirectory=clipsync`.
-* The box needs `python3-websockets` and `python3-cryptography` from apt (decision D3 pending). Python 3.13 and websockets 15.0.1 are what trixie ships.
+* The box needs `python3-websockets` and `python3-cryptography` from apt (decision D3 approved 2026-12-06). Python 3.13 and websockets 15.0.1 are what trixie ships.
 * Keep the port free: the box also runs `mcpproxyd` (8765) and Tailscale serve (8766/443); clipsync uses 48765/48766 to avoid them.
 * Bind to the tailnet address, not `0.0.0.0`, until B4 is fixed.
 

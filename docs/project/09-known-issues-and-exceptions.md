@@ -41,6 +41,8 @@ bug is found or fixed.
 | B30 | 2026-12-05 | After a failback the phone stayed on the demoted hub and synced with nobody | FIXED (checked on the phone) | Demoted hub drops its clients; phone tries the preferred address after a working link drops |
 | B31 | 2026-12-05 | `Transport disconnected after poll` repeats 4 to 5 times a second while a member has no hub | OPEN, low | `clipsync/daemon.py`; cause not looked into |
 | B32 | 2026-12-05 | `scripts/phone_configure.py` put the token and E2E key on an `adb shell` command line, which the phone writes to its log | FIXED (checked on the phone) | Command goes over standard input |
+| B33 | 2026-12-06 | A hub bound to the tailnet address can start before the address exists: exit 1, and after 10 tries (about 100 s) systemd gives up | Fix BUILT, NOT RUN (`feat/tvbox-install`) | `deploy/box/install.sh` drop-in plus `wait_for_address.py` |
+| B34 | 2026-12-06 | `phone_configure.py` takes the hub URL from the config's `bind` | OPEN, low | Use `deploy/box/member-phone.toml` |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
 
 (Note: B20 appears in two trackers with different meanings. Always prefix "clipsync" or "Win11Clip".)

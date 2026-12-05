@@ -1,10 +1,12 @@
 # 08. Status: built, verified, designed, missing
 
-Snapshot date: **2026-12-05**, repo `~/Documents/GITHUB PROJECTS/clipsync-lab`, branch
+Snapshot date: **2026-12-06** (box rows and note; the rest 2026-12-05), repo `~/Documents/GITHUB PROJECTS/clipsync-lab`, branch
 `feat/overnight-fixes` (from `feat/recopy-dedupe` @ `6094ae6`). **Update this file after every run.**
 Run-by-run detail: `docs/experiments/STATUS.md` and the dated files in `docs/experiments/`.
 
-## 1. Branches (none merged into `main` yet)
+**2026-12-06:** the chain below is merged into local `main` (`d3a5160`, not pushed). `feat/tvbox-install` is on top of it, not merged. Python 3.12 suite: 563 passed, one run. Record: `docs/experiments/2026-12-06-tvbox-install-prep.md`.
+
+## 1. Branches (state on 2026-12-05, before the merge)
 
 ```
 main (475b700 era; still has the election/link deadlock B8)
@@ -56,8 +58,8 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | LAN discovery / hotspot | done | TESTED loopback; real hotspot test owed |
 | State channel (no lost copy in handover) | done | TESTED (S1 to S14, smoke) |
 | Deploy units | written | `systemd-analyze verify` only |
-| TV box relay | **not installed** | needs Harsh's yes (decision D3) |
-| Installer (`install.sh`) | **not written** | |
+| TV box relay | **not installed**; install prepared 2026-12-06 (`deploy/box/`) | D3 approved; Harsh runs it |
+| Installer (`deploy/box/install.sh`) | built 2026-12-06 | dry run on laptop and box; **`--apply` never run** |
 | Android Quick Settings tiles, boot receiver, Keystore | built | **never run** |
 | Android: back to the preferred hub after a working link drops | done (B30) | VERIFIED 2026-12-05 |
 | Android: probing for the preferred hub while connected, discovery | **not built** | |
@@ -79,7 +81,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | P0 | websockets API port, new ports, preflight | DONE on branch (B1, B2, B3); plus P0b (B7, B8), P0c (B9) |
 | P1 | Android v0 laptop to phone | DONE and VERIFIED on phone (text and images) |
 | P2 | Phone to laptop hands-free | text VERIFIED; reboot/re-arm and battery tests owed; images with debug clips |
-| P3 | Installer + relay on the TV box | **NOT STARTED**, awaiting D3 |
+| P3 | Installer + relay on the TV box | PREPARED 2026-12-06, not applied (D3 approved) |
 | P4 | Images both ways | verified with generated clips; real apps owed |
 | P5 | Offline/hotspot profile + challenge-response auth | NOT STARTED |
 | P6 | Mom's group install | NOT STARTED (needs her laptop + phone; tiles path) |
@@ -104,7 +106,7 @@ The run left the laptop daemon running as the transient user unit `clipsync-daem
 2. Gboard history re-copy test ("Test B").
 3. Rest of the device test plan (steps 10 to 13 and 15 to 17) and Android plan T0 to T8 (T2 first).
 4. Approve the Gortex MCP server on next `claude` start in the repo.
-5. Decide D3 (box packages and user).
+5. Run the box install (`deploy/box/README.md`; D3 approved 2026-12-06).
 6. Delete the test entries CC left in his Win11Clip history.
 7. Install the Win11Clip build, link `scripts/clipsync-cli`, then paste an older item from the popup
    and check that it does not reach the phone.
