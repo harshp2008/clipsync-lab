@@ -317,10 +317,6 @@ def test_send_pushes_a_suppressed_item_and_makes_it_current() -> None:
 def test_send_reports_why_nothing_went() -> None:
     rig = Rig()
     assert rig.engine.send_now() == "empty"
-    rig.clip.set_payload(text_payload("pw"))
-    rig.clip.sensitive = True
-    assert rig.engine.send_now() == "sensitive"
-    rig.clip.sensitive = False
     rig.clip.fail_read = True
     assert rig.engine.send_now() == "read_error"
     assert rig.texts() == []
@@ -350,9 +346,6 @@ def test_daemon_replies_carry_the_exit_codes() -> None:
     assert daemon.handle_control("send")[0] == control.EXIT_NOTHING_TO_SEND
     clip.set_payload(text_payload("hello"))
     assert daemon.handle_control("send")[0] == control.EXIT_OK
-    clip.sensitive = True
-    assert daemon.handle_control("send")[0] == control.EXIT_NOTHING_TO_SEND
-    clip.sensitive = False
     clip.fail_read = True
     assert daemon.handle_control("send")[0] == control.EXIT_OTHER
     assert daemon.handle_control("ignore-next")[0] == control.EXIT_OK
@@ -429,8 +422,6 @@ def test_commands_exit_0_and_3_through_the_socket(served, capsys) -> None:
     daemon.poll_once()
     assert [decode_frame(f).payload.text for f in peer.recv()] == ["one", "one"]
     assert capsys.readouterr().out == ""
-    clip.sensitive = True
-    assert run_cli(["send", "--socket", str(path)]) == 3
 
 
 def test_commands_find_the_socket_from_the_environment(served, monkeypatch) -> None:
@@ -754,13 +745,17 @@ def test_an_empty_wayland_clipboard_is_empty_not_an_error() -> None:
 
 
 @pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
-def test_password_manager_hint_marks_the_clipboard_sensitive(backend) -> None:
-    secret = Selection({"UTF8_STRING": b"pw", "x-kde-passwordManagerHint": b"secret"})
-    assert backend(runner=secret).is_sensitive()
-    assert not backend(runner=Selection({"UTF8_STRING": b"pw"})).is_sensitive()
+def test_a_password_manager_hint_changes_nothing(backend) -> None:
+    """clipsync makes no secrecy promise: such a clip syncs and can be sent."""
+    offered = {"UTF8_STRING": b"pw", "text/plain": b"pw", "x-kde-passwordManagerHint": b"secret"}
+    ours, peer = make_pair()
+    engine = SyncEngine("lap", backend(runner=Selection(offered)), ours)
+    assert engine.poll_once().sent == 1
+    assert engine.send_now() == "sent"
+    assert [decode_frame(f).payload.text for f in peer.recv()] == ["pw", "pw"]
 
 
-def test_sensitive_check_failure_is_a_read_error() -> None:
+def test_a_backend_failure_on_send_is_a_read_error() -> None:
     class Broken:
         def run(self, argv, stdin=None, timeout=None):
             raise ClipboardError("no display")
@@ -795,8 +790,6 @@ def test_no_clipboard_content_or_secrets_in_logs(sock_path: Path, logs, capsys) 
         request("send", sock_path)
         peer.send(encode_frame(ClipMessage(origin="phone", seq=1, payload=text_payload(secrets[1]))))
         daemon.poll_once()
-        clip.sensitive = True
-        request("send", sock_path)
     finally:
         server.close()
     output = logs.text + "".join(capsys.readouterr())

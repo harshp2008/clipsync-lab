@@ -37,7 +37,7 @@ logger = logging.getLogger("clipsync.control")
 
 EXIT_OK = 0
 EXIT_NOT_RUNNING = 2
-EXIT_NOTHING_TO_SEND = 3  # clipboard empty or sensitive (``send`` only)
+EXIT_NOTHING_TO_SEND = 3  # clipboard empty (``send`` only)
 EXIT_OTHER = 4
 
 COMMANDS = ("ignore-next", "send")
@@ -236,7 +236,7 @@ def run_cli(argv: Sequence[str]) -> int:
         prog=f"clipsync {command}",
         description=_HELP[command],
         epilog="Exit codes: 0 ok, 2 daemon not running, "
-        "3 clipboard empty or sensitive (send only), 4 other error.",
+        "3 clipboard empty (send only), 4 other error.",
     )
     parser.add_argument("--socket", help=f"control socket (default: ${SOCKET_ENV} or the runtime dir)")
     try:

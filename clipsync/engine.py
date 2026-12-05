@@ -197,13 +197,10 @@ class SyncEngine:
     def send_now(self) -> str:
         """Send what is on the clipboard, whatever the suppression rules say.
 
-        Returns ``"sent"``, ``"empty"``, ``"sensitive"``, ``"read_error"``,
+        Returns ``"sent"``, ``"empty"``, ``"read_error"``,
         ``"too_large"`` or ``"queued"`` (the transport refused; it is retried).
         """
         try:
-            is_sensitive = getattr(self._clipboard, "is_sensitive", None)
-            if is_sensitive is not None and is_sensitive():
-                return "sensitive"
             payload = self._clipboard.read()
         except PayloadTooLarge:
             return "too_large"

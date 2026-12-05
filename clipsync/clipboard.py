@@ -62,8 +62,6 @@ class ClipboardError(Exception):
 # A file manager offers these formats for "copy these files".  Nautilus also offers
 # the file paths as plain text, so the marker alone decides (images still win).
 _FILE_COPY_MARKER = "x-special/gnome-copied-files"
-# Set by password managers (KeePassXC and others) next to a secret.
-_SENSITIVE_MARKER = "x-kde-passwordmanagerhint"
 
 
 def _offered_set(types: Iterable[str]) -> set[str]:
@@ -109,11 +107,6 @@ class FakeClipboard:
     reads: int = 0
     fail_read: bool = False
     fail_write: bool = False
-    sensitive: bool = False
-
-    def is_sensitive(self) -> bool:
-        return self.sensitive
-
     def read(self) -> ClipPayload | None:
         self.reads += 1
         if self.fail_read:
@@ -409,9 +402,6 @@ class WlClipboardBackend:
             )
         return out.decode("utf-8", "replace").splitlines()
 
-    def is_sensitive(self) -> bool:
-        return _SENSITIVE_MARKER in _offered_set(self._list_types())
-
     def read(self) -> ClipPayload | None:
         types = self._list_types()
         if is_file_manager_copy(types):
@@ -596,9 +586,6 @@ class XclipClipboardBackend:
             # not a failure: the daemon must keep polling.
             return None
         return out.decode("utf-8", "replace").splitlines()
-
-    def is_sensitive(self) -> bool:
-        return _SENSITIVE_MARKER in _offered_set(self._list_targets() or ())
 
     def read(self) -> ClipPayload | None:
         targets = self._list_targets()

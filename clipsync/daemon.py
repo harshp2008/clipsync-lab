@@ -257,7 +257,6 @@ class ClipboardDaemon:
     _SEND_REPLIES = {
         "sent": (EXIT_OK, "sent"),
         "empty": (EXIT_NOTHING_TO_SEND, "nothing to send (no text or image on the clipboard)"),
-        "sensitive": (EXIT_NOTHING_TO_SEND, "not sent: the clipboard is marked sensitive"),
         "read_error": (EXIT_OTHER, "could not read the clipboard"),
         "too_large": (EXIT_OTHER, "the clipboard item is too large to send"),
         "queued": (EXIT_OTHER, "not connected; it will be sent after reconnecting"),
