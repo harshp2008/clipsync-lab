@@ -122,10 +122,13 @@ class HubClient(
     private fun dropped(ws: WebSocket, why: String) {
         if (ws !== socket || closed) return
         socket = null
+        val worked = connected
         connected = false
         onStatus("disconnected: $why")
         val delay = BACKOFF_SECONDS[minOf(attempt, BACKOFF_SECONDS.size - 1)]
-        attempt++
+        // After a link that worked, the preferred address first again: a hub drops us
+        // when it hands the role back (B30). After a failed attempt, the next address.
+        if (!worked) attempt++
         retry = timer.schedule({ start() }, delay, TimeUnit.SECONDS)
     }
 
