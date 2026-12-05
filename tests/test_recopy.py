@@ -769,6 +769,114 @@ def test_sensitive_check_failure_is_a_read_error() -> None:
     assert SyncEngine("lap", XclipClipboardBackend(runner=Broken()), ours).send_now() == "read_error"
 
 
+# -- clips marked secret -------------------------------------------------------
+
+HINT = "x-kde-passwordManagerHint"
+PASSWORD = "Heron-Basalt-73"
+
+
+def secret_selection(value: bytes = b"secret") -> Selection:
+    # xclip reads UTF8_STRING, wl-paste the MIME type.
+    raw = PASSWORD.encode()
+    return Selection({"UTF8_STRING": raw, "text/plain": raw, HINT: value})
+
+
+@pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
+@pytest.mark.parametrize("mode", ["exact", "memory", "off"])
+def test_automatic_sync_skips_a_secret_clip_without_logging_it(backend, mode, logs) -> None:
+    ours, peer = make_pair()
+    engine = SyncEngine("lap", backend(runner=secret_selection()), ours, repeat_suppression=mode)
+    stats = engine.poll_once()
+    assert (stats.sent, stats.suppressed, stats.clipboard_errors) == (0, 1, 0)
+    assert engine.poll_once().suppressed == 0  # reported once, not on every poll
+    assert peer.recv() == []
+    assert "clipboard change not sent: marked secret" in logs.text
+    assert PASSWORD not in logs.text
+    assert text_payload(PASSWORD).content_hash() not in logs.text
+
+
+@pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
+@pytest.mark.parametrize("value", [b"secret\n", b"secret\0"])
+def test_a_terminated_secret_value_counts(backend, value) -> None:
+    clip = backend(runner=secret_selection(value))
+    clip.read()
+    assert clip.read_was_secret
+
+
+@pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
+def test_a_hint_with_another_value_still_syncs(backend) -> None:
+    ours, peer = make_pair()
+    SyncEngine("lap", backend(runner=secret_selection(b"public")), ours).poll_once()
+    assert [decode_frame(f).payload.text for f in peer.recv()] == [PASSWORD]
+
+
+@pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
+def test_send_still_refuses_a_secret_clip_with_exit_3(backend) -> None:
+    ours, peer = make_pair()
+    config = DaemonConfig(device_id="lap", token="tok", relay_url="ws://127.0.0.1:1/")
+    daemon = ClipboardDaemon(config, clipboard=backend(runner=secret_selection()), transport=ours)
+    try:
+        daemon.poll_once()
+        assert daemon.handle_control("send")[0] == control.EXIT_NOTHING_TO_SEND
+        assert peer.recv() == []
+    finally:
+        daemon.close()
+
+
+def test_a_secret_clip_does_not_become_the_current_item() -> None:
+    rig = Rig()
+    assert rig.copy("A") == ["A"]
+    rig.clip.sensitive = True
+    assert rig.copy(PASSWORD) == []
+    rig.clip.sensitive = False
+    assert rig.copy("A") == []  # the group still holds A
+    assert rig.copy("B") == ["B"]
+
+
+def test_a_secret_paste_uses_up_ignore_next() -> None:
+    rig = Rig()
+    rig.engine.arm_ignore_next()
+    rig.clip.sensitive = True
+    assert rig.copy(PASSWORD) == []
+    rig.clip.sensitive = False
+    assert rig.copy("next") == ["next"]
+
+
+def test_a_secret_arriving_between_the_checks_is_not_sent() -> None:
+    class Changes(Selection):
+        """The hint appears only after the content has been read."""
+
+        def run(self, argv, stdin=None, timeout=None):
+            result = super().run(argv, stdin, timeout)
+            if argv[-1] == "UTF8_STRING":
+                self.targets[HINT] = b"secret"
+            return result
+
+    ours, peer = make_pair()
+    clip = XclipClipboardBackend(runner=Changes({"UTF8_STRING": PASSWORD.encode()}))
+    SyncEngine("lap", clip, ours).poll_once()
+    assert peer.recv() == []
+
+
+def test_an_unreadable_hint_sends_nothing_and_is_tried_again() -> None:
+    class Unreadable(Selection):
+        broken = True
+
+        def run(self, argv, stdin=None, timeout=None):
+            if self.broken and argv[-1] == HINT:
+                return 1, b"", b"X error"
+            return super().run(argv, stdin, timeout)
+
+    runner = Unreadable({"UTF8_STRING": b"ok", HINT: b"public"})
+    ours, peer = make_pair()
+    engine = SyncEngine("lap", XclipClipboardBackend(runner=runner), ours)
+    assert engine.poll_once().clipboard_errors == 1
+    assert peer.recv() == []
+    runner.broken = False
+    engine.poll_once()
+    assert [decode_frame(f).payload.text for f in peer.recv()] == ["ok"]
+
+
 # -- nothing about the content reaches the logs --------------------------------
 
 
