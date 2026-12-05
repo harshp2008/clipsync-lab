@@ -13,10 +13,10 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 * Re-copy rules in the laptop daemon (`repeat_suppression`), `clipsync ignore-next` and
   `clipsync send` over a 0600 control socket, file-manager copies ignored (B22 fixed, B24
   fixed). 556 tests on 3.12, 550 + 6 skipped on 3.13.
-* **Owed: the real-phone check a to f** (phone not on USB during the run; laptop side only,
-  with real xclip and Nautilus in a virtual display).
-* Open: B23 (a set of identical content is invisible to polling); password-manager clips
-  still sync automatically.
+* **Real-phone check a to f PASSED** (second pass, 2026-12-05 19:15 to 19:21, real GNOME
+  Wayland session and real Files app).
+* Open: B23 (a set of identical content is invisible to polling); B25 (the phone ignores a
+  value equal to its last synced one); password-manager clips still sync automatically.
 
 ## DONE (on main)
 
@@ -98,8 +98,7 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
-- [ ] **Re-copy phone check a to f** (`2026-12-05-recopy-dedupe.md`; phone unlocked on USB,
-      Shizuku running, your own daemon stopped)
+- [x] Re-copy phone check a to f (2026-12-05, `2026-12-05-recopy-dedupe.md`)
 - [ ] Win11Clip: call `ignore-next` before each paste; "Send to devices"
 - [ ] Decide: should automatic sync skip password-manager clips?
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
@@ -141,6 +140,7 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 | B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | Android limit |
 | B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device) | Android `ImageFit` |
 | B23 | 2026-12-05 | Setting the clipboard to what it already holds is invisible to polling: an armed `ignore-next` is left for the next real copy; re-copying an ignored paste is not sent | `clipsync/engine.py` (limit of polling) |
+| B25 | 2026-12-05 | The phone ignores a value equal to the one it last synced, even if its clipboard has since changed without syncing, so `clipsync send` cannot restore it (drop seen; the rest from the code) | Android `SyncState.onFrame` |
 
 Fixed on `feat/recopy-dedupe` 2026-12-05: B22 (a Nautilus file copy synced the full file
 paths as text; every earlier branch), B24 (`wayland` backend: empty clipboard counted as an
@@ -183,3 +183,4 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
   large images) found and fixed, debug configure intent.
 * 2026-12-05 Re-copy dedupe: rules built, control socket and `ignore-next`/`send`, B22 and
   B24 fixed, B23 logged; phone check not run (phone not on USB).
+* 2026-12-05 Re-copy phone pass: a to f passed on the real phone; B25 logged.

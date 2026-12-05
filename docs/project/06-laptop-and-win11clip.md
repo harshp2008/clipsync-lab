@@ -121,5 +121,5 @@ Situation: with Win11Clip, picking an old history item on the laptop re-copies i
 to the phone, where nobody wanted it (one-way, Win11Clip to phone). The same happens in
 reverse with Gboard history on the phone. Cause: pasting from a history manager and copying the
 same item again produce identical clipboard events. Rules and design: `03` section 4. Status:
-the daemon side is built on `feat/recopy-dedupe` (not merged); the laptop-to-phone direction is
+the daemon side is built on `feat/recopy-dedupe` (not merged, verified with the phone 2026-12-05); the laptop-to-phone direction is
 fixed only once Win11Clip makes the call in section 5. The Gboard direction cannot be fixed.

@@ -50,7 +50,7 @@ Known hole: if something re-encodes the bytes between write and read-back (an im
 re-encode, a clipboard manager that normalises), the hash differs and the clip goes round
 **once**; the other side then sees its own content and stops. Documented as B20.
 
-## 4. The re-copy rules (Harsh's rulings, DECIDED 2026-12-05; laptop side TESTED 2026-12-05, not run with the phone)
+## 4. The re-copy rules (Harsh's rulings, DECIDED 2026-12-05; TESTED 2026-12-05; VERIFIED 2026-12-05 laptop to phone)
 
 Context: Win11Clip lets you pick an old history item. Picking it puts that item on the
 clipboard, which looks exactly like a fresh copy to clipsync, so it would be sent to the
@@ -86,6 +86,11 @@ changes, the arm stays, and a real copy within the next 3 s is not sent; (b) aft
 ignored paste, copying that same item again changes nothing and is not sent. `clipsync
 send` covers (b). After a daemon restart the clipboard is sent once, even if it was an
 ignored paste.
+
+**What the phone ignores (B25, open).** The phone drops a received value equal to the one it
+last synced, so a `send` of the current item usually changes nothing there. If its clipboard
+changed without syncing (Shizuku down, sensitive copy), `send` does not restore it either
+(from the code).
 
 ## 5. A device goes offline and comes back (rejoin)
 

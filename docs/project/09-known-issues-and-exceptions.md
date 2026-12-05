@@ -33,6 +33,7 @@ bug is found or fixed.
 | B22 | 2026-12-05 | A file copy in Nautilus synced the **full file paths** as text (it offers them next to `x-special/gnome-copied-files`); present on every earlier branch | FIXED (`feat/recopy-dedupe`) | File-manager copies are ignored (`clipsync/clipboard.py`) |
 | B23 | 2026-12-05 | The laptop polls content, so setting the clipboard to what it already holds is invisible: an armed `ignore-next` is then left for the next real copy (3 s), and re-copying an ignored paste is not sent | OPEN (limit of polling) | `clipsync send`; a fix needs change events or the X selection timestamp |
 | B24 | 2026-12-05 | The `wayland` backend treated an empty clipboard as a backend error (from the code and wl-paste's "Nothing is copied" message; not run against a real wl-paste) | FIXED (`feat/recopy-dedupe`) | Read returns "nothing" |
+| B25 | 2026-12-05 | The phone ignores a value equal to the one it last synced, even if its clipboard has since changed without syncing, so `clipsync send` cannot restore it (drop seen on the phone; the rest from the code) | OPEN (Android) | `SyncState.onFrame` compares with `lastLocalHash` |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
 
 (Note: B20 appears in two trackers with different meanings. Always prefix "clipsync" or "Win11Clip".)

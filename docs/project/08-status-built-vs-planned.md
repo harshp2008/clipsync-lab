@@ -59,7 +59,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Android hub failback / discovery | **not built** | |
 | Per-device routing, panel, naming service, events | **designed only** | |
 | Challenge-response auth (B4) | **not built** | |
-| Re-copy dedupe (`ignore-next`, `send`, exact/memory/off) | built (laptop daemon) | TESTED 2026-12-05; laptop side also with real xclip in a virtual display. **Not run with the phone** |
+| Re-copy dedupe (`ignore-next`, `send`, exact/memory/off) | built (laptop daemon) | TESTED 2026-12-05; **VERIFIED 2026-12-05 on the real phone** (laptop to phone, checks a to f) |
 | File-copy format ignore | built (B22) | TESTED 2026-12-05 with real Nautilus 46.4 in a virtual display; not in the real desktop session |
 | Win11Clip integration | clipsync side built (`06` section 5) | Win11Clip side **not built** |
 | Files, contacts, Quick-Share-style transfer | **not built** | wire kind reserved |
@@ -90,7 +90,6 @@ running before the next CC run (Ctrl+C it).
 
 ## 6. What Harsh still owes (manual checks)
 
-0. The re-copy phone check, a to f (list in `docs/experiments/2026-12-05-recopy-dedupe.md`).
 1. Real-app image checks: Chrome "Copy image", Samsung Gallery copy, screenshot copy, paste
    into WhatsApp (see `docs/research/android-device-tests.md`, "Images").
 2. Gboard history re-copy test ("Test B").

@@ -55,7 +55,7 @@ and say why. Never delete history silently.
 
 ## 4. Next steps (in order)
 
-1. **Re-copy dedupe: built 2026-12-05 on `feat/recopy-dedupe`; the real-phone check (a to f) is still owed** (phone not on USB during the run). Harsh must Ctrl+C his own daemon first and have the phone unlocked on USB with Shizuku running.
+1. **Re-copy dedupe: DONE on `feat/recopy-dedupe`; real-phone check a to f passed 2026-12-05.** Next for it: Win11Clip calls `ignore-next` (`06` section 5).
 2. Harsh finishes his checks: four real-app image checks, the Gboard test, remaining device tests, and removes CC's test entries from Win11Clip history.
 3. Review and merge the branch chain into `main` (none merged; `main` still has deadlock B8).
 4. TV-box install with a dry run, then D3.

@@ -3,34 +3,52 @@
 | Field | Value |
 |---|---|
 | Date | 2026-12-05 (+05:30) |
-| Time | Start not recorded; first timestamped action 16:43, tests finished 17:04, record written about 17:05 |
+| Time | Start not recorded; first timestamped action 16:43, tests finished 17:04, record written about 17:05; phone pass 19:11 to 19:21 |
 | Model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), effort high |
 | Prompt | CC-clipsync-recopy-dedupe |
 | Branch | `feat/recopy-dedupe` from `feat/phone-verify-b17` @ `75d9321`. Not merged, not pushed |
 | Env A | Python 3.12.3, websockets 10.4, cryptography 41.0.7, Pillow 10.2.0, pytest 7.4.4 |
 | Env B | Python 3.13.17, websockets 15.0.1, cryptography 43.0.0, pytest 9.2.0, **no Pillow**, `PYTHONPATH` unset (venv `/tmp/w11c-sandbox.yhLvNh/venv313`, still there) |
 | Other | xclip 0.13, Nautilus 46.4, OpenJDK 21.0.13 |
-| Phone | **not reached: checks a to f NOT RUN** |
+| Phone | `RZCX809Y0FT` (SM-A556E). Not on USB in the first pass; **checks a to f PASSED in a second pass, 19:11 to 19:21** |
 
-## Real phone check: NOT RUN
+## Real phone check: PASS, a to f (second pass, 19:11 to 19:21)
 
-**The phone was not connected.** `adb devices` was empty at every check (16:43 to 17:04)
-and `lsusb` showed no Samsung device (vendor `04e8`). Shizuku could not be checked.
-Nothing was sent to, installed on or configured on the phone.
+Phone on USB, Shizuku and the clipsync helper running, phone connected to the hub over
+Wi-Fi. Harsh's own daemon (old code, started 14:32) was still running; with his permission
+it was stopped with SIGINT (the same signal as Ctrl+C). The new daemon ran from this branch
+(code `01c5845`) with `phone-test.toml`, on the real GNOME Wayland session (`xclip` backend
+through XWayland), control socket in a throwaway sandbox (mode `0600`). Copies for a to e
+were made with `wl-copy`; f was Harsh's own Ctrl+C in the real Files app.
 
-Also, **a clipsync daemon was already running** (the prompt said it had been stopped):
-`python3 -m clipsync.daemon --config ~/.config/clipsync/phone-test.toml`, started 14:32 on
-`pts/4`, listening on `192.168.1.32:48765`. It was left alone. It runs the code it loaded
-at 14:32, so the old behaviour, until restarted.
+Evidence is content-free: phone logcat, daemon log, and the count of bytes the phone
+**acknowledged on the TCP connection** (`ss -ti`). The count is needed because the phone
+drops a value equal to the one it last held without logging anything
+(`SyncState.onFrame`), so silence in its log alone proves nothing for c and e.
 
-| Check | On the real phone |
-|---|---|
-| a) copy A on the laptop, arrives on the phone | **NOT RUN** |
-| b) copy B, re-copy A: A syncs again | **NOT RUN** |
-| c) copy A twice: second not synced | **NOT RUN** |
-| d) `ignore-next` then set: not synced | **NOT RUN** |
-| e) `send` pushes even when equal | **NOT RUN** |
-| f) file copy in the file manager does nothing | **NOT RUN** |
+| Check | Observed | Result |
+|---|---|---|
+| a) copy A | phone: `hub clip received: text/plain, 13 bytes`, `clipboard set` | PASS |
+| b) copy B, then A again | phone received 23 bytes, then 13 bytes again | PASS |
+| c) same item twice | 3000-byte item: first copy 3440 bytes acknowledged and received; second copy 2 bytes (keepalive), daemon and phone logs empty | PASS |
+| d) `ignore-next` then set | daemon `ignore-next armed`, `clipboard change not sent: ignore-next`; nothing on the phone; the next copy (41 bytes) arrived | PASS |
+| e) `send` when equal | `send` exit 0, daemon `send requested: sent`, 3507 bytes acknowledged; the phone logged nothing, as `SyncState` drops an equal value | PASS (sent; no visible effect on the phone, B25) |
+| e2) `send` of an ignored item | ignored 5000-byte item: 0 bytes; then `send`: 5551 bytes, `hub clip received: text/plain, 5000 bytes` | PASS |
+| f) Ctrl+C on two files in Files | clipboard offered `x-special/gnome-copied-files`; 16 bytes in 235 s (keepalives), daemon and phone logs empty; `send` exit 3; no file name in the daemon log | PASS |
+
+An idle 4 s gave 0 bytes. The daemon log had no warning or error and none of the test
+strings. A correction to the first version of this record: it said to look for
+`hub clip received` for check e; that line does not appear for an equal value.
+
+State afterwards: test daemon stopped; **Harsh's daemon not restarted**; laptop clipboard
+overwritten and then cleared; the phone clipboard holds the last test item (5000 `g`);
+test items may be in clipboard histories; adb server stopped (it was not running before).
+The APK was not reinstalled and the phone log was not cleared.
+
+### First pass: NOT RUN
+
+At 16:43 to 17:04 `adb devices` was empty and `lsusb` showed no Samsung device, so nothing
+reached the phone.
 
 ### Laptop-side substitute (not a phone check)
 
@@ -53,10 +71,6 @@ Also seen there: `send` on an empty clipboard exit 3; no daemon exit 2; socket m
 `0600`; socket removed on stop; none of the test strings, the token or the key in the
 daemon log. Round trips: socket 4.8 to 9.6 ms; whole command 41 to 47 ms with
 `python3 -m clipsync.cli`, 110 to 124 ms with `python3 -m clipsync.daemon`.
-
-For e on the phone: the phone will probably not rewrite a clip equal to what it already
-holds (inferred from the echo rules, not checked), so look for `hub clip received` in
-`adb logcat -d`, not for a change on screen.
 
 ## What was done
 
@@ -133,6 +147,10 @@ was built for installation or installed.
   an ignored paste.
 * **B24 (new, fixed):** the `wayland` backend treated an empty clipboard as an error.
   Found by reading the code; not run against a real `wl-paste`.
+* **B25 (new, open, Android):** the phone ignores a value equal to the one it last synced,
+  even if its clipboard has since changed without syncing (Shizuku down, or a sensitive
+  copy). Then `send` from the laptop does not restore it. The drop was seen in check e; the
+  rest is read from `SyncState.kt`, not reproduced.
 
 ## Incidents and mistakes
 
@@ -157,12 +175,18 @@ was built for installation or installed.
   stopped. `gradlew --stop` stops every Gradle 8.11.1 daemon of this user.
 * Sandboxes under `/tmp/w11c-sandbox.*` were removed by their traps; the old venv one was
   left. Scratch scripts are in the session scratchpad.
+* Second pass: the command guard blocked a cleanup command that contained a process
+  substitution used only to wait; the wait was removed instead.
+* Second pass: the rig's safety timer left its `sleep 1800` behind after the daemon was
+  stopped; it was killed by PID.
 
 ## Not verified
 
-* Anything on the real phone (a to f).
-* The real GNOME Wayland session: the new daemon with the XWayland bridge, a file copy in
-  the real Files app, and desktop-icon (DING) or non-GNOME file managers.
+* Phone: copies made inside GUI apps on the laptop (a to e used `wl-copy`), images with the
+  new rules, phone to laptop on this branch (Android is unchanged).
+* The default socket path `$XDG_RUNTIME_DIR/clipsync/control.sock` on the real session (the
+  phone pass used a sandbox path).
+* Desktop-icon (DING) and non-GNOME file managers.
 * `ignore-next` with a real clipboard manager (Win11Clip does not call it yet).
 * The control socket under the systemd user unit.
 * A real `wl-paste` backend; a real password manager's hint.
