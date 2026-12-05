@@ -14,10 +14,23 @@ Invariants
   the clipboard is not written again.
 * Frames that fail to send stay at the front of the outbox and are retried on the next
   poll, so a reconnect (or transient transport error) loses nothing.
+
+Re-copy rules (``repeat_suppression``)
+--------------------------------------
+Copying always syncs, even an old item again.  A changed clipboard is *not* sent when:
+
+* ``exact`` (default): it equals the group's current value (nothing to sync), or an
+  armed :meth:`SyncEngine.arm_ignore_next` is still inside its window (a clipboard
+  manager pasting an old item);
+* ``memory``: as ``exact``, or its hash is among the last ``memory_size`` seen;
+* ``off``: neither; only the echo prevention above applies.
+
+:meth:`SyncEngine.send_now` bypasses all of them.
 """
 
 from __future__ import annotations
 
+import logging
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
@@ -27,6 +40,7 @@ from .clipboard import CLIPBOARD_FAILURES, ClipboardBackend
 from .crypto import Codec, CryptoError
 from .protocol import (
     ClipMessage,
+    ClipPayload,
     PayloadTooLarge,
     ValidationError,
     decode_frame,
@@ -34,9 +48,13 @@ from .protocol import (
 )
 from .transport import FrameTooLarge, Transport, TransportError
 
-__all__ = ["SyncEngine", "SyncStats"]
+__all__ = ["REPEAT_SUPPRESSION_MODES", "SyncEngine", "SyncStats"]
+
+# Content-free lines only: never a payload, its repr or its hash.
+logger = logging.getLogger("clipsync.engine")
 
 _MAX_DEVICE_ID = 128
+REPEAT_SUPPRESSION_MODES = ("exact", "memory", "off")
 
 
 @dataclass
@@ -59,6 +77,7 @@ class SyncStats:
     recv_errors: int = 0
     clipboard_errors: int = 0
     queued: int = 0
+    suppressed: int = 0
 
 
 class SyncEngine:
@@ -75,6 +94,10 @@ class SyncEngine:
         max_outbox: int = 64,
         clock: Callable[[], float] = time.time,
         seq_base: int | None = None,
+        repeat_suppression: str = "exact",
+        ignore_next_window: float = 3.0,
+        memory_size: int = 1000,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         if not isinstance(device_id, str) or not device_id.strip():
             raise ValueError("device_id must be a non-empty string")
@@ -84,6 +107,12 @@ class SyncEngine:
             raise ValueError("seen_capacity must be >= 1")
         if max_outbox < 1:
             raise ValueError("max_outbox must be >= 1")
+        if repeat_suppression not in REPEAT_SUPPRESSION_MODES:
+            raise ValueError(f"repeat_suppression must be one of {REPEAT_SUPPRESSION_MODES}")
+        if not ignore_next_window > 0:
+            raise ValueError("ignore_next_window must be positive")
+        if memory_size < 1:
+            raise ValueError("memory_size must be >= 1")
 
         self.device_id = device_id
         self._clipboard = clipboard
@@ -96,7 +125,18 @@ class SyncEngine:
         # msg_id -> time first seen; OrderedDict as a bounded LRU-ish set.
         self._seen_ids: OrderedDict[str, float] = OrderedDict()
         self._last_seq: dict[str, int] = {}
+        # What this device's clipboard was last seen to hold (change and echo
+        # detection) and the group's current value (last sent or received).  They
+        # differ after a suppressed change.
         self._last_local_hash: str | None = None
+        self._current_hash: str | None = None
+        self.repeat_suppression = repeat_suppression
+        self.ignore_next_window = float(ignore_next_window)
+        self._memory_size = memory_size
+        # Content hashes seen, newest last; filled in "memory" mode only, never on disk.
+        self._memory: OrderedDict[str, None] = OrderedDict()
+        self._monotonic = monotonic
+        self._ignore_until: float | None = None
         self.last_clipboard_error: str | None = None
         self._outbox: Deque[bytes] = deque()
         self._seq_gaps = 0
@@ -142,6 +182,43 @@ class SyncEngine:
         stats.queued = len(self._outbox)
         return stats.sent
 
+    def arm_ignore_next(self, *, flush: bool = True) -> None:
+        """Do not send the next clipboard change, if it comes within the window.
+
+        A copy made before this call but not yet polled is sent first, so it cannot
+        use up the suppression.  ``flush=False`` leaves the outbox queued.
+        """
+        self._read_local(SyncStats())
+        if flush:
+            self.flush_outbox()
+        if self.repeat_suppression != "off":
+            self._ignore_until = self._monotonic() + self.ignore_next_window
+
+    def send_now(self) -> str:
+        """Send what is on the clipboard, whatever the suppression rules say.
+
+        Returns ``"sent"``, ``"empty"``, ``"sensitive"``, ``"read_error"``,
+        ``"too_large"`` or ``"queued"`` (the transport refused; it is retried).
+        """
+        try:
+            is_sensitive = getattr(self._clipboard, "is_sensitive", None)
+            if is_sensitive is not None and is_sensitive():
+                return "sensitive"
+            payload = self._clipboard.read()
+        except PayloadTooLarge:
+            return "too_large"
+        except CLIPBOARD_FAILURES:
+            return "read_error"
+        if payload is None:
+            return "empty"
+        content_hash = payload.content_hash()
+        self._enqueue(payload, content_hash)
+        stats = SyncStats()
+        self.flush_outbox(stats)
+        if stats.rejected_too_large:
+            return "too_large"
+        return "queued" if self._outbox else "sent"
+
     def state_summary(self) -> dict:
         return {
             "device_id": self.device_id,
@@ -183,6 +260,10 @@ class SyncEngine:
             self._advance_seq(msg.origin, msg.seq)
             stats.dropped_dup += 1
             return
+
+        # The group's current value now, even if writing it here fails.
+        self._current_hash = msg.content_hash
+        self._remember(msg.content_hash)
 
         if msg.content_hash == self._last_local_hash:
             # Already on the clipboard: no write, no flicker, but the seq is consumed.
@@ -226,6 +307,30 @@ class SyncEngine:
         if content_hash == self._last_local_hash:
             return  # unchanged, or the echo of a payload we just applied
 
+        reason = self._suppression(content_hash)
+        if reason is not None:
+            self._last_local_hash = content_hash
+            self._remember(content_hash)
+            stats.suppressed += 1
+            logger.info("clipboard change not sent: %s", reason)
+            return
+        self._enqueue(payload, content_hash)
+
+    def _suppression(self, content_hash: str) -> str | None:
+        """Why a changed clipboard is not to be sent, or ``None`` to send it."""
+        until, self._ignore_until = self._ignore_until, None
+        if self.repeat_suppression == "off":
+            return None
+        # First, so that the paste always uses the arm up.
+        if until is not None and self._monotonic() <= until:
+            return "ignore-next"
+        if content_hash == self._current_hash:
+            return "same as the current item"
+        if content_hash in self._memory:
+            return "seen before (memory mode)"
+        return None
+
+    def _enqueue(self, payload: ClipPayload, content_hash: str) -> None:
         msg = ClipMessage(origin=self.device_id, seq=self._next_seq, payload=payload)
         self._next_seq += 1
         frame = encode_frame(msg)
@@ -236,6 +341,8 @@ class SyncEngine:
             self._overflow_dropped += 1
         self._outbox.append(frame)
         self._last_local_hash = content_hash
+        self._current_hash = content_hash
+        self._remember(content_hash)
         self._mark_seen(msg.msg_id)
 
     # -- helpers --------------------------------------------------------------
@@ -243,6 +350,14 @@ class SyncEngine:
         current = self._last_seq.get(origin)
         if current is None or seq > current:
             self._last_seq[origin] = seq
+
+    def _remember(self, content_hash: str) -> None:
+        if self.repeat_suppression != "memory":
+            return
+        self._memory[content_hash] = None
+        self._memory.move_to_end(content_hash)
+        while len(self._memory) > self._memory_size:
+            self._memory.popitem(last=False)
 
     def _mark_seen(self, msg_id: str) -> None:
         self._seen_ids[msg_id] = self._clock()

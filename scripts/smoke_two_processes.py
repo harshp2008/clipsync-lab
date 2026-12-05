@@ -118,7 +118,8 @@ def start_child(name: str, config: Path, log_dir: Path, env: dict[str, str]) -> 
     proc = subprocess.Popen(
         [sys.executable, "-m", "clipsync.daemon", "--config", str(config)],
         cwd=str(REPO_ROOT),
-        env=env,
+        # A control socket each, and never the one of a daemon you are running.
+        env={**env, "CLIPSYNC_CONTROL_SOCKET": str(log_dir / f"{name}.sock")},
         stdin=subprocess.DEVNULL,
         stdout=handle,
         stderr=subprocess.STDOUT,

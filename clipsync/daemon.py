@@ -46,6 +46,15 @@ from .clipboard import (
     resolve_clipboard_backend,
 )
 from .config import ConfigError, DaemonConfig, ensure_no_placeholders, load_config
+from .control import (
+    COMMANDS,
+    EXIT_NOTHING_TO_SEND,
+    EXIT_OK,
+    EXIT_OTHER,
+    ControlServer,
+    run_cli,
+    socket_path,
+)
 from .crypto import Codec, FernetCodec
 from .engine import SyncEngine, SyncStats
 from .imagefit import MESH_IMAGE_BYTES
@@ -190,7 +199,12 @@ class ClipboardDaemon:
             clipboard=clipboard,
             transport=transport,
             codec=codec,
+            repeat_suppression=config.repeat_suppression,
+            ignore_next_window=config.ignore_next_window,
+            memory_size=config.memory_size,
         )
+        # The engine is used by the poll loop and by control-socket requests.
+        self._engine_lock = threading.Lock()
 
     def connect(self) -> None:
         """Connect the underlying transport to the relay."""
@@ -237,7 +251,36 @@ class ClipboardDaemon:
 
     def poll_once(self) -> SyncStats:
         """Execute a single sync iteration and return stats."""
-        return self._engine.poll_once()
+        with self._engine_lock:
+            return self._engine.poll_once()
+
+    _SEND_REPLIES = {
+        "sent": (EXIT_OK, "sent"),
+        "empty": (EXIT_NOTHING_TO_SEND, "nothing to send (no text or image on the clipboard)"),
+        "sensitive": (EXIT_NOTHING_TO_SEND, "not sent: the clipboard is marked sensitive"),
+        "read_error": (EXIT_OTHER, "could not read the clipboard"),
+        "too_large": (EXIT_OTHER, "the clipboard item is too large to send"),
+        "queued": (EXIT_OTHER, "not connected; it will be sent after reconnecting"),
+    }
+
+    def handle_control(self, command: str) -> tuple[int, str]:
+        """Run one control-socket command; returns ``(exit code, message)``."""
+        with self._engine_lock:
+            connected = self._transport.connected
+            if command == "ignore-next":
+                self._engine.arm_ignore_next(flush=connected)
+                if self._config.repeat_suppression == "off":
+                    return EXIT_OK, 'ignored: repeat_suppression is "off"'
+                logger.info("ignore-next armed")
+                return EXIT_OK, "armed"
+            if command == "send":
+                result = self._engine.send_now()
+                logger.info("send requested: %s", result)
+                # The state channel accepts a value while offline and syncs it later.
+                if result == "sent" and not self._transport.connected:
+                    result = "queued"
+                return self._SEND_REPLIES[result]
+        return EXIT_OTHER, "unknown command"
 
     def run(
         self,
@@ -374,6 +417,24 @@ class ClipboardDaemon:
         self._transport.close()
 
 
+def _start_control(daemon: ClipboardDaemon) -> ControlServer | None:
+    """Open the control socket; without one the daemon still syncs."""
+    path = socket_path()
+    if path is None:
+        logger.warning(
+            "no control socket (XDG_RUNTIME_DIR is not set): "
+            "'clipsync ignore-next' and 'clipsync send' will not work"
+        )
+        return None
+    server = ControlServer(path, daemon.handle_control)
+    try:
+        server.start()
+    except OSError as exc:
+        logger.warning("no control socket: %s", exc)
+        return None
+    return server
+
+
 def build_codec(config: DaemonConfig) -> Codec | None:
     """Build a FernetCodec from config if an e2e_key is specified, else None."""
     if config.e2e_key is None:
@@ -446,6 +507,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="clipsync",
         description="Two-way clipboard synchronization daemon.",
+        epilog="Commands for a running daemon: 'clipsync ignore-next' and "
+        "'clipsync send' (each takes --help).",
     )
     parser.add_argument(
         "--config",
@@ -543,11 +606,14 @@ def main(
     codec_factory: Callable[[DaemonConfig], Codec | None] | None = None,
     stop_event: threading.Event | None = None,
 ) -> int:
-    """CLI entry point for the clipsync daemon.
+    """CLI entry point for the clipsync daemon (and ``ignore-next`` / ``send``).
 
     Returns exit code: 0 success, 1 transport or startup error, 2 config/CLI error,
     3 (``EXIT_PORT_IN_USE``) a listen port is already taken.
     """
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words and words[0] in COMMANDS:
+        return run_cli(words)
     try:
         args = _parse_args(argv)
     except SystemExit as exc:
@@ -653,7 +719,9 @@ def main(
             daemon.close()
         return 0
 
+    control: ControlServer | None = None
     try:
+        control = _start_control(daemon)
         daemon.run(stop_event=stop_event)
     except KeyboardInterrupt:
         pass
@@ -661,6 +729,8 @@ def main(
         sys.stderr.write(f"clipsync: {exc}\n")
         return EXIT_PORT_IN_USE
     finally:
+        if control is not None:
+            control.close()
         daemon.close()
 
     return 0

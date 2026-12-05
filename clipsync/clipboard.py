@@ -58,6 +58,31 @@ class ClipboardError(Exception):
     """A clipboard backend failed to read or write."""
 
 
+# -- what is never synced -----------------------------------------------------
+# A file manager offers these formats for "copy these files".  Nautilus also offers
+# the file paths as plain text, so the marker alone decides (images still win).
+_FILE_COPY_MARKER = "x-special/gnome-copied-files"
+# Set by password managers (KeePassXC and others) next to a secret.
+_SENSITIVE_MARKER = "x-kde-passwordmanagerhint"
+
+
+def _offered_set(types: Iterable[str]) -> set[str]:
+    return {t.strip().lower() for t in types if t and t.strip()}
+
+
+def is_file_manager_copy(types: Iterable[str]) -> bool:
+    """True for a file copy in a file manager (and no image offered)."""
+    offered = _offered_set(types)
+    return _FILE_COPY_MARKER in offered and not offered & set(SUPPORTED_IMAGE_MIMES)
+
+
+def is_local_file_list(raw: bytes) -> bool:
+    """True if a ``text/uri-list`` names local files only."""
+    lines = [line.strip() for line in raw.split(b"\n")]
+    uris = [line for line in lines if line and not line.startswith(b"#")]
+    return bool(uris) and all(uri[:5].lower() == b"file:" for uri in uris)
+
+
 # Every failure a clipboard backend can hit on the operating-system side.  The
 # engine catches this tuple around its read/write calls and the daemon poll loop
 # catches it around a whole poll, so none of these can ever kill the daemon.
@@ -84,6 +109,10 @@ class FakeClipboard:
     reads: int = 0
     fail_read: bool = False
     fail_write: bool = False
+    sensitive: bool = False
+
+    def is_sensitive(self) -> bool:
+        return self.sensitive
 
     def read(self) -> ClipPayload | None:
         self.reads += 1
@@ -369,14 +398,32 @@ class WlClipboardBackend:
             )
         return out
 
+    def _list_types(self) -> list[str]:
+        argv = self.build_list_types_command()
+        rc, out, err = _run_command(self._runner, argv)
+        if rc != 0:
+            if _looks_like_empty(err):
+                return []  # nothing copied: an empty clipboard, not a failure
+            raise ClipboardError(
+                f"{argv[0]} exited {rc}: {err.decode('utf-8', 'replace').strip()[:200]}"
+            )
+        return out.decode("utf-8", "replace").splitlines()
+
+    def is_sensitive(self) -> bool:
+        return _SENSITIVE_MARKER in _offered_set(self._list_types())
+
     def read(self) -> ClipPayload | None:
-        listing = self._run(self.build_list_types_command()).decode("utf-8", "replace")
-        mime = choose_mime(listing.splitlines())
+        types = self._list_types()
+        if is_file_manager_copy(types):
+            return None
+        mime = choose_mime(types)
         if mime is None:
             return None
         raw = self._run(self.build_read_command(mime))
         if not raw:
             return None
+        if mime == "text/uri-list" and is_local_file_list(raw):
+            return None  # files with no text or image: nothing to sync
         if mime.startswith("image/"):
             return image_payload(*self._shrinker.fit(raw, mime))
         try:
@@ -550,9 +597,12 @@ class XclipClipboardBackend:
             return None
         return out.decode("utf-8", "replace").splitlines()
 
+    def is_sensitive(self) -> bool:
+        return _SENSITIVE_MARKER in _offered_set(self._list_targets() or ())
+
     def read(self) -> ClipPayload | None:
         targets = self._list_targets()
-        if targets is None:
+        if targets is None or is_file_manager_copy(targets):
             return None
         target = choose_xclip_target(targets)
         if target is None:
@@ -568,6 +618,8 @@ class XclipClipboardBackend:
             )
         if not raw:
             return None
+        if target.lower() == "text/uri-list" and is_local_file_list(raw):
+            return None  # files with no text or image: nothing to sync
         if target.lower().startswith("image/"):
             return image_payload(*self._shrinker.fit(raw, target.lower()))
         if len(raw) > MAX_TEXT_BYTES:
@@ -721,6 +773,8 @@ __all__ = [
     "backend_unavailable_reason",
     "choose_mime",
     "choose_xclip_target",
+    "is_file_manager_copy",
+    "is_local_file_list",
     "resolve_clipboard_backend",
     "wl_clipboard_available",
     "xclip_available",

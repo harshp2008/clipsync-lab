@@ -97,7 +97,8 @@ def _hermetic_xdg_state():
     config = root / "config"
     data = root / "data"
     cache = root / "cache"
-    for directory in (home, state, config, data, cache):
+    runtime = root / "run"  # the daemon's control socket goes here
+    for directory in (home, state, config, data, cache, runtime):
         directory.mkdir(parents=True, exist_ok=True)
 
     hermetic_env = {
@@ -106,6 +107,9 @@ def _hermetic_xdg_state():
         "XDG_CONFIG_HOME": str(config),
         "XDG_DATA_HOME": str(data),
         "XDG_CACHE_HOME": str(cache),
+        "XDG_RUNTIME_DIR": str(runtime),
+        # Empty means "use the default": never a real daemon's socket.
+        "CLIPSYNC_CONTROL_SOCKET": "",
     }
     baseline_file = root / "real-state-baseline.json"
     baseline_file.write_text(json.dumps(before), encoding="utf-8")

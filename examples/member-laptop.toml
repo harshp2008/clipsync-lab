@@ -29,6 +29,14 @@ poll_interval = 0.2
 # clipboard_backend = "xclip"
 # clipboard_backend = "wayland"
 #
+# Re-copy rules: copying always syncs, except when it equals the current item.
+# "exact" (default) also honours 'clipsync ignore-next' (a clipboard manager calls it
+# before a paste); "memory" never resends anything among the last memory_size items
+# (hashes, in memory only); "off" does neither.
+# repeat_suppression = "exact"
+# ignore_next_window = 3.0
+# memory_size = 1000
+#
 # Never set clipboard_backend="file" here: that headless backend is only for tests
 # and would replace your real clipboard with a text file.
 
