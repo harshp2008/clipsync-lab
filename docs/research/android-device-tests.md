@@ -23,7 +23,7 @@ earlier 2026-12-05 test with the old build.
 | 10 Screen off | Not run |
 | 11 Swiped away | Not run |
 | 12 Hub down and back | Not run |
-| 13 Sensitive clip | Not run |
+| 13 Password-manager clip | Not run |
 | 14 Images | New, both ways (sections B below and items 5, 6 of C). **Real apps (C 1–4) still to do** |
 | 15 Reboot | Not run |
 | 16 Mom mode | Not run |
@@ -155,8 +155,8 @@ works. Also note whether the notification survived.
 **12. Hub down and back.** Stop the daemon (Ctrl+C). Copy `queued-1` on the phone.
 Start the daemon again. Expected within 30 s: laptop clipboard `queued-1`.
 
-**13. Sensitive clip.** Copy a **dummy** entry from your password manager. Expected:
-nothing on the laptop. If it arrives, tell me which manager.
+**13. Password-manager clip.** Copy a **dummy** entry from your password manager. Expected:
+it arrives on the laptop (clipsync does not filter secrets).
 
 **14. Images.** See "Images (2026-12-05 build)" below.
 

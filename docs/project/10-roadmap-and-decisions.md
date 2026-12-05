@@ -15,7 +15,7 @@ and say why. Never delete history silently.
 | 6 | Election key `(has_perm, perm, has_temp, temp_rank, device_id)`; `will_hub=false` removes a device | Deterministic everywhere | 04 |
 | 7 | Copying always syncs; the only exception is equal to the current top clip; pasting never syncs | Harsh's rulings (re-copy rules) | 03 |
 | 8 | `repeat_suppression`: exact (default) / memory (opt-in) / off; `clipsync send` bypasses | See 03 | 03 |
-| 8b | Laptop automatic sync skips clips marked secret (was O9; Harsh, 2026-12-05) | Passwords should not leave the machine by themselves | 06 |
+| 8b | **No secret/sensitive filtering on any device** (Harsh, 2026-12-05; replaces the same-day laptop skip and the Android flag skip). No content or source-app guessing | Only some apps mark secrets; a partial protection misleads | 01, 09 |
 | 9 | Android: Shizuku helper plus own Kotlin app (D1, D2), QS tile as the floor | Background clipboard reads are blocked | 05 |
 | 10 | Mom's phone gets Quick Settings tiles only (D4) | No Shizuku for her | 05 |
 | 11 | Images move as `content://` URIs; shrink above 6,000,000 bytes before send | Binder limit; phone side cap | 05 |
@@ -33,7 +33,7 @@ and say why. Never delete history silently.
 | # | Question | Recommendation | Needs |
 |---|---|---|---|
 | D3 | apt-install `python3-websockets`, `python3-cryptography` and add a `clipsync` system user on the box | Yes | Harsh's yes |
-| O1 | Offline-rejoin: is a bounded catch-up of the last few text items enough, or full history merge incl. images? | Bounded text-only catch-up (past hour, no images, no sensitive items), behind a setting; no full history replication | Harsh |
+| O1 | Offline-rejoin: is a bounded catch-up of the last few text items enough, or full history merge incl. images? | Bounded text-only catch-up (past hour, no images), behind a setting; no full history replication | Harsh |
 | O2 | Age limit on the hub's stored value (so a very old value does not replace everything hours later) | 10 minutes proposed. HLC already makes an older offline copy lose to a newer one; this only covers a stale value on a restarted hub | Harsh |
 | O4 | Challenge-response auth to fix B4 | Do before the hub is reachable beyond the tailnet | Design |
 | O5 | "Too large" notification for images that cannot be shrunk | Add | Android work |
@@ -66,6 +66,10 @@ and say why. Never delete history silently.
 9. Self-contained helper (no Shizuku restart after reboot).
 10. Cleanup P7 (B6) and the auth fix (B4).
 11. Cross-OS later.
+
+Ideas, not designed or scheduled (2026-12-05):
+* A per-device send/receive toggle (routing preferences, see `04`).
+* A pause switch that stops syncing until turned back on.
 
 Gateway (MCP) items are tracked separately in `~/Documents/project-tracker.md`.
 

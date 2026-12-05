@@ -10,8 +10,8 @@ own file: `04`.
    using the backend (xclip under XWayland on GNOME, or wl-paste). File copies from a file
    manager are ignored (`06` section 3). Android: the Shizuku helper
    gets an `OnPrimaryClipChanged` event (event driven, no polling).
-2. **Skip what should not leave.** Sensitive clips (Android `EXTRA_IS_SENSITIVE`) never leave
-   the phone. On the laptop, automatic sync skips a clip marked secret (`06` section 3). Content equal to what this device itself just wrote is skipped (echo break, section 3).
+2. **No secret filtering.** clipsync does **not** protect passwords or secrets, on the laptop
+   or the phone: whatever is copied is synced, encrypted end to end. Content equal to what this device itself just wrote is skipped (echo break, section 3).
 3. **Package.** Build a frame: content hash, id, origin device, `seq` that only rises,
    payload (text or image). Images over 6,000,000 bytes are first shrunk.
 4. **Encrypt.** meshcore encrypts with the group's Fernet key.
@@ -73,7 +73,7 @@ Rules 1 and 3 together need a cooperating manager. Built on `feat/recopy-dedupe`
 * `"off"`: neither suppression; `ignore-next` is accepted and does nothing. Echo
   prevention (section 3) is the same in all three modes.
 * `clipsync send` sends the current clipboard now and bypasses all suppression. Exit codes:
-  0 ok, 2 daemon not running, 3 clipboard empty or sensitive (send only), 4 other.
+  0 ok, 2 daemon not running, 3 clipboard empty (send only), 4 other.
 * Both commands talk to the daemon over a unix socket (mode 0600),
   `$XDG_RUNTIME_DIR/clipsync/control.sock`. The socket answers in 5 to 10 ms (measured).
 * **Win11Clip must call `ignore-next` BEFORE it sets the clipboard for a paste** (contract:
@@ -89,7 +89,7 @@ ignored paste.
 
 **What the phone ignores (B25, open).** The phone drops a received value equal to the one it
 last synced, so a `send` of the current item usually changes nothing there. If its clipboard
-changed without syncing (Shizuku down, sensitive copy), `send` does not restore it either
+changed without syncing (Shizuku down, for example), `send` does not restore it either
 (from the code).
 
 ## 5. A device goes offline and comes back (rejoin)

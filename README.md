@@ -13,6 +13,10 @@ is set up; deployment for the laptop is documented below. Items
 needing an account, the phone, or system changes are in
 [`docs/orchestrator/NEEDS_HUMAN.md`](docs/orchestrator/NEEDS_HUMAN.md).
 
+**clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
+whatever is copied, including anything a password manager marks as secret or sensitive,
+encrypted end to end between your own devices; the hub cannot read clips.
+
 ## What is here
 
 | Path | What |

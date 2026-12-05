@@ -59,6 +59,10 @@ The helper only reads and forwards. Reading uses a `ClipboardManager` built on a
 names `com.android.shell` (what scrcpy does). Because a binder transaction cannot carry 1 MB,
 clips cross through a pipe as a generic **blob** (MIME type, optional name, bytes).
 
+The helper forwards every clip it can read, including ones an app flags
+`EXTRA_IS_SENSITIVE`: **clipsync does not protect passwords or secrets.** Clips are
+encrypted end to end between your own devices. (The skip was removed 2026-12-05.)
+
 ## 4. Features and their state
 
 | Feature | State |
@@ -110,8 +114,8 @@ token crosses `ws://` in clear (B4).
 
 ## 9. Device test status (`docs/research/android-device-tests.md`, 17 steps)
 
-8 verified on the phone; steps 9 to 17 mostly not run, including step 13 (the sensitive-clip
-filter). Still owed by Harsh: the four real-app image checks (Chrome "Copy image", Samsung
+8 verified on the phone; steps 9 to 17 mostly not run. Step 13 (a password-manager copy) now
+expects the clip to arrive. Still owed by Harsh: the four real-app image checks (Chrome "Copy image", Samsung
 Gallery, screenshot copy, paste into WhatsApp), the Gboard history re-copy test, and the
 Android test plan T0 to T8 in `android-seamless-clipboard.md` (**T2 first**).
 

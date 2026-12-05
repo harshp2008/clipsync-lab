@@ -105,8 +105,8 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 574 passed, three consecutive runs (2026-12-05, `feat/recopy-dedupe`) |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 568 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 556 passed, three consecutive runs (2026-12-05, `feat/recopy-dedupe`) |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 550 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
 | Kotlin | `./android/gradlew -p android testDebugUnitTest` | 38 tests: 37 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
@@ -158,9 +158,10 @@ python3 -m clipsync.cli send          # send the current clipboard now
   commands). Without `XDG_RUNTIME_DIR` the daemon warns and runs without it.
 * Only a long-running member daemon opens it (not `--once`, not the relay). A socket left by a
   killed daemon is replaced at the next start; a live one is never taken over.
-* Exit codes for these subcommands: 0 ok, 2 daemon not running, 3 empty or sensitive (send
+* Exit codes for these subcommands: 0 ok, 2 daemon not running, 3 empty (send
   only), 4 other (including "not connected; it will be sent after reconnecting").
-* Automatic sync skips clips marked secret (`06` section 3); this is not a mode or setting.
+* **No password or secret protection:** whatever is copied is synced, encrypted end to end
+  between your own devices.
 * Log lines, content-free: `ignore-next armed`, `clipboard change not sent: <reason>`,
   `send requested: <result>`.
 * Until the branch is merged these do not exist on the other branches.

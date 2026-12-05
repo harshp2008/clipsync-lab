@@ -12,13 +12,13 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 
 * Re-copy rules in the laptop daemon (`repeat_suppression`), `clipsync ignore-next` and
   `clipsync send` over a 0600 control socket, file-manager copies ignored (B22 fixed, B24
-  fixed). 574 tests on 3.12, 568 + 6 skipped on 3.13.
+  fixed). 556 tests on 3.12, 550 + 6 skipped on 3.13.
 * **Real-phone check a to f PASSED** (second pass, 2026-12-05 19:15 to 19:21, real GNOME
   Wayland session and real Files app).
 * Open: B23 (a set of identical content is invisible to polling); B25 (the phone ignores a
   value equal to its last synced one).
-* Laptop automatic sync skips clips marked secret by password managers (`05e5bfe`;
-  not yet run with a real password manager or the phone).
+* Secret/sensitive skipping removed on laptop and Android (2026-12-05): clipsync does not
+  protect passwords or secrets. New APK built, **not installed**.
 
 ## DONE (on main)
 
@@ -102,8 +102,8 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 
 - [x] Re-copy phone check a to f (2026-12-05, `2026-12-05-recopy-dedupe.md`)
 - [ ] Win11Clip: call `ignore-next` before each paste; "Send to devices"
-- [x] Automatic sync skips password-manager clips (2026-12-05)
-- [ ] Harsh: copy a password from your real password manager and confirm it does not arrive
+- [x] Remove all secret/sensitive skipping (2026-12-05)
+- [ ] Harsh: install the new APK (`adb install -r`); until then the phone still skips flagged clips
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
 - [x] Harsh: uninstall the old app (B16)
@@ -188,3 +188,4 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
   B24 fixed, B23 logged; phone check not run (phone not on USB).
 * 2026-12-05 Re-copy phone pass: a to f passed on the real phone; B25 logged.
 * 2026-12-05 Password-manager skip in automatic sync.
+* 2026-12-05 All secret/sensitive skipping removed (laptop and Android); APK built, not installed.

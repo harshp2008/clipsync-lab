@@ -92,7 +92,7 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
   `gen_wire_vectors.py`, `phone_configure.py`.
 * `deploy/`: `clipsync-relay.service`, `clipsync-member.service` (written, only `systemd-analyze verify` run, never run under systemd).
 * `examples/`: `relay.toml`, `member-laptop.toml`, `member-phone-placeholder.toml`, two-groups note.
-* `tests/`: about 574 Python tests plus Kotlin unit tests and a cross-language wire vector file `tests/vectors/clipsync_wire_v1.json`.
+* `tests/`: about 556 Python tests plus Kotlin unit tests and a cross-language wire vector file `tests/vectors/clipsync_wire_v1.json`.
 
 ## 4. Roles inside a group
 
@@ -154,6 +154,6 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
 * **Wrong-key member:** can publish ciphertext the hub cannot validate; honest members drop it
   (`dropped_undecryptable`). Documented limitation.
 * **Android:** token and key wrapped with the Android Keystore, backups off, setup screen blocks
-  screenshots; clips flagged `EXTRA_IS_SENSITIVE` (password managers) never leave the phone;
-  clip content is never logged.
+  screenshots; clip content is never logged.
+* **No secret filtering** on any device: whatever is copied is synced, passwords included.
 * **Helper process** (shell uid) only reads and forwards; no network, no keys.

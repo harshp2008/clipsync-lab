@@ -70,6 +70,10 @@ read it.
 
 ### 3.4 Non-goals
 
+* **Protecting passwords or secrets.** clipsync syncs whatever is copied, on the laptop and
+  the phone, encrypted end to end between your own devices (the hub cannot read clips). It
+  does not skip marked clips, guess from content or look at the source app: marks are set by
+  only some apps, so a skip would promise what it cannot keep (Harsh, 2026-12-05).
 * No Play Store release, no accounts, no central server run by the project.
 * No history sync between devices. Each clipboard manager keeps its own history.
 * No consensus protocol (Raft/Paxos). A deterministic ordering plus the LWW register is enough.

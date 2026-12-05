@@ -48,17 +48,10 @@ we care about and must keep image bytes verbatim.
   offers paths as text *without* the GNOME marker is not recognised (Dolphin and the desktop
   icons extension: not checked). File transfer is a separate explicit action later (`10`).
   Keeping file copies out of clipboard *history* is Win11Clip's job, not clipsync's.
-* Sensitive content: the Android side drops clips flagged sensitive. On the laptop,
-  **automatic sync skips a clip whose `x-kde-passwordManagerHint` has the value `secret`**,
-  in every `repeat_suppression` mode, logging only `clipboard change not sent: marked
-  secret`. The clip does not become the group's current value and uses up an armed
-  `ignore-next`. If the hint cannot be read, nothing is sent and the poll tries again.
-  `clipsync send` is stricter and unchanged: exit 3 whenever the hint is offered at all.
-  The `xclip` backend asks again after reading, in case the clipboard changed in between;
-  the `wayland` backend does not (a frozen test fixes its two commands), so a few
-  milliseconds of race remain there. A password manager that sets no hint is not detected.
-  A history manager that re-sets a secret without the hint makes it an ordinary clip, so
-  Win11Clip should call `ignore-next` as for any paste (section 5).
+* **No secret filtering.** clipsync does not protect passwords or secrets: a copy from a
+  password manager syncs like any other, whether or not it carries a hint such as
+  `x-kde-passwordManagerHint`, and `clipsync send` sends it too. Clips are encrypted end to
+  end between your own devices. History paste is still covered by `ignore-next` (section 5).
 
 ## 4. Win11Clip (separate repo, separate chat)
 

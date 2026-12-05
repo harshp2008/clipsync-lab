@@ -53,7 +53,7 @@ its error.
 
 ## 2. Flows
 
-* **Phone → laptop:** copy → helper listener → skip if marked sensitive → pick an item
+* **Phone → laptop:** copy → helper listener → pick an item
   (content URIs, then `<img src="content://…">` in HTML, then text) → pipe →
   images made sendable (below) → `SyncState.onLocalCopy` → encrypt → state frame → hub.
   Every outcome logs a content-free line (types, sizes, provider authority); nothing
@@ -65,8 +65,8 @@ its error.
   targets make. Verified on the phone 2026-12-05: a laptop PNG arrived and One UI's
   clipboard listed it as `image/png`.
 
-Clips marked `EXTRA_IS_SENSITIVE` (password managers) never leave the phone. Clip
-content is never logged.
+clipsync does not protect passwords or secrets: clips flagged `EXTRA_IS_SENSITIVE` are
+sent like any other, end to end encrypted. Clip content is never logged.
 
 ## 3. Loop prevention
 

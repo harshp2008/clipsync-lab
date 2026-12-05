@@ -236,7 +236,44 @@ Revert this change alone (its docs are in the following commit):
 git revert 05e5bfe
 ```
 
+## Addendum 2026-12-05 (later): all secret/sensitive skipping removed
+
+Prompt CC-clipsync-remove-secret-skip. **Why (Harsh's decision):** the laptop skip only
+works for apps that mark their copies (KeePassXC and a few others); Google Password Manager
+in Chrome does not, so its passwords synced anyway (Harsh's statement, not tested here).
+The phone skip relied on `EXTRA_IS_SENSITIVE`, which only some apps set. A protection that
+misses the common cases is misleading, so clipsync now syncs whatever is copied. The one
+security claim kept: end-to-end encryption between the user's devices; the hub cannot read
+clips. The follow-up section above and the "sensitive" notes earlier in this record
+describe behaviour that no longer exists.
+
+| Commit | What |
+|---|---|
+| `af88e8c` | `git revert 05e5bfe`, no conflicts |
+| `d01c2bd` | `send` no longer refuses hinted clips; exit 3 means empty only |
+| `33f5c7d` | Android helper and tile read no longer skip `EXTRA_IS_SENSITIVE` |
+
+No Kotlin test covered the Android skip, so none was removed. Frozen tests unchanged.
+
+| Env | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| A (3.12) | 556 passed, 91.68 s | 556 passed, 96.12 s | 556 passed, 100.42 s |
+| B (3.13) | 550 passed, 6 skipped, 112.66 s | 550 passed, 6 skipped, 128.52 s | 550 passed, 6 skipped, 111.54 s |
+
+B warnings: the known deprecation, and in runs 2 and 3 the B13 `_SelectorTransport.__del__`
+notice. Kotlin `clean assembleDebug testDebugUnitTest`: 38 tests, 37 passed, 1 skipped, 0
+failures. Interop: Python received 4 of 4 on A and B (the B call was first denied by a
+command-guard timeout and run again unchanged).
+
+APK: `android/app/build/outputs/apk/debug/app-debug.apk`, 4,084,550 bytes, SHA-256
+`5b25c8b8...b4e930`, certificate SHA-256 `61c2d6f5...63fa` (the pinned key). **Not
+installed**; the phone was not touched.
+
+Not verified: any of this on a device; that a flagged clip now arrives from the phone.
+
 ## Revert
+
+These commands date from before the follow-ups; `git revert 01c5845` may now conflict.
 
 The feature (keeps the handbook):
 ```bash

@@ -58,6 +58,12 @@ bug is found or fixed.
 | LWW is not for concurrent text editing or counters | | By design |
 | Built for a handful of devices | | By design |
 
+**No password or secret protection (a limit by decision, not a bug).** clipsync cannot
+reliably tell a password from other text, and only some apps mark theirs (Google Password
+Manager in Chrome does not on the laptop, per Harsh). So it syncs whatever is copied, end
+to end encrypted between your own devices. Passwords also land in each device's clipboard
+history, if it keeps one.
+
 ## 3. Failure modes (what happens, what you see)
 
 | Failure | What the system does | What the user / app sees |
@@ -84,9 +90,7 @@ bug is found or fixed.
 | Config error | Exit code 2 with a clear message (placeholders `CHANGE-ME` refuse to start) | |
 | Shizuku not running | Phone to laptop silently pauses | Notification "start Shizuku"; QS tile still works |
 | Helper reads a copied image URI | Opened under shell identity; fallback route logged | If both fail: content-free log line, nothing dropped silently |
-| Sensitive clip (`EXTRA_IS_SENSITIVE`) | Never leaves the phone | Nothing |
-| Password-manager copy on the laptop (`x-kde-passwordManagerHint` = `secret`) | Not synced automatically; `clipsync send` exits 3 | Log line `marked secret` |
-| Password manager that sets no hint | **Synced** (nothing marks it) | Nothing |
+| Copying a password or other secret (any device) | **Synced like any other clip** (known limit, not a bug) | Encrypted end to end |
 | `clipsync send` / `ignore-next` with no daemon | Nothing | Exit 2, "daemon not running" |
 | Second daemon in the same login session | Runs without a control socket, warns; the first keeps it | WARNING `no control socket` |
 | Hub has no internet | Stays hub; sync unaffected; naming-service operations fail | New devices get temp IDs |
