@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.util.Log
 import app.clipsync.android.clip.ClipBlob
 import app.clipsync.android.wire.ClipPayload
@@ -28,7 +29,9 @@ import kotlin.random.Random
  *          html     description text/html, image only inside <img src> (Samsung Notes shape, guessed)
  *          htmluri  html plus the URI on the same item
  *          richtext formatted text with no image (must arrive as plain text)
- *          text     plain text "clipsync-debug-<time>"
+ *          text     plain text "clipsync-debug-<time>", or the value given
+ * value:   with variant text: --es value CLIPSYNC-TEST-<something>, nothing else is taken
+ * sensitive: --ez sensitive true marks that text as password managers do
  * format:  png (default) | jpeg | webp      width/height: pixels (default 640x480)
  * noise:   --ez noise true fills it with random pixels, for images of several MB
  */
@@ -42,7 +45,7 @@ class DebugClipActivity : Activity() {
         try {
             val stamp = "clipsync-debug-${System.currentTimeMillis()}"
             val clip = when (variant) {
-                "text" -> ClipData.newPlainText(LABEL, stamp)
+                "text" -> textClip(stamp)
                 "richtext" -> ClipData.newHtmlText(LABEL, stamp, "<p><b>$stamp</b></p>")
                 else -> imageClip(variant, format, width, height)
             }
@@ -52,6 +55,18 @@ class DebugClipActivity : Activity() {
             Log.w(TAG, "debug clip failed: ${e.javaClass.simpleName}: ${e.message}")
         }
         finish()
+    }
+
+    private fun textClip(stamp: String): ClipData {
+        val value = intent.getStringExtra("value") ?: stamp
+        // Test values only: this must not be a way to put arbitrary text on the clipboard.
+        require(value == stamp || value.matches(TEST_VALUE)) { "value" }
+        val clip = ClipData.newPlainText(LABEL, value)
+        if (intent.getBooleanExtra("sensitive", false)) {
+            // ClipDescription.EXTRA_IS_SENSITIVE, which only exists from API 33.
+            clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        }
+        return clip
     }
 
     private fun imageClip(variant: String, format: String, width: Int, height: Int): ClipData {
@@ -103,5 +118,6 @@ class DebugClipActivity : Activity() {
     private companion object {
         const val TAG = "clipsync"
         const val LABEL = "clipsync-debug"
+        val TEST_VALUE = Regex("CLIPSYNC-TEST-[A-Za-z0-9-]{1,40}")
     }
 }
