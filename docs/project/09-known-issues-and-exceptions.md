@@ -30,6 +30,9 @@ bug is found or fixed.
 | B19 | 2026-12-05 | Images of about 1 MiB or more written with xclip left the laptop clipboard stuck (readers hang); existed on every earlier branch and `main` | FIXED | Written with `wl-copy` above 1,000,000 bytes |
 | B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device); also the generic "bytes change on write so hash differs and the clip goes round once" hole | OPEN | Android `ImageFit`; consider a stable `contentId` |
 | B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | OPEN (Android limit) | |
+| B22 | 2026-12-05 | A file copy in Nautilus synced the **full file paths** as text (it offers them next to `x-special/gnome-copied-files`); present on every earlier branch | FIXED (`feat/recopy-dedupe`) | File-manager copies are ignored (`clipsync/clipboard.py`) |
+| B23 | 2026-12-05 | The laptop polls content, so setting the clipboard to what it already holds is invisible: an armed `ignore-next` is then left for the next real copy (3 s), and re-copying an ignored paste is not sent | OPEN (limit of polling) | `clipsync send`; a fix needs change events or the X selection timestamp |
+| B24 | 2026-12-05 | The `wayland` backend treated an empty clipboard as a backend error (from the code and wl-paste's "Nothing is copied" message; not run against a real wl-paste) | FIXED (`feat/recopy-dedupe`) | Read returns "nothing" |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
 
 (Note: B20 appears in two trackers with different meanings. Always prefix "clipsync" or "Win11Clip".)
@@ -81,6 +84,9 @@ bug is found or fixed.
 | Shizuku not running | Phone to laptop silently pauses | Notification "start Shizuku"; QS tile still works |
 | Helper reads a copied image URI | Opened under shell identity; fallback route logged | If both fail: content-free log line, nothing dropped silently |
 | Sensitive clip (`EXTRA_IS_SENSITIVE`) | Never leaves the phone | Nothing |
+| Password-manager copy on the laptop (`x-kde-passwordManagerHint`) | **Synced automatically** (no laptop filter); only `clipsync send` refuses it | Open gap |
+| `clipsync send` / `ignore-next` with no daemon | Nothing | Exit 2, "daemon not running" |
+| Second daemon in the same login session | Runs without a control socket, warns; the first keeps it | WARNING `no control socket` |
 | Hub has no internet | Stays hub; sync unaffected; naming-service operations fail | New devices get temp IDs |
 | Naming service down | Existing devices sync; new devices temp; no reorder | Panel greys out reordering |
 
@@ -97,6 +103,10 @@ bug is found or fixed.
 | Phone is hub and draining battery | Set `will_hub=false`; re-sort; handover after the debounce |
 | Two simultaneous copies | HLC decides; same-ms tie broken by author |
 | Same copy twice | Equal to the current top clip: nothing to sync (rule 2) |
+| Paste of an old item by a manager that calls `ignore-next` | Not sent; the group keeps the old current value |
+| Copy of the current value after an ignored paste | Equals the group's current value: not sent |
+| Paste of the item already on the clipboard | Invisible; the arm stays up to 3 s (B23) |
+| File copy in the file manager | Ignored, nothing logged |
 | Echo through a normalising manager | Hash differs; goes round once then stops; keep image bytes verbatim |
 | Duplicate frame / out-of-order frame | `msg_id` LRU; older versions ignored |
 | 2v2 firewall split, both sides valid | Both elect locally; sort merges when they meet; perm beats temp; no fragment-size rule yet |
@@ -105,6 +115,7 @@ bug is found or fixed.
 | Hub change | Clients reconnect, about 30 s degraded; event log lost on hub change |
 | Daemon started from the wrong folder | `No module named clipsync`; run inside the repo or install with pip |
 | Two daemons on the same ports | Stop one; a leftover test daemon blocks the next CC run |
+| Tests of log output on this laptop | ROS pytest plugins make loggers non-propagating, so `caplog` sees nothing and "not logged" passes for the wrong reason: attach `caplog.handler` to each logger |
 
 ## 5. Process lessons (apply to agents)
 

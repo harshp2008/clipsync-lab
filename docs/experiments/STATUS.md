@@ -5,8 +5,18 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
-`feat/phone-verify-b17`, not merged).
+Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
+`feat/recopy-dedupe`, not merged).
+
+## DONE (on branch feat/recopy-dedupe, on top of phone-verify, not merged)
+
+* Re-copy rules in the laptop daemon (`repeat_suppression`), `clipsync ignore-next` and
+  `clipsync send` over a 0600 control socket, file-manager copies ignored (B22 fixed, B24
+  fixed). 556 tests on 3.12, 550 + 6 skipped on 3.13.
+* **Owed: the real-phone check a to f** (phone not on USB during the run; laptop side only,
+  with real xclip and Nautilus in a virtual display).
+* Open: B23 (a set of identical content is invisible to polling); password-manager clips
+  still sync automatically.
 
 ## DONE (on main)
 
@@ -88,6 +98,10 @@ Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
 
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
+- [ ] **Re-copy phone check a to f** (`2026-12-05-recopy-dedupe.md`; phone unlocked on USB,
+      Shizuku running, your own daemon stopped)
+- [ ] Win11Clip: call `ignore-next` before each paste; "Send to devices"
+- [ ] Decide: should automatic sync skip password-manager clips?
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
 - [x] Harsh: uninstall the old app (B16)
@@ -126,7 +140,11 @@ Last updated: 2026-12-05 by `2026-12-05-phone-verify-and-b17.md` (branch
 | B16 | 2026-12-05 | The phone's APK was signed with a deleted throwaway key: `adb install -r` of any new build fails. Future builds pinned to `~/.android/debug.keystore`; needs one reinstall | spike build sandbox |
 | B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | Android limit |
 | B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device) | Android `ImageFit` |
+| B23 | 2026-12-05 | Setting the clipboard to what it already holds is invisible to polling: an armed `ignore-next` is left for the next real copy; re-copying an ignored paste is not sent | `clipsync/engine.py` (limit of polling) |
 
+Fixed on `feat/recopy-dedupe` 2026-12-05: B22 (a Nautilus file copy synced the full file
+paths as text; every earlier branch), B24 (`wayland` backend: empty clipboard counted as an
+error; from the code, not run against a real wl-paste).
 Fixed on branches 2026-12-04: B1, B2, B3 (P0); B7, B8 (P0b); B9 (P0c).
 Fixed on `feat/phone-verify-b17` 2026-12-05: B17, B19 (xclip cannot serve about 1 MiB
 or more; present on every earlier branch with the xclip backend, `main` included).
@@ -163,3 +181,5 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
   on the phone), B14 fixed, B18 (A6 load timing) fixed, pinned debug key.
 * 2026-12-05 Phone verify + B17: phone not on USB; B17 fixed, B19 (stuck clipboard on
   large images) found and fixed, debug configure intent.
+* 2026-12-05 Re-copy dedupe: rules built, control socket and `ignore-next`/`send`, B22 and
+  B24 fixed, B23 logged; phone check not run (phone not on USB).

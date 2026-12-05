@@ -7,7 +7,8 @@ own file: `04`.
 ## 1. Copy on one device, paste on another (the normal path)
 
 1. **Notice the copy.** Laptop: the daemon polls the clipboard (default every poll interval)
-   using the backend (xclip under XWayland on GNOME, or wl-paste). Android: the Shizuku helper
+   using the backend (xclip under XWayland on GNOME, or wl-paste). File copies from a file
+   manager are ignored (`06` section 3). Android: the Shizuku helper
    gets an `OnPrimaryClipChanged` event (event driven, no polling).
 2. **Skip what should not leave.** Sensitive clips (Android `EXTRA_IS_SENSITIVE`) never leave
    the phone. Content equal to what this device itself just wrote is skipped (echo break, section 3).
@@ -49,30 +50,42 @@ Known hole: if something re-encodes the bytes between write and read-back (an im
 re-encode, a clipboard manager that normalises), the hash differs and the clip goes round
 **once**; the other side then sees its own content and stops. Documented as B20.
 
-## 4. The re-copy rules (Harsh's rulings, DECIDED 2026-12-05, implementation pending)
+## 4. The re-copy rules (Harsh's rulings, DECIDED 2026-12-05; laptop side TESTED 2026-12-05, not run with the phone)
 
 Context: Win11Clip lets you pick an old history item. Picking it puts that item on the
 clipboard, which looks exactly like a fresh copy to clipsync, so it would be sent to the
 other devices (unwanted), while a deliberate re-copy of an old item must still sync.
 
 1. **Copying always syncs**, no matter what (even the same old image copied again).
-2. **The only exception:** the new item equals the CURRENT top clipboard item, so there is
-   nothing to sync.
+2. **The only exception:** the new item equals the CURRENT top clipboard item (the group's
+   current value: the last one this device sent or received), so there is nothing to sync.
 3. **Pasting never syncs.**
 
-Rules 1 and 3 together need a cooperating manager. Design (DESIGNED, prompt ready):
+Rules 1 and 3 together need a cooperating manager. Built on `feat/recopy-dedupe`
+(laptop daemon only; Android is unchanged):
 
-* `repeat_suppression = "exact"` (default): rule 2 only, plus an armed
-  `clipsync ignore-next` that ignores exactly one clipboard change within
-  `ignore_next_window` (default 3 s).
-* `"memory"` (opt-in): SHA-256 fingerprints of the last `memory_size=1000` clips, in memory only;
-  breaks rule 1 for repeats; off by default.
-* `"off"`: no suppression.
-* `clipsync send` (CLI) forces a send and bypasses everything. Exit codes: 0 ok, 2 daemon not
-  running, 3 clipboard empty or sensitive (send only), 4 other error. Both commands answer
-  in under 100 ms through a unix socket in the runtime dir (mode 0600).
-* **Win11Clip must call `clipsync ignore-next` BEFORE it sets the clipboard for a paste.**
-  Other managers (Gboard history etc.) cannot cooperate: rule 1 wins and their pastes may sync.
+* `repeat_suppression = "exact"` (default): rule 2, plus an armed `clipsync ignore-next`
+  that ignores exactly one clipboard change within `ignore_next_window` (default 3 s).
+  A copy made before `ignore-next` but not yet polled is sent first. A remote item that
+  arrives in between does not use the arm up.
+* `"memory"` (opt-in): also skips anything among the last `memory_size = 1000` items seen
+  (SHA-256 content hashes, in memory only). Breaks rule 1 for repeats.
+* `"off"`: neither suppression; `ignore-next` is accepted and does nothing. Echo
+  prevention (section 3) is the same in all three modes.
+* `clipsync send` sends the current clipboard now and bypasses all suppression. Exit codes:
+  0 ok, 2 daemon not running, 3 clipboard empty or sensitive (send only), 4 other.
+* Both commands talk to the daemon over a unix socket (mode 0600),
+  `$XDG_RUNTIME_DIR/clipsync/control.sock`. The socket answers in 5 to 10 ms (measured).
+* **Win11Clip must call `ignore-next` BEFORE it sets the clipboard for a paste** (contract:
+  `06` section 5). Other managers (Gboard history etc.) cannot cooperate: rule 1 wins and
+  their pastes may sync.
+
+**What polling cannot see (B23, open).** The laptop notices a copy only when the clipboard
+content changes. So: (a) if a paste puts the item that is already on the clipboard, nothing
+changes, the arm stays, and a real copy within the next 3 s is not sent; (b) after an
+ignored paste, copying that same item again changes nothing and is not sent. `clipsync
+send` covers (b). After a daemon restart the clipboard is sent once, even if it was an
+ignored paste.
 
 ## 5. A device goes offline and comes back (rejoin)
 

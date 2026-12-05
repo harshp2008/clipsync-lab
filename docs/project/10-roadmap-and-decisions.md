@@ -24,6 +24,7 @@ and say why. Never delete history silently.
 | 15 | Offline copies: keep latest-value-only; older offline copies are skipped, not resurrected (S3) | No history replication | 03 |
 | 16 | Tests decide design arguments (executable scenarios on pure functions) | DeepSeek flipped three times | 12 |
 | 17 | Win11Clip must call `ignore-next` before it sets the clipboard for a paste | Else pasting would sync | 06 |
+| 19 | A file-manager copy is ignored even though it also offers the paths as text (2026-12-05, CC: simplest reading that keeps decision 13; Harsh to confirm) | Nautilus 46.4 offers both; syncing the text would send full paths | 06 |
 | 18 | CC records every run as an experiment under `docs/experiments/` | Traceability | 13 |
 
 ## 2. Open (waiting on Harsh or on evidence)
@@ -33,7 +34,7 @@ and say why. Never delete history silently.
 | D3 | apt-install `python3-websockets`, `python3-cryptography` and add a `clipsync` system user on the box | Yes | Harsh's yes |
 | O1 | Offline-rejoin: is a bounded catch-up of the last few text items enough, or full history merge incl. images? | Bounded text-only catch-up (past hour, no images, no sensitive items), behind a setting; no full history replication | Harsh |
 | O2 | Age limit on the hub's stored value (so a very old value does not replace everything hours later) | 10 minutes proposed. HLC already makes an older offline copy lose to a newer one; this only covers a stale value on a restarted hub | Harsh |
-| O3 | Re-issue the re-copy prompt with the file-copy-format ignore rule | Yes, one complete block | Harsh |
+| O9 | Should automatic sync also skip password-manager clips (`x-kde-passwordManagerHint`)? Today only `clipsync send` refuses them | Yes, skip them | Harsh |
 | O4 | Challenge-response auth to fix B4 | Do before the hub is reachable beyond the tailnet | Design |
 | O5 | "Too large" notification for images that cannot be shrunk | Add | Android work |
 | O6 | Stable `contentId` for images to stop the re-encode round trip (B20) | Investigate | Android |
@@ -50,10 +51,11 @@ and say why. Never delete history silently.
 | Android reads clipboard in background | Shizuku helper | OS limit |
 | Clipboard tags to carry the origin device | Side channel | Mutter takes over the clipboard |
 | Re-copy silently ignored | Rules 1 to 3 | Harsh's rulings |
+| O3: re-issue the re-copy prompt with the file-copy rule | Done 2026-12-05: the prompt was run (`feat/recopy-dedupe`) | Built |
 
 ## 4. Next steps (in order)
 
-1. Run the re-copy dedupe CC prompt on `feat/recopy-dedupe` (three clean runs on both Python envs, real phone, record the experiment). Harsh must Ctrl+C his own daemon first and have the phone unlocked on USB with Shizuku running.
+1. **Re-copy dedupe: built 2026-12-05 on `feat/recopy-dedupe`; the real-phone check (a to f) is still owed** (phone not on USB during the run). Harsh must Ctrl+C his own daemon first and have the phone unlocked on USB with Shizuku running.
 2. Harsh finishes his checks: four real-app image checks, the Gboard test, remaining device tests, and removes CC's test entries from Win11Clip history.
 3. Review and merge the branch chain into `main` (none merged; `main` still has deadlock B8).
 4. TV-box install with a dry run, then D3.

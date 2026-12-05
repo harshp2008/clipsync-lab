@@ -7,7 +7,7 @@ The same command runs a **relay** when the config says `role = "relay"`. Config 
 `examples/` and `docs/project/11-operations-testing-and-deploy.md`). Important: run it from inside
 the repo folder (or install with `pip install --user -e .`), otherwise `No module named clipsync`.
 
-Behaviour (DONE and TESTED): resilient loop (relay down at startup is not fatal; back-off with
+Behaviour (DONE and TESTED): re-copy rules and the `ignore-next` / `send` commands (`03` section 4); resilient loop (relay down at startup is not fatal; back-off with
 jitter; one warning per failure; clean exit on SIGINT/SIGTERM; `--once` is fail-fast and
 prints JSON stats), mesh mode with preferred relay and election, state channel transport,
 auto backend, image shrinking, large-image write via `wl-copy`, port-in-use preflight (one line naming the port and holder, then exit 3 for a taken hub TCP port, which systemd does not restart; config errors exit 2; see exit codes in `11`), a taken UDP discovery port only warns.
@@ -40,12 +40,17 @@ we care about and must keep image bytes verbatim.
   apt `python3-pil`; without it the image is not sent and the log says why; a "too large"
   notification is still a to-do).
 * Formatted text: a Win11Clip paste of formatted text comes out as plain text (Win11Clip limit).
-* **File copies (DECIDED, to implement):** clipboard formats that mean "files copied in the
-  file manager" (for example `x-special/gnome-copied-files`, `text/uri-list` of local files)
-  must be ignored silently by default, so a file copy never reaches the other devices or
-  clipboard history. File transfer is a separate explicit action later (see `10`).
-* Sensitive content: the Android side drops clips flagged sensitive. A laptop-side filter for
-  password managers is not built.
+* **File copies (BUILT, TESTED 2026-12-05 with Nautilus 46.4 in a virtual display):**
+  ignored silently, with no error and no file name in any log. The rule: an offer of
+  `x-special/gnome-copied-files` with no image is a file copy, **even though Nautilus also
+  offers the full file paths as plain text** (B22); an offer of only `text/uri-list` naming
+  local files is one too. A `text/uri-list` of web links still syncs. A file manager that
+  offers paths as text *without* the GNOME marker is not recognised (Dolphin and the desktop
+  icons extension: not checked). File transfer is a separate explicit action later (`10`).
+  Keeping file copies out of clipboard *history* is Win11Clip's job, not clipsync's.
+* Sensitive content: the Android side drops clips flagged sensitive. On the laptop only
+  `clipsync send` refuses a clipboard marked `x-kde-passwordManagerHint` (exit 3).
+  **Automatic sync still sends it** (not built).
 
 ## 4. Win11Clip (separate repo, separate chat)
 
@@ -69,19 +74,45 @@ that matter for integration:
   Win11Clip tracker: terminal or not?) is still unreproduced.** CC left test entries in his
   Win11Clip history; Harsh to delete them.
 
-## 5. Planned clipsync to Win11Clip integration (DECIDED goals, prompt queued)
+## 5. clipsync to Win11Clip integration (clipsync side BUILT 2026-12-05; Win11Clip side is a later job)
 
-1. **Before every history paste, Win11Clip calls `clipsync ignore-next`** (then sets the
-   clipboard). This implements rule 3 "pasting never syncs" without any UI. See `03` section 4.
-2. **Right-click on an item: "Send to devices"** calling `clipsync send`; **Ctrl+Enter** as the
+### The `ignore-next` contract (what Win11Clip must do)
+
+1. Before every history paste, run `ignore-next` and **wait for it to exit**.
+2. Only then set the clipboard, within `ignore_next_window` (3 s).
+3. Paste. Do not call it for a copy that should sync, nor when the item to paste is already
+   the one on the clipboard (nothing would change and the arm would hit the next real copy,
+   B23).
+4. Exit codes: 0 armed (also returned, doing nothing, when `repeat_suppression = "off"`),
+   2 no daemon running, 4 other. **Paste anyway on any code**: clipsync being off must never
+   break pasting.
+5. One call covers one clipboard change. If Win11Clip sets the clipboard twice for one paste
+   (for example to restore the old content), it must call before each set.
+
+How to call it:
+
+| Command | Whole-process time measured on the laptop |
+|---|---|
+| `python3 -m clipsync.cli ignore-next` | 41 to 47 ms |
+| `clipsync ignore-next` / `python3 -m clipsync.daemon ignore-next` | 110 to 124 ms (Python import time) |
+
+The socket round trip itself is 5 to 10 ms. A Rust caller could also speak the socket
+directly: connect to `$XDG_RUNTIME_DIR/clipsync/control.sock` (or `$CLIPSYNC_CONTROL_SOCKET`),
+send `ignore-next\n`, read one line `<code> <message>`.
+`clipsync` on `PATH` needs `python3 -m pip install --user -e .`.
+
+### Still planned (DECIDED goals, not built)
+
+1. **Right-click on an item: "Send to devices"** running `clipsync send`; **Ctrl+Enter** as the
    shortcut. This is the explicit "resend an old item" action that avoids the complex
    Ctrl+click combos Harsh rejected ("too much to memorize for the average Joe"). Check what
-   menus already exist before adding.
-3. **Source-device tag:** show which device each item came from (pain point 4). Needs a side
+   menus already exist before adding. `send` sends what is on the clipboard, so put the item
+   there first (after `ignore-next`, so it is sent once).
+2. **Source-device tag:** show which device each item came from (pain point 4). Needs a side
    channel from the daemon to Win11Clip because clipboard tags do not survive. Not designed in detail yet (IDEA).
-4. **No UI clutter** in Win11Clip.
-5. Win11Clip should hold only text and images; file copies show nothing.
-6. Every other clipboard manager (Gboard history, third-party Linux managers) cannot be
+3. **No UI clutter** in Win11Clip.
+4. Win11Clip should hold only text and images; file copies show nothing.
+5. Every other clipboard manager (Gboard history, third-party Linux managers) cannot be
    modified; by Harsh's rule the default there is "copy always syncs".
 
 ## 6. Re-copy bug (the reason for the above)
@@ -90,6 +121,5 @@ Situation: with Win11Clip, picking an old history item on the laptop re-copies i
 to the phone, where nobody wanted it (one-way, Win11Clip to phone). The same happens in
 reverse with Gboard history on the phone. Cause: pasting from a history manager and copying the
 same item again produce identical clipboard events. Rules and design: `03` section 4. Status:
-**prompt `CC-clipsync-recopy-dedupe` written (Sonnet 5.5, high, branch `feat/recopy-dedupe` cut from
-`feat/phone-verify-b17`, no merge/push); not yet run.** It must also (decided late) ignore
-file-copy formats (section 3).
+the daemon side is built on `feat/recopy-dedupe` (not merged); the laptop-to-phone direction is
+fixed only once Win11Clip makes the call in section 5. The Gboard direction cannot be fixed.

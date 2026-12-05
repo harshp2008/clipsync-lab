@@ -18,7 +18,7 @@ python3 -m clipsync.daemon --config ~/.config/clipsync/relay.toml          # rel
 python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml  # laptop member
 ```
 
-Console scripts exist after `python3 -m pip install --user -e .`: `clipsync` (daemon),
+The two commands for a running daemon are in section 7. Console scripts exist after `python3 -m pip install --user -e .`: `clipsync` (daemon),
 `clipsync-relay` (legacy single relay), `clipsync-peer` (legacy second device).
 Only one daemon per set of ports; a leftover test daemon blocks the next run (Ctrl+C it).
 
@@ -39,7 +39,9 @@ Only one daemon per set of ports; a leftover test daemon blocks the next run (Ct
 | `clipboard_backend` | `auto` (default) / `xclip` / `wayland` / `file` (test only, needs `clipboard_file`) |
 | `heartbeat`, `missed_pongs`, `probe_timeout`, `debounce` | Failover tuning, defaults 10 / 3 / 2 / 30 |
 | `allow_insecure` | Loopback/private tests only |
-| `repeat_suppression` | `exact` (default) / `memory` / `off` (**designed; lands with the re-copy branch**) |
+| `repeat_suppression` | `exact` (default) / `memory` / `off` (`03` section 4; on `feat/recopy-dedupe`) |
+| `ignore_next_window` | Seconds an `ignore-next` stays armed, default 3.0 |
+| `memory_size` | Items remembered in `memory` mode, default 1000 |
 
 The daemon refuses to start while any `CHANGE-ME` placeholder remains (exit 2).
 Secrets live in `~/.config/clipsync/` with mode 0600 and never go in git.
@@ -103,10 +105,10 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 486 passed, three consecutive runs |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 480 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 556 passed, three consecutive runs (2026-12-05, `feat/recopy-dedupe`) |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 550 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
-| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 37 tests: 36 passed, 1 skipped (InteropTest needs its script) |
+| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 38 tests: 37 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
 | LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
@@ -141,10 +143,23 @@ Flake rule: first prove it is timing (run the file alone many times, then under 
 
 Logging never contains clip content. Keep it that way (see `13-agent-rules.md`).
 
-## 7. Control socket and `clipsync` CLI (re-copy branch)
+## 7. Control socket and `clipsync` CLI (on `feat/recopy-dedupe`)
 
-* `clipsync ignore-next` arms a one-shot suppress (window 3 s) for the next clipboard change.
-* `clipsync send` pushes the current clipboard and bypasses all suppression.
-* Control socket mode 0600; target latency under 100 ms.
-* Exit codes for these subcommands: 0 ok, 2 daemon not running, 3 empty or sensitive (send only), 4 other.
-* These land with `feat/recopy-dedupe`; until merged, they do not exist on the other branches.
+```bash
+python3 -m clipsync.cli ignore-next   # do not sync the next clipboard change (3 s)
+```
+```bash
+python3 -m clipsync.cli send          # send the current clipboard now
+```
+
+* `clipsync ignore-next` / `clipsync send` do the same once the package is installed.
+* Socket: `$XDG_RUNTIME_DIR/clipsync/control.sock`, mode 0600, directory 0700.
+  `$CLIPSYNC_CONTROL_SOCKET` overrides it for the daemon and the commands (`--socket` for the
+  commands). Without `XDG_RUNTIME_DIR` the daemon warns and runs without it.
+* Only a long-running member daemon opens it (not `--once`, not the relay). A socket left by a
+  killed daemon is replaced at the next start; a live one is never taken over.
+* Exit codes for these subcommands: 0 ok, 2 daemon not running, 3 empty or sensitive (send
+  only), 4 other (including "not connected; it will be sent after reconnecting").
+* Log lines, content-free: `ignore-next armed`, `clipboard change not sent: <reason>`,
+  `send requested: <result>`.
+* Until the branch is merged these do not exist on the other branches.

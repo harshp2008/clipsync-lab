@@ -85,12 +85,14 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
 
 ### 3.4 Other
 
+* `clipsync/control.py` (control socket and the `ignore-next` / `send` client, stdlib only) and
+  `clipsync/cli.py` (light entry point), added on `feat/recopy-dedupe` (`11` section 7).
 * `scripts/`: `gen_secrets.py` (token + key), `smoke_two_processes.py` (real-process smoke),
   `lan_check.py` (hand test for discovery), `android_interop_check.py`,
   `gen_wire_vectors.py`, `phone_configure.py`.
 * `deploy/`: `clipsync-relay.service`, `clipsync-member.service` (written, only `systemd-analyze verify` run, never run under systemd).
 * `examples/`: `relay.toml`, `member-laptop.toml`, `member-phone-placeholder.toml`, two-groups note.
-* `tests/`: about 486 Python tests plus Kotlin unit tests and a cross-language wire vector file `tests/vectors/clipsync_wire_v1.json`.
+* `tests/`: about 556 Python tests plus Kotlin unit tests and a cross-language wire vector file `tests/vectors/clipsync_wire_v1.json`.
 
 ## 4. Roles inside a group
 

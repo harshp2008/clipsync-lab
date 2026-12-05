@@ -1,7 +1,7 @@
 # 08. Status: built, verified, designed, missing
 
 Snapshot date: **2026-12-05**, repo `~/Documents/GITHUB PROJECTS/clipsync-lab`, branch
-`feat/phone-verify-b17`, last commit `75d9321`. **Update this file after every run.**
+`feat/recopy-dedupe` (from `feat/phone-verify-b17` @ `75d9321`). **Update this file after every run.**
 Run-by-run detail: `docs/experiments/STATUS.md` and the dated files in `docs/experiments/`.
 
 ## 1. Branches (none merged into `main` yet)
@@ -14,8 +14,8 @@ main (475b700 era; still has the election/link deadlock B8)
  -> fix/p0c-restart-loop-and-sigterm
  -> feat/android-spike
  -> feat/images-and-b14
- -> feat/phone-verify-b17     <- you are here (clean)
- -> (planned) feat/recopy-dedupe
+ -> feat/phone-verify-b17
+ -> feat/recopy-dedupe        <- you are here
 ```
 
 **Merging this chain brings the deadlock fix to `main`. Do it before the TV box runs
@@ -26,8 +26,8 @@ and can be archived. A merge-after-review run is queued (see `10`).
 
 | Suite | Result | When |
 |---|---|---|
-| Python, 3.12 + websockets 10.4 | 486 passed, 3 of 3 clean runs | 2026-12-05 |
-| Python, 3.13 + websockets 15.0.1 + cryptography 43 | 480 passed + 6 skipped (no Pillow), 3 of 3 clean | 2026-12-05 |
+| Python, 3.12 + websockets 10.4 | 556 passed, 3 of 3 clean runs | 2026-12-05 |
+| Python, 3.13 + websockets 15.0.1 + cryptography 43 | 550 passed + 6 skipped (no Pillow), 3 of 3 clean | 2026-12-05 |
 | Kotlin unit tests | 37 passed + 1 skipped | 2026-12-05 |
 | Android to Python interop check | 4 of 4 in both environments | 2026-12-05 |
 | Smoke (relay + two members, loopback) | PASS, `TEXT-RETRY 0`, `FAILOVER-RETRY 0`, failover 1.76 s | 2026-12-04 |
@@ -59,9 +59,9 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Android hub failback / discovery | **not built** | |
 | Per-device routing, panel, naming service, events | **designed only** | |
 | Challenge-response auth (B4) | **not built** | |
-| Re-copy dedupe (`ignore-next`, `send`, exact/memory modes) | **prompt ready, not run** | |
-| File-copy format ignore | decided, not built | |
-| Win11Clip integration | queued | |
+| Re-copy dedupe (`ignore-next`, `send`, exact/memory/off) | built (laptop daemon) | TESTED 2026-12-05; laptop side also with real xclip in a virtual display. **Not run with the phone** |
+| File-copy format ignore | built (B22) | TESTED 2026-12-05 with real Nautilus 46.4 in a virtual display; not in the real desktop session |
+| Win11Clip integration | clipsync side built (`06` section 5) | Win11Clip side **not built** |
 | Files, contacts, Quick-Share-style transfer | **not built** | wire kind reserved |
 | Windows / macOS / iOS | **not built** | experimental later |
 | Age limit on hub's stored value | **not built** | on STATUS to-do |
@@ -90,6 +90,7 @@ running before the next CC run (Ctrl+C it).
 
 ## 6. What Harsh still owes (manual checks)
 
+0. The re-copy phone check, a to f (list in `docs/experiments/2026-12-05-recopy-dedupe.md`).
 1. Real-app image checks: Chrome "Copy image", Samsung Gallery copy, screenshot copy, paste
    into WhatsApp (see `docs/research/android-device-tests.md`, "Images").
 2. Gboard history re-copy test ("Test B").

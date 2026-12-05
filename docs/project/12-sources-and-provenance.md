@@ -14,7 +14,7 @@ disagrees, fix the older doc or mark it superseded.
 | 2026-12-04 | Audit and plan; P0 (websockets 15 and ports), P0b (flakes, B8 deadlock), P0c (restart loop, SIGTERM); Android spike |
 | 2026-12-05 | Images and B14; phone-verify, B17, B19; B20/B21 logged; Harsh's re-copy rulings; this handbook |
 
-Branch chain (none merged into `main`): `main` then `fix/p0-websockets-and-ports` then P0b then P0c then the android spike then `feat/images-and-b14` then `feat/phone-verify-b17` then (planned) `feat/recopy-dedupe`. Current branch while writing: `feat/phone-verify-b17`.
+Branch chain (none merged into `main`): `main` then `fix/p0-websockets-and-ports` then P0b then P0c then the android spike then `feat/images-and-b14` then `feat/phone-verify-b17` then `feat/recopy-dedupe` (2026-12-05). Branch while first writing: `feat/phone-verify-b17`.
 
 ## 2. Primary sources
 
