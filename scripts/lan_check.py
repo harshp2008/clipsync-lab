@@ -13,6 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from meshcore.addressing import PortInUseError
 from meshcore.discovery import (
     DEFAULT_DISCOVERY_PORT,
     MULTICAST_GROUP,
@@ -61,8 +62,8 @@ def main() -> int:
     parser.add_argument(
         "--hub-port",
         type=int,
-        default=8765,
-        help="Hub port to advertise in outgoing beacons (default 8765)",
+        default=48765,
+        help="Hub port to advertise in outgoing beacons (default 48765)",
     )
     parser.add_argument(
         "--interval",
@@ -90,7 +91,11 @@ def main() -> int:
         if addr and addr not in destinations:
             destinations.append(addr)
 
-    sock = create_udp_socket(args.port)
+    try:
+        sock = create_udp_socket(args.port)
+    except PortInUseError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
     start_time = time.time()
     deadline = start_time + max(0.1, args.duration)
     last_send = 0.0

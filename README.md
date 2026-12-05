@@ -1,14 +1,21 @@
 # clipsync-lab
 
+> **Start here:** the full project handbook (what we build, what is built, how it works, bugs, decisions, how to run and test) is in [`docs/project/README.md`](docs/project/README.md). It wins over older docs.
+
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
 Status: research complete; laptop-side app complete (resilient daemon, relay role,
-config, peer tool, 300 tests) and the packaged thing has been run as real daemon
-processes outside pytest (relay + two members on loopback). The phone side and any
-TV box are **not** implemented; deployment for the laptop is documented below. Items
+config, peer tool, 460 tests) and the packaged thing has been run as real daemon
+processes outside pytest (relay + two members on loopback). An Android
+spike ([`android/`](android/README.md)) builds but has never run on a device; no TV box
+is set up; deployment for the laptop is documented below. Items
 needing an account, the phone, or system changes are in
 [`docs/orchestrator/NEEDS_HUMAN.md`](docs/orchestrator/NEEDS_HUMAN.md).
+
+**clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
+whatever is copied, including anything a password manager marks as secret or sensitive,
+encrypted end to end between your own devices; the hub cannot read clips.
 
 ## What is here
 
@@ -38,9 +45,11 @@ needing an account, the phone, or system changes are in
 
 This is the supported laptop-first path. `clipsync` is the daemon; `role = "relay"`
 makes the same command a relay. You do not need to install anything: every command
-below also works as `python3 -m ...` from the repo root. If you prefer console
-scripts, `python3 -m pip install --user -e .` provides `clipsync`, `clipsync-relay`
-and `clipsync-peer`.
+below also works as `python3 -m ...` from the repo root. For the console scripts
+(`clipsync`, `clipsync-relay`, `clipsync-peer`) install into a virtual environment;
+Ubuntu's own Python refuses `pip install --user`. A `clipsync` command for
+`ignore-next` and `send` without installing: link `scripts/clipsync-cli` into your
+`PATH` as `clipsync`.
 
 > **Security:** the shared group token and the E2E key must stay out of git. Keep
 > them in `~/.config/clipsync/` with `chmod 600`. The relay gets each group's token
@@ -132,6 +141,16 @@ To give out-of-the-box reliability without requiring manual edits:
 # clipboard_backend = "xclip"
 ```
 
+Two limits on images:
+
+- A mesh member shrinks a copied image over 6,000,000 bytes before sending it (PNG,
+  then JPEG with falling quality, then smaller). This needs Pillow (`python3-pil`);
+  without it the image is not sent and the log says why. Smaller images are untouched.
+- `xclip` cannot serve about 1 MiB or more: pasting hangs. On a Wayland session the
+  `xclip` backend therefore writes anything over 1,000,000 bytes with `wl-copy`
+  (package `wl-clipboard`). A plain X11 session still uses `xclip` and is untested
+  above that size.
+
 The daemon refuses to start with a clear config error (exit code 2) if the selected
 backend's programs are missing or if `DISPLAY` is unset for `"xclip"`. At run time no
 clipboard read/write failure takes the daemon down: it logs a WARNING at most once per
@@ -195,9 +214,20 @@ Phase 2b adds two independent mechanisms:
   remembered in `state_dir` (default `$XDG_STATE_HOME/meshcore`, usually
   `~/.local/state/meshcore`). A dead address costs at most its short timeout.
 - **Opt-in LAN discovery** (`discovery = true`, default **off**) using a stdlib UDP
-  beacon on `discovery_port` (default 8766). It only fills in a `lan` address for a
+  beacon on `discovery_port` (default 48766). It only fills in a `lan` address for a
   device id already listed in static `peers`; it never adds devices or changes the
   hub election. Beacons are HMAC-authenticated with the group token.
+
+If the hub port (TCP) is already taken, the daemon and `clipsync-relay` print one
+line naming the port and the holder and exit with code **3** (the `deploy/` units do
+not restart on it). If only the discovery port (UDP) is taken, the daemon logs one
+warning and runs **without LAN discovery**; the hub still works over its TCP port and
+the configured (for example Tailscale) addresses. `scripts/lan_check.py`, which only
+tests discovery, still fails with exit 1. Two clipsync instances of the same user may
+share the discovery port.
+
+Daemon exit codes: 0 clean stop, 1 transport or startup error, 2 config or
+command-line error, 3 listen port already in use.
 
 A member config for a hotspot (no internet, no Tailscale) can look like this:
 
@@ -208,17 +238,17 @@ group_id = "family"
 token = "<long random token>"
 e2e_key_file = "family.key"      # required for any non-loopback address
 bind = "0.0.0.0"
-port = 8766                      # TCP hub port
+port = 48765                      # TCP hub port
 discovery = true
-discovery_port = 8766            # UDP; TCP and UDP 8766 do not collide
+discovery_port = 48766            # UDP; default UDP discovery port
 # state_dir = "~/.local/state/meshcore"   # default
 
 [[peers]]
 device_id = "phone"
 name = "Phone"
-address = "100.64.0.2:8765"      # optional old tailnet fallback
+address = "100.64.0.2:48765"      # optional old tailnet fallback
 addresses = [
-  { kind = "lan", host = "192.168.1.23", port = 8765 },
+  { kind = "lan", host = "192.168.1.23", port = 48765 },
 ]
 ```
 
@@ -250,8 +280,8 @@ python3 scripts/lan_check.py probe  --group family --token '<group token>'
 Both sides send their own authenticated beacons and listen. Each prints every beacon
 heard (source IP, device id, group, port) and the measured time to first sighting;
 after 20 s (`--duration`) each prints `PASS` (heard at least one valid beacon from the
-other device) or `FAIL`, and exits 0/1. Add `--port 8766` if you changed
-`discovery_port`, and `--hub-port 8765` to control the advertised WebSocket port.
+other device) or `FAIL`, and exits 0/1. Add `--port 48766` if you changed
+`discovery_port`, and `--hub-port 48765` to control the advertised WebSocket port.
 
 **Expected result:** within a second or two each side prints the other's source IP and
 `PASS` after 20 s. A `FAIL` with no beacons means broadcast/multicast is blocked or the
@@ -310,7 +340,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.config/clipsy
 chmod 600 ~/.config/clipsync/token.txt
 
 # loopback-only legacy relay
-clipsync-relay --token-file ~/.config/clipsync/token.txt --port 8765
+clipsync-relay --token-file ~/.config/clipsync/token.txt --port 48765
 
 # one poll, JSON statistics (legacy relay_url config)
 clipsync --config ~/.config/clipsync/config.toml --once
@@ -328,7 +358,7 @@ specifically need to exercise the peer tool.
 > **Warning:** this uses the real clipboard. Use non-sensitive content in a scratch
 > session, and do not run it while secrets may be copied.
 
-1. Start the relay: `clipsync-relay --token-file ~/.config/clipsync/token.txt --port 8765`.
+1. Start the relay: `clipsync-relay --token-file ~/.config/clipsync/token.txt --port 48765`.
 2. Run the daemon: `clipsync --config ~/.config/clipsync/config.toml`.
 3. Listen with the peer (save received images):
    `clipsync-peer --config ~/.config/clipsync/config.toml --device-id phone-test listen --output-dir ./received`
@@ -357,7 +387,8 @@ tests use fake clipboards and a canned `CommandRunner`; nothing in the suite dri
 configs load and placeholders fail loudly, `gen_secrets.py` output/mode/overwrite
 behaviour, the real two-process smoke script (exit 0, under 60 s, no stray children),
 the systemd units parse and name a real entry point, the `file` backend is opt-in,
-and the previous 300 tests still collect. The full total is **307 passed**.
+and the previous 300 tests still collect. The full suite is currently **460 tests**
+and runs on websockets 10.4 through 15.
 
 The meshcore election probe is a real authenticated WebSocket connect followed by an
 immediate close, bounded by the configured `probe_timeout`; it does not change another

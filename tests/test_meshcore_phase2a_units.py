@@ -79,7 +79,7 @@ def test_mesh_config_validation() -> None:
         token="secret",
     )
     assert cfg.bind == "127.0.0.1"
-    assert cfg.port == 8765
+    assert cfg.port == 48765
     assert cfg.peers == ()
     assert cfg.max_frame_bytes == DEFAULT_MAX_FRAME_BYTES
 

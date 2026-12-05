@@ -42,6 +42,20 @@ systemctl --user enable --now clipsync-member.service
 The daemon refuses to start while any `CHANGE-ME` placeholder remains. Secrets live
 in `~/.config/clipsync/` with mode 0600.
 
+## Exit codes and restarts
+
+| Exit | Meaning | systemd |
+|---|---|---|
+| 0 | clean stop | not restarted |
+| 1 | transport or startup error | restarted after 10 s |
+| 2 | config or command-line error | restarted after 10 s |
+| 3 | a listen TCP port is already taken | **not** restarted (`RestartPreventExitStatus=3`) |
+
+After 10 starts within 10 minutes the unit stays failed (`StartLimitBurst`). Fix the
+cause, run `systemctl reset-failed <unit>` (add `--user` for the member), then start
+it. A taken LAN discovery port (UDP) is not an error: the daemon logs a warning and
+runs without discovery.
+
 ## What is not covered
 
 The TV box is deliberately out of scope: its OS is unknown, so no unit, package or

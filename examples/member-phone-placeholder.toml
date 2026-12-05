@@ -21,13 +21,13 @@ token = "CHANGE-ME-token-family-a"
 e2e_key = "CHANGE-ME-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 bind = "0.0.0.0"
-port = 8767
+port = 48768
 
 [relay]
-address = "ws://CHANGE-ME-relay-host:8765/"
+address = "ws://CHANGE-ME-relay-host:48765/"
 device_id = "relay"
 
 [[peers]]
 device_id = "laptop"
 name = "Laptop"
-address = "CHANGE-ME-laptop-host:8766"
+address = "CHANGE-ME-laptop-host:48767"

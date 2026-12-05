@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">clipsync</string>
+    <string name="tile_send">Send clip</string>
+    <string name="tile_paste">Get clip</string>
+</resources>

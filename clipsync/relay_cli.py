@@ -12,6 +12,8 @@ import threading
 import time
 from typing import Any, Callable, Sequence
 
+from meshcore.addressing import PortInUseError
+
 from .relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
 
 __all__ = ["RelayConfig", "build_server", "run_relay", "main"]
@@ -24,7 +26,7 @@ class RelayConfig:
     """Configuration for the loopback WebSocket relay server."""
 
     token: str
-    port: int = 8765
+    port: int = 48765
     max_frame_bytes: int = RELAY_MAX_FRAME_BYTES
 
     def __post_init__(self) -> None:
@@ -78,14 +80,15 @@ def run_relay(
     Returns
     -------
     int:
-        0 on clean exit, 1 on bind/startup OSError.
+        0 on clean exit, 3 if the port is already in use, 1 on any other
+        bind/startup OSError.
     """
     server = build_server(config)
     try:
         server.start()
     except OSError as exc:
         sys.stderr.write(f"Relay server bind error: {exc}\n")
-        return 1
+        return 3 if isinstance(exc, PortInUseError) else 1
 
     try:
         sys.stdout.write(f"clipsync-relay listening on ws://127.0.0.1:{server.port}/\n")
@@ -131,8 +134,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--port",
         type=int,
-        default=8765,
-        help="Loopback TCP port to bind (default: 8765, 0 for ephemeral).",
+        default=48765,
+        help="Loopback TCP port to bind (default: 48765, 0 for ephemeral).",
     )
     parser.add_argument(
         "--max-frame-bytes",
@@ -163,7 +166,8 @@ def main(
 ) -> int:
     """CLI entry point for clipsync-relay.
 
-    Returns exit code (0 on success, 1 on bind error, 2 on bad arguments or config).
+    Returns exit code: 0 success, 1 bind error, 2 bad arguments or config,
+    3 the port is already in use.
     """
     try:
         args = _parse_args(argv)

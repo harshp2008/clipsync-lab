@@ -32,6 +32,7 @@ from meshcore.config import DEFAULT_MAX_FRAME_BYTES, MeshConfig, PeerConfig
 from meshcore.hub import HubServer
 from meshcore.link import Link
 from meshcore.node import Node
+from tests.ports import free_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "phase2a-clipsync-token"
@@ -44,15 +45,6 @@ CONNECT_TIMEOUT = 1.0
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def free_port() -> int:
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 8.0, interval: float = 0.01) -> bool:
@@ -199,7 +191,7 @@ def test_a9_old_config_and_single_relay_still_work(tmp_path: Path) -> None:
     assert config.temp_rank is None
     assert config.will_hub is True
     assert config.bind == "127.0.0.1"
-    assert config.port == 8765
+    assert config.port == 48765
     # New config fields map into the meshcore config; old ones keep working.
     mesh = config.to_mesh_config()
     assert mesh.device_id == "laptop"

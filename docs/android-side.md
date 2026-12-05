@@ -58,7 +58,7 @@ Intended invocation shape:
 # Intended server execution shape [UNTESTED]
 python3 -m clipsync.relay \
   --bind "<tailnet-ip>" \
-  --port 8765 \
+  --port 48765 \
   --auth-token "<pick-a-random-auth-token>" \
   --max-image-bytes 8388608
 ```
@@ -256,7 +256,8 @@ sudo ufw reload
 
 - [ ] **Passphrase & Key Hygiene:** Never store pairing passphrases, derived Fernet keys, or salt values in version control repositories or unencrypted configuration files. Do not screenshot passphrases on mobile.
 - [ ] **Tailscale ACLs:** Restrict access within your Tailscale admin console so that only your laptop and phone nodes can access the relay port, isolating it from other machines on your tailnet.
-- [ ] **Android Sensitive Content Redaction:** Android 13+ visual clipboard previews display sensitive credentials on screen. Where possible, applications copying passwords should set `ClipDescription.EXTRA_IS_SENSITIVE`. Sync tools must inspect metadata via `getPrimaryClipDescription()` and skip synchronizing clips flagged sensitive.
+- [ ] *(Note 2026-12-05: clipsync itself does NOT skip sensitive clips; the text below is old
+  research advice, not clipsync behaviour.)* **Android Sensitive Content Redaction:** Android 13+ visual clipboard previews display sensitive credentials on screen. Where possible, applications copying passwords should set `ClipDescription.EXTRA_IS_SENSITIVE`. Sync tools must inspect metadata via `getPrimaryClipDescription()` and skip synchronizing clips flagged sensitive.
 - [ ] **Server Exposure without E2E:** If running ClipCascade or custom relays without end-to-end encryption, the relay server processes all plaintext, session tokens, passwords, and images passing through memory and logs. Always enable client-side E2EE.
 - [ ] **Device Loss Procedure:** If your Android phone is lost or stolen, immediately revoke its auth token on the laptop relay, rotate the shared encryption passphrase, and regenerate pairing keys across all remaining devices.
 

@@ -14,6 +14,9 @@ __all__ = ["Election"]
 
 logger = logging.getLogger("meshcore.election")
 
+# Upper bound on stop(): longer than a probe round plus a link connect.
+STOP_JOIN_TIMEOUT_S = 30.0
+
 
 class Election:
     """Driver around coordination.probe_hub and HubTracker with injected seams."""
@@ -51,7 +54,12 @@ class Election:
         self._last_forced: bool = False
         self._current_hub: str | None = None
 
+        # _lock serialises election cycles and is held across network probes.
+        # _peers_lock only guards the candidate list: set_devices() is called from
+        # a link's worker thread, and a probe may be joining that very thread, so
+        # set_devices() must never wait on _lock.
         self._lock = threading.RLock()
+        self._peers_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -68,9 +76,10 @@ class Election:
             return self._last_forced
 
     def set_devices(self, hellos: Iterable[Hello | Device]) -> None:
-        """Replace the peer candidate list."""
-        with self._lock:
-            self._peers = list(hellos)
+        """Replace the peer candidate list. Never blocks on a running election."""
+        peers = list(hellos)
+        with self._peers_lock:
+            self._peers = peers
 
     def start(self) -> None:
         """Run one election immediately and start background periodic election thread."""
@@ -89,13 +98,20 @@ class Election:
     def stop(self) -> None:
         """Stop periodic election thread and join it. Idempotent."""
         self._stop_event.set()
-        thread = None
-        with self._lock:
-            if self._thread is not None:
-                thread = self._thread
-                self._thread = None
-        if thread is not None and thread.is_alive():
-            thread.join()
+        # Not under _lock: a cycle in flight holds it, and waiting for that here
+        # would be unbounded. The bounded join below does the waiting.
+        thread, self._thread = self._thread, None
+        if (
+            thread is not None
+            and thread.is_alive()
+            and thread is not threading.current_thread()
+        ):
+            thread.join(timeout=STOP_JOIN_TIMEOUT_S)
+            if thread.is_alive():
+                self._logger.error(
+                    "election thread did not stop within %.0f s; abandoning it",
+                    STOP_JOIN_TIMEOUT_S,
+                )
 
     def run_once(self) -> None:
         """Perform one election cycle."""
@@ -104,7 +120,9 @@ class Election:
             all_devices_dict: dict[str, Any] = {}
             # Self is always a candidate
             all_devices_dict[self._self_hello.device_id] = self._self_hello
-            for p in self._peers:
+            with self._peers_lock:
+                peers = list(self._peers)
+            for p in peers:
                 all_devices_dict[p.device_id] = p
             all_devices = list(all_devices_dict.values())
 

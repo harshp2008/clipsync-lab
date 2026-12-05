@@ -15,7 +15,7 @@ from clipsync.relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
 def test_relay_config_defaults_and_validation() -> None:
     cfg = RelayConfig(token="valid-token")
     assert cfg.token == "valid-token"
-    assert cfg.port == 8765
+    assert cfg.port == 48765
     assert cfg.max_frame_bytes == RELAY_MAX_FRAME_BYTES
 
     with pytest.raises(ValueError, match="token"):

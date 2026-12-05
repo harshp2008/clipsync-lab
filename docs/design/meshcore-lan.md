@@ -32,7 +32,7 @@ third-party mDNS library, a device in several groups.
 
 ```python
 ADDRESS_KINDS: tuple[str, ...] = ("tailnet", "lan", "hotspot", "static")
-DEFAULT_WS_PORT: int = 8765
+DEFAULT_WS_PORT: int = 48765
 
 @dataclass(frozen=True, eq=False)
 class Address:
@@ -97,7 +97,7 @@ Constants and beacon functions:
 
 ```python
 MULTICAST_GROUP = "239.255.76.67"
-DEFAULT_DISCOVERY_PORT = 8766
+DEFAULT_DISCOVERY_PORT = 48766
 BEACON_VERSION = 1
 DEFAULT_BEACON_INTERVAL = 5.0
 DEFAULT_MAX_AGE = 30.0
@@ -183,7 +183,7 @@ class Discovery:
   entry starts a fresh expiry window; the old address is gone immediately.
 - `broadcast_addresses` is an injectable list for tests; when `None` it is
   `local_broadcast_addresses()`. Beacons are sent to `discovery_port` (the
-  configured UDP port, default 8766); the beacon's own `port` field is the node's
+  configured UDP port, default 48766); the beacon's own `port` field is the node's
   WebSocket port. The addresses actually used are logged once at INFO.
   A send `OSError` is logged once at WARNING and the loop keeps running.
 
@@ -198,7 +198,7 @@ class PeerConfig:
 
 class MeshConfig:
     discovery: bool = False
-    discovery_port: int = 8766
+    discovery_port: int = 48766
     discovery_interval: float = 5.0
     state_dir: str | None = None       # None -> default_state_dir()
     address_timeout: float = 2.0       # per-address connect/probe timeout
@@ -211,7 +211,7 @@ interval is positive, `address_timeout` is positive. The relay role may set thes
 fields but does not run discovery (it has no peers); no old config changes behaviour.
 
 `clipsync/config.py` maps `addresses`, `discovery`, `discovery_port`, `state_dir`;
-old TOML files load with `discovery=False`, `discovery_port=8766`, `state_dir=None`
+old TOML files load with `discovery=False`, `discovery_port=48766`, `state_dir=None`
 and the same `PeerConfig.address` as before. A peer table may carry `addresses` in
 addition to (or, for new configs, instead of) `address`; each entry is
 `{kind, host, port?}` and is validated. Unknown keys are still configuration errors.

@@ -31,6 +31,7 @@ from meshcore.messages import (
     encode_roster,
 )
 from meshcore.node import Node
+from tests.ports import free_port
 
 TOKEN = "phase2a-acceptance-token"
 
@@ -38,21 +39,15 @@ TOKEN = "phase2a-acceptance-token"
 HEARTBEAT = 0.02
 MISSED_PONGS = 2
 PROBE_TIMEOUT = 0.05
+# For tests whose assertion depends on a probe answering in time while other nodes
+# in the same process are stopping (A6). 50 ms is exceeded under load; same change as
+# G3's LOADED_PROBE_TIMEOUT (2026-12-04). Timing only: no assertion changed.
+LOADED_PROBE_TIMEOUT = 1.0
 RECONNECT_DELAY = 0.02
 CONNECT_TIMEOUT = 1.0
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def free_port() -> int:
-    """Reserve an ephemeral loopback port for a node to listen on later."""
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 6.0, interval: float = 0.01) -> bool:
@@ -138,6 +133,7 @@ def build_cluster(
     specs: list[dict],
     *,
     debounce: float = 0.2,
+    probe_timeout: float = PROBE_TIMEOUT,
     can_reach=None,
     peer_overrides: dict[tuple[int, int], dict] | None = None,
 ) -> Cluster:
@@ -178,7 +174,7 @@ def build_cluster(
             peers=tuple(peers),
             heartbeat=HEARTBEAT,
             missed_pongs=MISSED_PONGS,
-            probe_timeout=PROBE_TIMEOUT,
+            probe_timeout=probe_timeout,
             debounce=debounce,
             reconnect_delay=RECONNECT_DELAY,
             connect_timeout=CONNECT_TIMEOUT,
@@ -488,7 +484,8 @@ def test_a6_will_hub_false_is_skipped_and_all_false_forces_a_hub(
             {"device_id": "n0", "perm": 0, "will_hub": True},
             {"device_id": "n1", "perm": 1, "will_hub": False},
             {"device_id": "n2", "perm": 2, "will_hub": True},
-        ]
+        ],
+        probe_timeout=LOADED_PROBE_TIMEOUT,
     )
     cluster_cleanup.append(cluster)
     start_all(cluster)

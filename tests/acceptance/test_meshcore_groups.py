@@ -34,6 +34,7 @@ from meshcore.hub import HubServer
 from meshcore.link import Link, LinkError, relay_url
 from meshcore.messages import Hello
 from meshcore.node import Node, NodeError
+from tests.ports import free_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,19 +55,13 @@ DEBOUNCE = 0.2
 RECONNECT_DELAY = 0.02
 CONNECT_TIMEOUT = 1.0
 QUIET = 0.3
+# G3 runs two 3-node groups at once; under CPU load a 50 ms probe times out on a
+# healthy hub, the group flaps and a publish is lost. Dead ports still fail at
+# once on loopback, so failover is not slower.
+LOADED_PROBE_TIMEOUT = 1.0
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def free_port() -> int:
-    """Reserve an ephemeral loopback port for a node to listen on later."""
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 8.0, interval: float = 0.01) -> bool:
@@ -153,6 +148,7 @@ def member_config(
     e2e_key: str | None = None,
     relay: RelayConfig | None = None,
     debounce: float = DEBOUNCE,
+    probe_timeout: float = PROBE_TIMEOUT,
 ) -> MeshConfig:
     """Build one member MeshConfig; peers are always inside the same group."""
     peer_configs = tuple(
@@ -177,7 +173,7 @@ def member_config(
         peers=peer_configs,
         heartbeat=HEARTBEAT,
         missed_pongs=MISSED_PONGS,
-        probe_timeout=PROBE_TIMEOUT,
+        probe_timeout=probe_timeout,
         debounce=debounce,
         reconnect_delay=RECONNECT_DELAY,
         connect_timeout=CONNECT_TIMEOUT,
@@ -192,6 +188,7 @@ def build_group(
     count: int = 2,
     relay: RelayConfig | None = None,
     e2e_key: str | None = None,
+    probe_timeout: float = PROBE_TIMEOUT,
 ) -> list[NodeView]:
     """Build ``count`` peers of one group with static peers and deterministic perms."""
     ids = [f"{prefix}{i}" for i in range(count)]
@@ -212,6 +209,7 @@ def build_group(
             perm=i,
             e2e_key=e2e_key,
             relay=relay,
+            probe_timeout=probe_timeout,
         )
         views.append(NodeView(Node(config)))
     return views
@@ -441,8 +439,12 @@ def test_g3_per_group_election_isolated_failover() -> None:
     group_a: list[NodeView] = []
     group_b: list[NodeView] = []
     try:
-        group_a = build_group("A", "A", TOK_A, count=3)
-        group_b = build_group("B", "B", TOK_B, count=3)
+        group_a = build_group(
+            "A", "A", TOK_A, count=3, probe_timeout=LOADED_PROBE_TIMEOUT
+        )
+        group_b = build_group(
+            "B", "B", TOK_B, count=3, probe_timeout=LOADED_PROBE_TIMEOUT
+        )
         start_all(group_a, group_b)
 
         assert wait_until(

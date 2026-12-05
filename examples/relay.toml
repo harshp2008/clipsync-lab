@@ -16,7 +16,7 @@ role = "relay"
 # address.  Never expose this port to the public internet: the group tokens cross
 # ws:// in cleartext until TLS is added.
 bind = "127.0.0.1"
-port = 8765
+port = 48765
 
 [[serve_groups]]
 id = "family-a"

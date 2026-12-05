@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping, Protocol, runtime_checkable
 
 from .config import ConfigError
+from .imagefit import ImageShrinker
 from .protocol import (
     MAX_IMAGE_BYTES,
     MAX_TEXT_BYTES,
@@ -55,6 +56,29 @@ _TEXT_PREFERENCE = ("text/plain", "text/html", "text/uri-list")
 
 class ClipboardError(Exception):
     """A clipboard backend failed to read or write."""
+
+
+# -- what is never synced -----------------------------------------------------
+# A file manager offers these formats for "copy these files".  Nautilus also offers
+# the file paths as plain text, so the marker alone decides (images still win).
+_FILE_COPY_MARKER = "x-special/gnome-copied-files"
+
+
+def _offered_set(types: Iterable[str]) -> set[str]:
+    return {t.strip().lower() for t in types if t and t.strip()}
+
+
+def is_file_manager_copy(types: Iterable[str]) -> bool:
+    """True for a file copy in a file manager (and no image offered)."""
+    offered = _offered_set(types)
+    return _FILE_COPY_MARKER in offered and not offered & set(SUPPORTED_IMAGE_MIMES)
+
+
+def is_local_file_list(raw: bytes) -> bool:
+    """True if a ``text/uri-list`` names local files only."""
+    lines = [line.strip() for line in raw.split(b"\n")]
+    uris = [line for line in lines if line and not line.startswith(b"#")]
+    return bool(uris) and all(uri[:5].lower() == b"file:" for uri in uris)
 
 
 # Every failure a clipboard backend can hit on the operating-system side.  The
@@ -83,7 +107,6 @@ class FakeClipboard:
     reads: int = 0
     fail_read: bool = False
     fail_write: bool = False
-
     def read(self) -> ClipPayload | None:
         self.reads += 1
         if self.fail_read:
@@ -337,8 +360,14 @@ class WlClipboardBackend:
     why the prototype ships a fake backend and a pluggable transport.
     """
 
-    def __init__(self, runner: CommandRunner | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        *,
+        max_image_bytes: int = MAX_IMAGE_BYTES,
+    ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._shrinker = ImageShrinker(max_image_bytes)
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -362,18 +391,31 @@ class WlClipboardBackend:
             )
         return out
 
+    def _list_types(self) -> list[str]:
+        argv = self.build_list_types_command()
+        rc, out, err = _run_command(self._runner, argv)
+        if rc != 0:
+            if _looks_like_empty(err):
+                return []  # nothing copied: an empty clipboard, not a failure
+            raise ClipboardError(
+                f"{argv[0]} exited {rc}: {err.decode('utf-8', 'replace').strip()[:200]}"
+            )
+        return out.decode("utf-8", "replace").splitlines()
+
     def read(self) -> ClipPayload | None:
-        listing = self._run(self.build_list_types_command()).decode("utf-8", "replace")
-        mime = choose_mime(listing.splitlines())
+        types = self._list_types()
+        if is_file_manager_copy(types):
+            return None
+        mime = choose_mime(types)
         if mime is None:
             return None
         raw = self._run(self.build_read_command(mime))
         if not raw:
             return None
+        if mime == "text/uri-list" and is_local_file_list(raw):
+            return None  # files with no text or image: nothing to sync
         if mime.startswith("image/"):
-            if len(raw) > MAX_IMAGE_BYTES:
-                raise PayloadTooLarge(f"image is {len(raw)} bytes")
-            return image_payload(raw, mime)
+            return image_payload(*self._shrinker.fit(raw, mime))
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -404,6 +446,10 @@ def wl_clipboard_available() -> bool:
 
 _XCLIP_READ_TIMEOUT = 2.0
 _XCLIP_WRITE_TIMEOUT = 3.0
+# xclip 0.13 cannot hand out more than one X request's worth of data (just under
+# 1 MiB here): above that every paste hangs and the clipboard is stuck until the
+# xclip process dies (bug B19).
+XCLIP_MAX_WRITE_BYTES = 1_000_000
 
 # X selection targets -> the text MIME type clipsync puts on the wire.
 _TEXT_TARGET_ALIASES: dict[str, str] = {
@@ -481,6 +527,9 @@ def _xclip_write_target(mime: str) -> str:
 class XclipClipboardBackend:
     """X11/XWayland clipboard backend based on ``xclip``.
 
+    On a Wayland session anything over :data:`XCLIP_MAX_WRITE_BYTES` is written with
+    ``wl-copy`` instead (reading it back through xclip works).
+
     Selected with ``clipboard_backend = "xclip"`` on GNOME Wayland sessions where
     the compositor has no data-control protocol.  NOT EXECUTED IN THIS RUN: every
     test drives ``runner`` with canned output, so no real xclip call is made.
@@ -492,8 +541,18 @@ class XclipClipboardBackend:
     READ_TIMEOUT = _XCLIP_READ_TIMEOUT
     WRITE_TIMEOUT = _XCLIP_WRITE_TIMEOUT
 
-    def __init__(self, runner: CommandRunner | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        *,
+        max_image_bytes: int = MAX_IMAGE_BYTES,
+        env: Mapping[str, str] | None = None,
+        which: Callable[[str], str | None] | None = None,
+    ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._shrinker = ImageShrinker(max_image_bytes)
+        self._env = env
+        self._which = which
 
     # -- pure helpers (safe to call anywhere) ---------------------------------
     @staticmethod
@@ -530,7 +589,7 @@ class XclipClipboardBackend:
 
     def read(self) -> ClipPayload | None:
         targets = self._list_targets()
-        if targets is None:
+        if targets is None or is_file_manager_copy(targets):
             return None
         target = choose_xclip_target(targets)
         if target is None:
@@ -546,10 +605,10 @@ class XclipClipboardBackend:
             )
         if not raw:
             return None
+        if target.lower() == "text/uri-list" and is_local_file_list(raw):
+            return None  # files with no text or image: nothing to sync
         if target.lower().startswith("image/"):
-            if len(raw) > MAX_IMAGE_BYTES:
-                raise PayloadTooLarge(f"image is {len(raw)} bytes")
-            return image_payload(raw, target.lower())
+            return image_payload(*self._shrinker.fit(raw, target.lower()))
         if len(raw) > MAX_TEXT_BYTES:
             raise PayloadTooLarge("text payload is too large")
         try:
@@ -565,12 +624,25 @@ class XclipClipboardBackend:
         data = payload.text.encode("utf-8") if payload.kind == "text" else payload.data
         if data is None:  # pragma: no cover - ClipPayload validates this
             raise ClipboardError("payload has no data to write")
-        rc, _out, err = self._run(
-            self.build_write_command(target), data, timeout=self.WRITE_TIMEOUT
-        )
+        argv = self.build_write_command(target)
+        if len(data) > XCLIP_MAX_WRITE_BYTES and self._on_wayland():
+            lookup = shutil.which if self._which is None else self._which
+            if lookup("wl-copy") is None:
+                raise ClipboardError(
+                    f"{len(data)} bytes is more than xclip can serve; "
+                    "install wl-clipboard"
+                )
+            argv = WlClipboardBackend.build_write_command(payload.mime)
+        rc, _out, err = self._run(argv, data, timeout=self.WRITE_TIMEOUT)
         if rc != 0:
             detail = err.decode("utf-8", "replace").strip()[:200]
-            raise ClipboardError(f"xclip -i exited {rc}" + (f": {detail}" if detail else ""))
+            raise ClipboardError(
+                f"{argv[0]} exited {rc}" + (f": {detail}" if detail else "")
+            )
+
+    def _on_wayland(self) -> bool:
+        environ = os.environ if self._env is None else self._env
+        return bool(str(environ.get("WAYLAND_DISPLAY") or "").strip())
 
 
 def xclip_unavailable_reason(
@@ -688,6 +760,8 @@ __all__ = [
     "backend_unavailable_reason",
     "choose_mime",
     "choose_xclip_target",
+    "is_file_manager_copy",
+    "is_local_file_list",
     "resolve_clipboard_backend",
     "wl_clipboard_available",
     "xclip_available",

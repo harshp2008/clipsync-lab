@@ -1,0 +1,78 @@
+package app.clipsync.android
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.service.quicksettings.TileService
+import android.widget.Toast
+import app.clipsync.android.net.OneShot
+import kotlin.concurrent.thread
+
+/** Mom mode: one tap sends the phone clipboard, one tap fetches the latest. No Shizuku. */
+abstract class ClipTileService(private val action: String) : TileService() {
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    override fun onClick() {
+        super.onClick()
+        val intent = Intent(this, TrampolineActivity::class.java)
+            .setAction(action)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, action.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
+    }
+}
+
+class SendTileService : ClipTileService(TrampolineActivity.SEND)
+
+class PasteTileService : ClipTileService(TrampolineActivity.PASTE)
+
+/**
+ * Invisible activity behind the tiles. A tile cannot read the clipboard; an app may only
+ * once its window has focus, so the work starts in onWindowFocusChanged.
+ */
+class TrampolineActivity : Activity() {
+    private var started = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (intent.action != SEND && intent.action != PASTE) finish()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || started || isFinishing) return
+        started = true
+        val config = ConfigStore(this).load() ?: return done("Set up clipsync first")
+        if (intent.action == SEND) {
+            val payload = Clipboard.read(this) ?: return done("Nothing to send")
+            thread {
+                val ok = runCatching { OneShot.send(config, payload) }.getOrDefault(false)
+                runOnUiThread { done(if (ok) "Sent" else "Hub unreachable") }
+            }
+        } else {
+            thread {
+                val payload = runCatching { OneShot.fetch(config) }.getOrNull()
+                runOnUiThread {
+                    if (payload != null) Clipboard.write(this, payload)
+                    done(if (payload != null) "Ready to paste" else "Nothing received")
+                }
+            }
+        }
+    }
+
+    private fun done(message: String) {
+        Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+        finish()
+    }
+
+    companion object {
+        const val SEND = "app.clipsync.android.SEND"
+        const val PASTE = "app.clipsync.android.PASTE"
+    }
+}

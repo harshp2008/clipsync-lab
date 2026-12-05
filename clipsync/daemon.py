@@ -5,6 +5,23 @@ Connects a clipboard backend to a transport relay and runs the sync loop.
 
 from __future__ import annotations
 
+import signal
+import threading
+from typing import Any
+
+# Until a handler is installed, SIGTERM kills the process (exit -15). The imports
+# below can take seconds on a busy or small machine, so when run as a program,
+# note an early stop request first and let main() honour it.
+_early_stop = threading.Event()
+
+
+def _note_early_stop(_signum: int, _frame: Any) -> None:
+    _early_stop.set()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, _note_early_stop)
+
 import argparse
 from dataclasses import dataclass
 import dataclasses
@@ -13,11 +30,11 @@ import logging
 import math
 from pathlib import Path
 import random
-import signal
 import sys
-import threading
 import time
-from typing import Any, Callable, Mapping, Sequence
+from typing import Callable, Mapping, Sequence
+
+from meshcore.addressing import PortInUseError
 
 from .clipboard import (
     CLIPBOARD_FAILURES,
@@ -29,8 +46,19 @@ from .clipboard import (
     resolve_clipboard_backend,
 )
 from .config import ConfigError, DaemonConfig, ensure_no_placeholders, load_config
+from .control import (
+    COMMANDS,
+    EXIT_NOTHING_TO_SEND,
+    EXIT_OK,
+    EXIT_OTHER,
+    ControlServer,
+    run_cli,
+    socket_path,
+)
 from .crypto import Codec, FernetCodec
 from .engine import SyncEngine, SyncStats
+from .imagefit import MESH_IMAGE_BYTES
+from .protocol import MAX_IMAGE_BYTES
 from .relay_transport import RelayTransport
 from .transport import Transport, TransportError
 
@@ -46,6 +74,9 @@ __all__ = [
 ]
 
 logger = logging.getLogger("clipsync.daemon")
+
+# A listen port is taken: retrying cannot help, so deploy/ units do not restart.
+EXIT_PORT_IN_USE = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +199,12 @@ class ClipboardDaemon:
             clipboard=clipboard,
             transport=transport,
             codec=codec,
+            repeat_suppression=config.repeat_suppression,
+            ignore_next_window=config.ignore_next_window,
+            memory_size=config.memory_size,
         )
+        # The engine is used by the poll loop and by control-socket requests.
+        self._engine_lock = threading.Lock()
 
     def connect(self) -> None:
         """Connect the underlying transport to the relay."""
@@ -215,7 +251,35 @@ class ClipboardDaemon:
 
     def poll_once(self) -> SyncStats:
         """Execute a single sync iteration and return stats."""
-        return self._engine.poll_once()
+        with self._engine_lock:
+            return self._engine.poll_once()
+
+    _SEND_REPLIES = {
+        "sent": (EXIT_OK, "sent"),
+        "empty": (EXIT_NOTHING_TO_SEND, "nothing to send (no text or image on the clipboard)"),
+        "read_error": (EXIT_OTHER, "could not read the clipboard"),
+        "too_large": (EXIT_OTHER, "the clipboard item is too large to send"),
+        "queued": (EXIT_OTHER, "not connected; it will be sent after reconnecting"),
+    }
+
+    def handle_control(self, command: str) -> tuple[int, str]:
+        """Run one control-socket command; returns ``(exit code, message)``."""
+        with self._engine_lock:
+            connected = self._transport.connected
+            if command == "ignore-next":
+                self._engine.arm_ignore_next(flush=connected)
+                if self._config.repeat_suppression == "off":
+                    return EXIT_OK, 'ignored: repeat_suppression is "off"'
+                logger.info("ignore-next armed")
+                return EXIT_OK, "armed"
+            if command == "send":
+                result = self._engine.send_now()
+                logger.info("send requested: %s", result)
+                # The state channel accepts a value while offline and syncs it later.
+                if result == "sent" and not self._transport.connected:
+                    result = "queued"
+                return self._SEND_REPLIES[result]
+        return EXIT_OTHER, "unknown command"
 
     def run(
         self,
@@ -352,6 +416,24 @@ class ClipboardDaemon:
         self._transport.close()
 
 
+def _start_control(daemon: ClipboardDaemon) -> ControlServer | None:
+    """Open the control socket; without one the daemon still syncs."""
+    path = socket_path()
+    if path is None:
+        logger.warning(
+            "no control socket (XDG_RUNTIME_DIR is not set): "
+            "'clipsync ignore-next' and 'clipsync send' will not work"
+        )
+        return None
+    server = ControlServer(path, daemon.handle_control)
+    try:
+        server.start()
+    except OSError as exc:
+        logger.warning("no control socket: %s", exc)
+        return None
+    return server
+
+
 def build_codec(config: DaemonConfig) -> Codec | None:
     """Build a FernetCodec from config if an e2e_key is specified, else None."""
     if config.e2e_key is None:
@@ -375,9 +457,12 @@ def build_clipboard(config: DaemonConfig) -> ClipboardBackend:
         if config.clipboard_file is None:
             raise ValueError("clipboard_backend='file' requires clipboard_file")
         return FileClipboardBackend(config.clipboard_file)
+    # A mesh state value holds less than the wire protocol allows: bigger images
+    # are shrunk on read.
+    limit = MESH_IMAGE_BYTES if config.uses_meshcore() else MAX_IMAGE_BYTES
     if backend == "xclip":
-        return XclipClipboardBackend()
-    return WlClipboardBackend()
+        return XclipClipboardBackend(max_image_bytes=limit)
+    return WlClipboardBackend(max_image_bytes=limit)
 
 
 def check_clipboard_backend(
@@ -421,6 +506,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="clipsync",
         description="Two-way clipboard synchronization daemon.",
+        epilog="Commands for a running daemon: 'clipsync ignore-next' and "
+        "'clipsync send' (each takes --help).",
     )
     parser.add_argument(
         "--config",
@@ -448,6 +535,24 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _install_stop_handlers() -> threading.Event:
+    """Return an event that SIGINT/SIGTERM set, including a SIGTERM seen early."""
+    stop = threading.Event()
+
+    def _sig_handler(_signum: int, _frame: Any) -> None:
+        stop.set()
+
+    try:
+        signal.signal(signal.SIGINT, _sig_handler)
+        signal.signal(signal.SIGTERM, _sig_handler)
+    except (ValueError, AttributeError):
+        pass
+    # Checked after installing, so a signal cannot fall between the two.
+    if _early_stop.is_set():
+        stop.set()
+    return stop
+
+
 def _run_relay(
     config: DaemonConfig,
     *,
@@ -455,11 +560,19 @@ def _run_relay(
     stop_event: threading.Event | None,
 ) -> int:
     """Run a relay-only daemon (serves its groups, no clipboard, no codec)."""
+    # Before start(): a stop request during startup must still shut down cleanly.
+    run_stop = stop_event
+    if run_stop is None and not once:
+        run_stop = _install_stop_handlers()
+
     from meshcore.node import Node
 
     node = Node(config.to_mesh_config())
     try:
         node.start()
+    except PortInUseError as exc:
+        sys.stderr.write(f"Relay startup error: {exc}\n")
+        return EXIT_PORT_IN_USE
     except Exception as exc:  # noqa: BLE001 - report a startup failure to the CLI
         sys.stderr.write(f"Relay startup error: {exc}\n")
         return 1
@@ -470,23 +583,9 @@ def _run_relay(
         config.bind,
         config.port,
     )
-    if once:
+    if once or run_stop is None:
         node.stop()
         return 0
-
-    if stop_event is None:
-        run_stop = threading.Event()
-
-        def _sig_handler(_signum: int, _frame: Any) -> None:
-            run_stop.set()
-
-        try:
-            signal.signal(signal.SIGINT, _sig_handler)
-            signal.signal(signal.SIGTERM, _sig_handler)
-        except (ValueError, AttributeError):
-            pass
-    else:
-        run_stop = stop_event
 
     try:
         while not run_stop.wait(0.2):
@@ -506,10 +605,14 @@ def main(
     codec_factory: Callable[[DaemonConfig], Codec | None] | None = None,
     stop_event: threading.Event | None = None,
 ) -> int:
-    """CLI entry point for the clipsync daemon.
+    """CLI entry point for the clipsync daemon (and ``ignore-next`` / ``send``).
 
-    Returns exit code (0 on success, 1 on transport error, 2 on config/CLI error).
+    Returns exit code: 0 success, 1 transport or startup error, 2 config/CLI error,
+    3 (``EXIT_PORT_IN_USE``) a listen port is already taken.
     """
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words and words[0] in COMMANDS:
+        return run_cli(words)
     try:
         args = _parse_args(argv)
     except SystemExit as exc:
@@ -538,6 +641,15 @@ def main(
         stream=sys.stderr,
         force=True,
     )
+
+    # --once keeps the default SIGTERM action: it has no loop to ask to stop.
+    if args.once and signal.getsignal(signal.SIGTERM) is _note_early_stop:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        if _early_stop.is_set():
+            return 0
+    # Installed before anything is built, so startup can be interrupted cleanly.
+    if stop_event is None and not args.once:
+        stop_event = _install_stop_handlers()
 
     if resolved_reason is not None:
         logger.info("clipboard backend: %s (auto: %s)", resolved_backend, resolved_reason)
@@ -587,6 +699,10 @@ def main(
             sys.stderr.write(f"Transport connection error: {exc}\n")
             daemon.close()
             return 1
+        except PortInUseError as exc:
+            sys.stderr.write(f"clipsync: {exc}\n")
+            daemon.close()
+            return EXIT_PORT_IN_USE
 
         try:
             stats = daemon.poll_once()
@@ -602,26 +718,18 @@ def main(
             daemon.close()
         return 0
 
-    if stop_event is None:
-        local_stop = threading.Event()
-
-        def _sig_handler(_signum: int, _frame: Any) -> None:
-            local_stop.set()
-
-        try:
-            signal.signal(signal.SIGINT, _sig_handler)
-            signal.signal(signal.SIGTERM, _sig_handler)
-        except (ValueError, AttributeError):
-            pass
-        run_stop = local_stop
-    else:
-        run_stop = stop_event
-
+    control: ControlServer | None = None
     try:
-        daemon.run(stop_event=run_stop)
+        control = _start_control(daemon)
+        daemon.run(stop_event=stop_event)
     except KeyboardInterrupt:
         pass
+    except PortInUseError as exc:
+        sys.stderr.write(f"clipsync: {exc}\n")
+        return EXIT_PORT_IN_USE
     finally:
+        if control is not None:
+            control.close()
         daemon.close()
 
     return 0

@@ -55,7 +55,7 @@ class MeshConfig:
     serve_groups: tuple[GroupConfig, ...] = () # hub side: ids + tokens only
     relay: RelayConfig | None = None           # member side: preferred hub
     bind: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 48765
     # ... existing fields unchanged ...
 ```
 
@@ -276,7 +276,7 @@ allow_insecure = false
 e2e_key_file = "family-a.key"
 
 [relay]
-address = "ws://tvbox:8765/"
+address = "ws://tvbox:48765/"
 
 # relay-only daemon:
 role = "relay"

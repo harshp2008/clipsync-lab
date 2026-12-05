@@ -45,10 +45,29 @@ def log(message: str) -> None:
     print(f"[{time.monotonic() - STARTED:6.2f}s] {message}", flush=True)
 
 
+_reserved: dict[int, socket.socket] = {}
+
+
 def free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+    """A port no one is using, distinct on every call.
+
+    Binding port 0 and closing it can hand out the same number twice (it did: the
+    relay and a member got one port). These come from below the ephemeral range
+    and stay reserved until exit, under the same names as ``tests/ports.py``.
+    """
+    for _ in range(2000):
+        port = 20000 + secrets.randbelow(10000)
+        reservation = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            reservation.bind(f"\0clipsync-test-port-{port}")
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.bind(("127.0.0.1", port))
+        except OSError:
+            reservation.close()
+            continue
+        _reserved[port] = reservation
+        return port
+    raise RuntimeError("no free loopback port")
 
 
 def toml_str(value: object) -> str:
@@ -99,7 +118,8 @@ def start_child(name: str, config: Path, log_dir: Path, env: dict[str, str]) -> 
     proc = subprocess.Popen(
         [sys.executable, "-m", "clipsync.daemon", "--config", str(config)],
         cwd=str(REPO_ROOT),
-        env=env,
+        # A control socket each, and never the one of a daemon you are running.
+        env={**env, "CLIPSYNC_CONTROL_SOCKET": str(log_dir / f"{name}.sock")},
         stdin=subprocess.DEVNULL,
         stdout=handle,
         stderr=subprocess.STDOUT,

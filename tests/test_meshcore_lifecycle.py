@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import socket
 import threading
 import time
 
@@ -11,6 +10,7 @@ from meshcore.config import MeshConfig
 from meshcore.hub import HubServer
 from meshcore.link import probe_hub
 from meshcore.node import Node
+from tests.ports import free_port
 
 TOKEN = "lifecycle-test-token"
 
@@ -110,12 +110,7 @@ def test_probe_against_live_hub_emits_no_warning_or_error() -> None:
 
 def test_probe_timeout_is_bounded_for_a_dead_port() -> None:
     """A closed port fails within the requested probe timeout."""
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        port = int(sock.getsockname()[1])
-    finally:
-        sock.close()
+    port = free_port()  # nothing listens on it
 
     started = time.monotonic()
     assert probe_hub(f"ws://127.0.0.1:{port}/", TOKEN, timeout=0.2) is False

@@ -38,6 +38,7 @@ from clipsync.relay_cli import RelayConfig, main as relay_main, run_relay
 from clipsync.relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
 from clipsync.relay_transport import RelayTransport
 from clipsync.transport import make_pair
+from tests.ports import free_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "acceptance-daemon-token"
@@ -69,15 +70,6 @@ def pump_until(a, b, predicate, timeout: float = 5.0) -> bool:
             return True
         time.sleep(0.01)
     return bool(predicate())
-
-
-def free_port() -> int:
-    sock = socket.socket()
-    try:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def write_toml(dirpath: Path, **values) -> Path:
@@ -443,7 +435,7 @@ def test_daemon_main_connect_failure_returns_1(tmp_path: Path, capsys) -> None:
 
 
 def test_relay_config_validation() -> None:
-    assert RelayConfig(token=TOKEN).port == 8765
+    assert RelayConfig(token=TOKEN).port == 48765
     assert RelayConfig(token=TOKEN).max_frame_bytes == RELAY_MAX_FRAME_BYTES
     with pytest.raises(ValueError):
         RelayConfig(token="")

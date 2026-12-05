@@ -54,6 +54,9 @@ _ALLOWED_KEYS = frozenset(
         "missed_pongs",
         "probe_timeout",
         "debounce",
+        "repeat_suppression",
+        "ignore_next_window",
+        "memory_size",
     }
 )
 
@@ -80,7 +83,7 @@ class DaemonConfig:
     serve_groups: tuple[GroupConfig, ...] = ()
     relay: RelayConfig | None = None
     bind: str = "127.0.0.1"
-    port: int = 8765
+    port: int = 48765
     peers: tuple[PeerConfig, ...] = ()
     discovery: bool = False
     discovery_port: int = DEFAULT_DISCOVERY_PORT
@@ -95,6 +98,9 @@ class DaemonConfig:
     missed_pongs: int = 3
     probe_timeout: float = 2.0
     debounce: float = 30.0
+    repeat_suppression: str = "exact"
+    ignore_next_window: float = 3.0
+    memory_size: int = 1000
 
     def __post_init__(self) -> None:
         if not isinstance(self.peers, tuple):
@@ -357,7 +363,7 @@ def load_config(path: str | Path) -> DaemonConfig:
         bind = val.strip()
 
     # port
-    port: int = 8765
+    port: int = 48765
     if "port" in data and data["port"] is not None:
         val = data["port"]
         if isinstance(val, bool) or not isinstance(val, int) or not (0 <= val <= 65535):
@@ -618,6 +624,29 @@ def load_config(path: str | Path) -> DaemonConfig:
         if debounce <= 0:
             raise ConfigError("'debounce' must be a positive finite number")
 
+    # re-copy rules
+    repeat_suppression = "exact"
+    if "repeat_suppression" in data:
+        val = data["repeat_suppression"]
+        if val not in ("exact", "memory", "off"):
+            raise ConfigError(
+                f"'repeat_suppression' must be 'exact', 'memory' or 'off', got {val!r}"
+            )
+        repeat_suppression = val
+
+    ignore_next_window = 3.0
+    if "ignore_next_window" in data:
+        ignore_next_window = _validate_positive_float(
+            data["ignore_next_window"], "ignore_next_window"
+        )
+
+    memory_size = 1000
+    if "memory_size" in data:
+        val = data["memory_size"]
+        if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            raise ConfigError(f"'memory_size' must be an int >= 1, got {val!r}")
+        memory_size = val
+
     return DaemonConfig(
         device_id=device_id,
         token=token,
@@ -648,6 +677,9 @@ def load_config(path: str | Path) -> DaemonConfig:
         missed_pongs=missed_pongs,
         probe_timeout=probe_timeout,
         debounce=debounce,
+        repeat_suppression=repeat_suppression,
+        ignore_next_window=ignore_next_window,
+        memory_size=memory_size,
     )
 
 

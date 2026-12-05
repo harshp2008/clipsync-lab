@@ -20,10 +20,12 @@ are never read.
 
 from __future__ import annotations
 
+import faulthandler
 import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -95,7 +97,8 @@ def _hermetic_xdg_state():
     config = root / "config"
     data = root / "data"
     cache = root / "cache"
-    for directory in (home, state, config, data, cache):
+    runtime = root / "run"  # the daemon's control socket goes here
+    for directory in (home, state, config, data, cache, runtime):
         directory.mkdir(parents=True, exist_ok=True)
 
     hermetic_env = {
@@ -104,6 +107,9 @@ def _hermetic_xdg_state():
         "XDG_CONFIG_HOME": str(config),
         "XDG_DATA_HOME": str(data),
         "XDG_CACHE_HOME": str(cache),
+        "XDG_RUNTIME_DIR": str(runtime),
+        # Empty means "use the default": never a real daemon's socket.
+        "CLIPSYNC_CONTROL_SOCKET": "",
     }
     baseline_file = root / "real-state-baseline.json"
     baseline_file.write_text(json.dumps(before), encoding="utf-8")
@@ -139,3 +145,60 @@ def _hermetic_xdg_state():
                 pytrace=False,
             )
 
+
+# -- per-test hang guard ------------------------------------------------------
+#
+# A deadlocked test used to block the whole run with no output. The process now
+# always has a deadline (per test, and around collection and exit): when it
+# passes, every thread's stack is dumped and the process exits non-zero. Stdlib
+# only (pytest-timeout is not installed on the target machines). Do not combine
+# with pytest's ``faulthandler_timeout``: both use the same timer.
+#
+# ``CLIPSYNC_TEST_TIMEOUT``    seconds per test (0 disables)
+# ``CLIPSYNC_HANG_DUMP_DIR``   write the dump to a file there instead of stderr
+#                              (a nested pytest run's stderr is a pipe)
+
+_TEST_TIMEOUT_S = float(os.environ.get("CLIPSYNC_TEST_TIMEOUT", "90"))
+# These run a whole suite or the end-to-end smoke script in a subprocess.
+_SLOW_TESTS = {"test_g7_clean_shell_has_no_logging_noise": 360.0}
+_dump_file = None
+_deadline_s = _TEST_TIMEOUT_S
+
+
+def _arm(seconds: float) -> None:
+    """(Re)start the single process-wide dump-and-exit timer."""
+    if _TEST_TIMEOUT_S > 0 and _dump_file is not None:
+        faulthandler.dump_traceback_later(seconds, exit=True, file=_dump_file)
+
+
+def pytest_configure(config):
+    global _dump_file
+    dump_dir = os.environ.get("CLIPSYNC_HANG_DUMP_DIR")
+    if dump_dir:
+        _dump_file = open(Path(dump_dir) / f"hang-{os.getpid()}.txt", "w")
+    else:
+        # Capture is suspended here, so this is the real stderr.
+        _dump_file = os.fdopen(os.dup(sys.stderr.fileno()), "w")
+    _arm(_TEST_TIMEOUT_S)  # collection
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    global _deadline_s
+    _deadline_s = _SLOW_TESTS.get(item.name, _TEST_TIMEOUT_S)
+    _arm(_deadline_s)
+    try:
+        yield
+    finally:
+        _deadline_s = _TEST_TIMEOUT_S
+        _arm(_deadline_s)  # between tests and session teardown
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_exception_interact(node, call, report):
+    # pytest's own faulthandler plugin cancels the timer here (on every failure).
+    _arm(_deadline_s)
+
+
+def pytest_unconfigure(config):
+    _arm(_TEST_TIMEOUT_S)  # interpreter shutdown can hang too

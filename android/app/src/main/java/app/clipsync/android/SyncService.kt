@@ -1,0 +1,247 @@
+package app.clipsync.android
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import app.clipsync.android.helper.ClipHelperService
+import app.clipsync.android.helper.IClipHelper
+import app.clipsync.android.helper.IClipSink
+import app.clipsync.android.net.HubClient
+import app.clipsync.android.clip.BlobTypes
+import app.clipsync.android.clip.ClipBlob
+import app.clipsync.android.clip.ImageCodec
+import app.clipsync.android.clip.readAtMost
+import app.clipsync.android.wire.Fernet
+import app.clipsync.android.wire.Limits
+import app.clipsync.android.wire.SyncState
+import rikka.shizuku.Shizuku
+import java.util.concurrent.Executors
+
+/**
+ * Foreground service: holds the hub connection, writes incoming clips, and receives
+ * the clips the shell helper reports. Text both ways ran on the phone 2026-12-05.
+ */
+class SyncService : Service() {
+    private var client: HubClient? = null
+    private var hubStatus = "connecting"
+    private var helperUp = false
+    private var destroyed = false
+    private val main = Handler(Looper.getMainLooper())
+    private val helperRetry = Retry()
+    private val rebind = Runnable { bindHelper() }
+    private val reader = Executors.newSingleThreadExecutor()
+
+    private val sink = object : IClipSink.Stub() {
+        override fun onClip(mime: String, name: String?, data: ParcelFileDescriptor) {
+            reader.execute {
+                try {
+                    val image = BlobTypes.isImage(mime)
+                    val limit = if (image) BlobTypes.MAX_RAW_IMAGE_READ else Limits.MAX_TEXT_BYTES
+                    val bytes = ParcelFileDescriptor.AutoCloseInputStream(data).use { it.readAtMost(limit) }
+                    if (bytes == null) {
+                        client?.onUnsentChange()
+                        Log.i(TAG, "not sent: $mime over $limit bytes")
+                        return@execute
+                    }
+                    publishLocal(ClipBlob(mime, bytes, name))
+                } catch (e: Exception) {
+                    Log.w(TAG, "bad clip from helper: ${e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    /** A clip copied on the phone. Logs type and size only, never the content. */
+    private fun publishLocal(raw: ClipBlob) {
+        var blob = raw
+        if (BlobTypes.isImage(blob.mime)) {
+            if (client?.isSameImage(blob.mime, blob.bytes) == true) {
+                Log.i(TAG, "not sent (echo): ${blob.mime}, ${blob.bytes.size} bytes")
+                return
+            }
+            val prepared = ImageCodec.prepare(blob)
+            Log.i(TAG, prepared.note)
+            val fitted = prepared.blob
+            if (fitted == null) {
+                client?.onUnsentChange()
+                return
+            }
+            blob = fitted
+        }
+        val payload = BlobTypes.toPayload(blob)
+        if (payload == null) {
+            client?.onUnsentChange()
+            Log.i(TAG, "not sent: ${blob.mime}, ${blob.bytes.size} bytes is not a sendable kind or size")
+            return
+        }
+        // The client's SyncState drops the echo of a clip we just wrote.
+        val taken = client?.publish(payload)
+        Log.i(TAG, if (taken == true) "phone clip taken: ${payload.mime}, ${payload.body.size} bytes" else "not sent (echo, repeat or too large)")
+    }
+
+    private val helperArgs by lazy {
+        Shizuku.UserServiceArgs(ComponentName(packageName, ClipHelperService::class.java.name))
+            .daemon(false)
+            .processNameSuffix("helper")
+            .debuggable(BuildConfig.DEBUG)
+            // Bump whenever the helper's code or interface changes: Shizuku keeps a running
+            // helper of the same version alive across app updates.
+            .version(2)
+    }
+
+    private val helperConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            try {
+                // Before setSink: nothing is reported until the helper has the sink.
+                client?.setWatched(true)
+                IClipHelper.Stub.asInterface(binder).setSink(sink)
+                helperUp = true
+                helperRetry.reset()
+                main.removeCallbacks(rebind)
+            } catch (e: Exception) {
+                helperUp = false
+                client?.setWatched(false)
+            }
+            notifyState()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            helperUp = false
+            client?.setWatched(false)
+            notifyState()
+            helperRetry.reset()
+            bindHelperLater()
+        }
+    }
+
+    private val shizukuStarted = Shizuku.OnBinderReceivedListener { bindHelper() }
+    private val shizukuDied = Shizuku.OnBinderDeadListener {
+        helperUp = false
+        client?.setWatched(false)
+        notifyState()
+    }
+
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            client?.retryNow()
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Sync status", NotificationManager.IMPORTANCE_LOW),
+        )
+        startForeground(NOTIFICATION, notification())
+        val config = ConfigStore(this).load()
+        if (config == null) {
+            stopSelf()
+            return
+        }
+        client = HubClient(
+            config,
+            SyncState(config.deviceId, Fernet(config.e2eKey)),
+            onRemoteClip = { clip ->
+                Log.i(TAG, "hub clip received: ${clip.mime}, ${clip.body.size} bytes")
+                runCatching { Clipboard.write(this, clip) }
+                    .onSuccess { Log.i(TAG, "clipboard set: ${clip.mime}" + if (clip.kind == "text") "" else " as content://${packageName}.clips") }
+                    .onFailure { Log.w(TAG, "clipboard write failed: ${it.javaClass.simpleName}") }
+            },
+            onStatus = {
+                hubStatus = it
+                notifyState()
+            },
+        ).also { it.start() }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        Shizuku.addBinderReceivedListenerSticky(shizukuStarted)
+        Shizuku.addBinderDeadListener(shizukuDied)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        bindHelper() // again, in case the permission was granted after we started
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        main.removeCallbacks(rebind)
+        Shizuku.removeBinderReceivedListener(shizukuStarted)
+        Shizuku.removeBinderDeadListener(shizukuDied)
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+        runCatching { Shizuku.unbindUserService(helperArgs, helperConnection, true) }
+        client?.close()
+        reader.shutdown()
+        super.onDestroy()
+    }
+
+    private fun bindHelper() {
+        if (helperUp || destroyed || client == null) return
+        try {
+            if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                Shizuku.bindUserService(helperArgs, helperConnection)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Shizuku unavailable: ${e.javaClass.simpleName}")
+        }
+        // A bind that is lost reports nothing: look again until the helper is there (B29).
+        bindHelperLater()
+        notifyState()
+    }
+
+    private fun bindHelperLater() {
+        if (destroyed) return
+        main.removeCallbacks(rebind)
+        main.postDelayed(rebind, helperRetry.nextDelayMs())
+    }
+
+    private fun notification(): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val title = if (helperUp) "clipsync running" else "Phone→laptop paused: start Shizuku"
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_clip)
+            .setContentTitle(title)
+            .setContentText("Hub: $hubStatus")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun notifyState() {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
+    }
+
+    companion object {
+        private const val TAG = "clipsync"
+        private const val CHANNEL = "status"
+        private const val NOTIFICATION = 1
+
+        fun start(context: Context) = context.startForegroundService(Intent(context, SyncService::class.java))
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (Resume.afterBroadcast(intent.action, ConfigStore(context).serviceEnabled)) {
+            SyncService.start(context)
+        }
+    }
+}

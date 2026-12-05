@@ -14,6 +14,7 @@ sleeps used for correctness.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import logging
 import os
@@ -40,6 +41,7 @@ from meshcore.discovery import (
 )
 from meshcore.hub import HubServer
 from meshcore.node import Node, NodeError
+from tests.ports import free_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,16 +61,6 @@ QUIET = 0.3
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def free_port(host: str = "127.0.0.1") -> int:
-    """Reserve an ephemeral loopback port for a node to listen on later."""
-    sock = socket.socket()
-    try:
-        sock.bind((host, 0))
-        return int(sock.getsockname()[1])
-    finally:
-        sock.close()
 
 
 def wait_until(predicate, timeout: float = 8.0, interval: float = 0.01) -> bool:
@@ -972,6 +964,7 @@ def test_l8_discovery_default_off_opens_no_socket(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     config = load_config(old_toml)
+    config = dataclasses.replace(config, port=0)  # never bind a fixed port
     assert config.discovery is False
     assert config.discovery_port == DEFAULT_DISCOVERY_PORT
     assert config.state_dir is None

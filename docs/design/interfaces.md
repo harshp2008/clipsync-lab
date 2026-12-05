@@ -460,7 +460,7 @@ def main(argv: Sequence[str] | None = None, *,
 @dataclass(frozen=True, slots=True)
 class RelayConfig:
     token: str
-    port: int = 8765
+    port: int = 48765
     max_frame_bytes: int = RELAY_MAX_FRAME_BYTES
     # __post_init__: ValueError for empty token, port outside 0..65535,
     #                max_frame_bytes <= 0
@@ -481,7 +481,7 @@ def main(argv: Sequence[str] | None = None, *,
   `on_started(server)` (used by tests to learn the ephemeral port), then block until
   `stop_event` is set (or `KeyboardInterrupt`), stop the server in `finally`, return
   0. A bind `OSError` prints an error to stderr and returns 1.
-- `main` CLI (argparse): `--token` **or** `--token-file`, `--port` (default `8765`),
+- `main` CLI (argparse): `--token` **or** `--token-file`, `--port` (default `48765`),
   `--max-frame-bytes` (default `RELAY_MAX_FRAME_BYTES`), `--log-level`, `--version`.
   Missing/both token sources, unreadable token file, or invalid values: stderr +
   return **2**. With `stop_event` supplied it must **not** install signal handlers

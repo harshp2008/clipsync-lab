@@ -17,7 +17,6 @@ and the Transport protocol in clipsync.transport:
 from __future__ import annotations
 
 import contextlib
-import socket
 import threading
 import time
 from typing import Generator
@@ -27,6 +26,7 @@ import pytest
 from clipsync.relay_server import RelayServer
 from clipsync.relay_transport import RelayTransport, relay_url
 from clipsync.transport import Transport, TransportError
+from tests.ports import free_port
 
 TEST_TOKEN = "unit-test-token-secret"
 LOOPBACK = "127.0.0.1"
@@ -216,9 +216,7 @@ def test_connect_failure_wrong_token() -> None:
 
 def test_connect_failure_closed_port() -> None:
     """connect() to a closed port raises TransportError, leaves connected False, and leaves no thread."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind((LOOPBACK, 0))
-        closed_port = s.getsockname()[1]
+    closed_port = free_port()  # nothing listens on it
 
     transport = RelayTransport(
         f"ws://{LOOPBACK}:{closed_port}/",
@@ -306,7 +304,7 @@ def test_client_side_size_limit() -> None:
 
 def test_reconnect_true_on_server_restart() -> None:
     """With reconnect=True, client detects server stop, reconnects on restart, and resumes delivery."""
-    server = RelayServer(token=TEST_TOKEN, port=0)
+    server = RelayServer(token=TEST_TOKEN, port=free_port())
     server.start()
     port = server.port
     restarted: RelayServer | None = None
@@ -356,7 +354,7 @@ def test_reconnect_true_on_server_restart() -> None:
 
 def test_reconnect_false_stays_disconnected() -> None:
     """With reconnect=False, client remains disconnected after server stop even when server returns."""
-    server = RelayServer(token=TEST_TOKEN, port=0)
+    server = RelayServer(token=TEST_TOKEN, port=free_port())
     server.start()
     port = server.port
     restarted: RelayServer | None = None
