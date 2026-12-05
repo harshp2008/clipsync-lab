@@ -92,7 +92,7 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
   `gen_wire_vectors.py`, `phone_configure.py`.
 * `deploy/`: `clipsync-relay.service`, `clipsync-member.service` (written, only `systemd-analyze verify` run, never run under systemd).
 * `examples/`: `relay.toml`, `member-laptop.toml`, `member-phone-placeholder.toml`, two-groups note.
-* `tests/`: about 556 Python tests plus Kotlin unit tests and a cross-language wire vector file `tests/vectors/clipsync_wire_v1.json`.
+* `tests/`: about 574 Python tests plus Kotlin unit tests and a cross-language wire vector file `tests/vectors/clipsync_wire_v1.json`.
 
 ## 4. Roles inside a group
 

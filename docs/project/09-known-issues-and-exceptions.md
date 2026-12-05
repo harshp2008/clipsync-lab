@@ -85,7 +85,8 @@ bug is found or fixed.
 | Shizuku not running | Phone to laptop silently pauses | Notification "start Shizuku"; QS tile still works |
 | Helper reads a copied image URI | Opened under shell identity; fallback route logged | If both fail: content-free log line, nothing dropped silently |
 | Sensitive clip (`EXTRA_IS_SENSITIVE`) | Never leaves the phone | Nothing |
-| Password-manager copy on the laptop (`x-kde-passwordManagerHint`) | **Synced automatically** (no laptop filter); only `clipsync send` refuses it | Open gap |
+| Password-manager copy on the laptop (`x-kde-passwordManagerHint` = `secret`) | Not synced automatically; `clipsync send` exits 3 | Log line `marked secret` |
+| Password manager that sets no hint | **Synced** (nothing marks it) | Nothing |
 | `clipsync send` / `ignore-next` with no daemon | Nothing | Exit 2, "daemon not running" |
 | Second daemon in the same login session | Runs without a control socket, warns; the first keeps it | WARNING `no control socket` |
 | Hub has no internet | Stays hub; sync unaffected; naming-service operations fail | New devices get temp IDs |

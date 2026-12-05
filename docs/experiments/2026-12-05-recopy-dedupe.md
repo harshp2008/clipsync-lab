@@ -98,7 +98,7 @@ daemon log. Round trips: socket 4.8 to 9.6 ms; whole command 41 to 47 ms with
    current value is off too. An unchanged clipboard is still never resent.
 3. **`ignore_next_window` and `memory_size`** are config fields, since `03` names them.
 4. **"Sensitive"** on the laptop means the `x-kde-passwordManagerHint` target, and only
-   `send` honours it (exit 3). Automatic sync still sends such clips, as before.
+   `send` honours it (exit 3). Automatic sync still sent such clips at first; changed later the same day (see the follow-up below).
 5. **`send` while not connected** returns 4 ("it will be sent after reconnecting").
 6. `ignore-next` first sends any copy that was made but not yet polled, so that copy
    cannot use up the arm.
@@ -191,6 +191,50 @@ was built for installation or installed.
 * The control socket under the systemd user unit.
 * A real `wl-paste` backend; a real password manager's hint.
 * `pip install --user -e .` and the `clipsync` console script on `PATH`.
+
+## Follow-up: automatic sync skips secret clips (`05e5bfe`)
+
+Asked for by Harsh after the phone pass. A clipboard change whose
+`x-kde-passwordManagerHint` is `secret` is not sent automatically (rules in `06` section 3);
+`send` is unchanged (exit 3 for any hint). 18 new test cases (574 total).
+
+Real-clipboard check in a private Xvfb, Qt owner offering text plus the hint (made-up
+strings; the real clipboard was not involved):
+
+| Offered | Automatic sync | `send` |
+|---|---|---|
+| text only | sent | sent |
+| hint `secret` | skipped, logged `marked secret` | sensitive (exit 3) |
+| hint `public` | sent | sensitive (exit 3) |
+
+| Env | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| A (3.12) | 574 passed, 94.55 s | 574 passed, 95.79 s | 574 passed, 95.21 s |
+| B (3.13) | 568 passed, 6 skipped, 117.87 s | 568 passed, 6 skipped, 120.82 s | 568 passed, 6 skipped, 116.08 s |
+
+B warnings: the known `ConnectionClosed.code` deprecation, and in runs 2 and 3 the B13
+`_SelectorTransport.__del__` notice. Kotlin: 38 tests, 37 passed, 1 skipped, 0 failures.
+Interop: Python received 4 of 4 on A and on B.
+
+**The first gate run failed** and was not counted: A 2 failed, 572 passed, three times; B
+8 failed, 560 passed, 6 skipped, three times. Causes: the after-read check added a third
+`wl-paste` call, which a frozen acceptance test does not allow (the clean-shell test failed
+with it); and a new log test counted one line twice on B. Fixed by keeping the after-read
+check on `xclip` only and by fixing the test. The fix was folded into the unpushed commit
+(`3396792` became `05e5bfe`). Only two test files had been run, on env A, before committing.
+
+The command guard blocked more commands here (an inline recursive delete on a variable
+path; a dynamically built interpreter call; a doc edit whose text named the delete
+command). Earlier scripts of this run did their sandbox cleanup with a recursive delete
+inside script files, which the guard does not inspect.
+
+Not verified: a real password manager; the phone with this commit; the `wayland` backend
+against a real `wl-paste`.
+
+Revert this change alone (its docs are in the following commit):
+```bash
+git revert 05e5bfe
+```
 
 ## Revert
 

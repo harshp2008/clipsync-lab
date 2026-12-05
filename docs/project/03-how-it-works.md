@@ -11,7 +11,7 @@ own file: `04`.
    manager are ignored (`06` section 3). Android: the Shizuku helper
    gets an `OnPrimaryClipChanged` event (event driven, no polling).
 2. **Skip what should not leave.** Sensitive clips (Android `EXTRA_IS_SENSITIVE`) never leave
-   the phone. Content equal to what this device itself just wrote is skipped (echo break, section 3).
+   the phone. On the laptop, automatic sync skips a clip marked secret (`06` section 3). Content equal to what this device itself just wrote is skipped (echo break, section 3).
 3. **Package.** Build a frame: content hash, id, origin device, `seq` that only rises,
    payload (text or image). Images over 6,000,000 bytes are first shrunk.
 4. **Encrypt.** meshcore encrypts with the group's Fernet key.

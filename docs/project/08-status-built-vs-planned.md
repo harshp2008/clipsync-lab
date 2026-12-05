@@ -26,8 +26,8 @@ and can be archived. A merge-after-review run is queued (see `10`).
 
 | Suite | Result | When |
 |---|---|---|
-| Python, 3.12 + websockets 10.4 | 556 passed, 3 of 3 clean runs | 2026-12-05 |
-| Python, 3.13 + websockets 15.0.1 + cryptography 43 | 550 passed + 6 skipped (no Pillow), 3 of 3 clean | 2026-12-05 |
+| Python, 3.12 + websockets 10.4 | 574 passed, 3 of 3 clean runs | 2026-12-05 |
+| Python, 3.13 + websockets 15.0.1 + cryptography 43 | 568 passed + 6 skipped (no Pillow), 3 of 3 clean | 2026-12-05 |
 | Kotlin unit tests | 37 passed + 1 skipped | 2026-12-05 |
 | Android to Python interop check | 4 of 4 in both environments | 2026-12-05 |
 | Smoke (relay + two members, loopback) | PASS, `TEXT-RETRY 0`, `FAILOVER-RETRY 0`, failover 1.76 s | 2026-12-04 |
@@ -60,7 +60,8 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Per-device routing, panel, naming service, events | **designed only** | |
 | Challenge-response auth (B4) | **not built** | |
 | Re-copy dedupe (`ignore-next`, `send`, exact/memory/off) | built (laptop daemon) | TESTED 2026-12-05; **VERIFIED 2026-12-05 on the real phone** (laptop to phone, checks a to f) |
-| File-copy format ignore | built (B22) | TESTED 2026-12-05 with real Nautilus 46.4 in a virtual display; not in the real desktop session |
+| File-copy format ignore | built (B22) | **VERIFIED 2026-12-05** in the real Files app on the real session (check f) |
+| Skip clips marked secret (laptop automatic sync) | built | TESTED 2026-12-05, also against a Qt clipboard owner in a virtual display. **Not run with a real password manager or the phone** |
 | Win11Clip integration | clipsync side built (`06` section 5) | Win11Clip side **not built** |
 | Files, contacts, Quick-Share-style transfer | **not built** | wire kind reserved |
 | Windows / macOS / iOS | **not built** | experimental later |
