@@ -1,5 +1,7 @@
 # clipsync-lab
 
+> **Start here:** the full project handbook (what we build, what is built, how it works, bugs, decisions, how to run and test) is in [`docs/project/README.md`](docs/project/README.md). It wins over older docs.
+
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 

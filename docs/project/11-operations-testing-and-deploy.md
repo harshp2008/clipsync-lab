@@ -1,0 +1,150 @@
+# 11. Operations, testing and deploy
+
+How to run it, configure it, deploy it, test it, and read the logs. Commands were checked
+against `README.md`, `deploy/README.md` and the experiment records on 2026-12-05. If a command
+here disagrees with the repo, the repo wins; fix this file.
+
+## 1. Run from the repo (laptop)
+
+Run everything from the repo root (`clipsync-lab`). Running from another folder gives
+`No module named clipsync`.
+
+```bash
+python3 scripts/gen_secrets.py                       # prints a token (43 chars) + Fernet key; writes nothing
+python3 scripts/gen_secrets.py --write ~/.config/clipsync/family-a.secrets   # 0600, never overwrites
+mkdir -p ~/.config/clipsync
+cp examples/relay.toml examples/member-laptop.toml ~/.config/clipsync/      # then replace every CHANGE-ME
+python3 -m clipsync.daemon --config ~/.config/clipsync/relay.toml          # relay/hub role
+python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml  # laptop member
+```
+
+Console scripts exist after `python3 -m pip install --user -e .`: `clipsync` (daemon),
+`clipsync-relay` (legacy single relay), `clipsync-peer` (legacy second device).
+Only one daemon per set of ports; a leftover test daemon blocks the next run (Ctrl+C it).
+
+## 2. Config reference (TOML)
+
+| Field | Meaning |
+|---|---|
+| `device_id`, `name` | Identity in the roster |
+| `group_id` | Group name |
+| `token` / `token_file` | Shared bearer secret (the hub gets this only) |
+| `e2e_key` / `e2e_key_file` | Fernet key (members only; **never** on the hub). Required for any non-loopback address |
+| `bind`, `port` | Listen address, TCP hub port (default 48765) |
+| `[relay] address` | One preferred hub `host:port` |
+| `[[peers]]` | Other devices: `device_id`, `name`, optional `address`, `addresses = [{kind, host, port}]` tried in order `tailnet`, `lan`, `hotspot`, `static` |
+| `[[serve_groups]]` | On a relay: each group it serves (id + token) |
+| `discovery`, `discovery_port` | LAN beacons (default off; UDP 48766) |
+| `state_dir` | Remembered last working addresses (default `~/.local/state/meshcore`) |
+| `clipboard_backend` | `auto` (default) / `xclip` / `wayland` / `file` (test only, needs `clipboard_file`) |
+| `heartbeat`, `missed_pongs`, `probe_timeout`, `debounce` | Failover tuning, defaults 10 / 3 / 2 / 30 |
+| `allow_insecure` | Loopback/private tests only |
+| `repeat_suppression` | `exact` (default) / `memory` / `off` (**designed; lands with the re-copy branch**) |
+
+The daemon refuses to start while any `CHANGE-ME` placeholder remains (exit 2).
+Secrets live in `~/.config/clipsync/` with mode 0600 and never go in git.
+
+## 3. Exit codes (daemon and `clipsync-relay`)
+
+| Code | Meaning | systemd behaviour |
+|---|---|---|
+| 0 | Clean stop | Not restarted |
+| 1 | Transport or startup error | Restart after 10 s |
+| 2 | Config or command-line error (including missing clipboard tools, `DISPLAY` unset for xclip) | Restart after 10 s |
+| 3 | A listen TCP port is already taken | **Not restarted** (`RestartPreventExitStatus=3`) |
+
+A taken UDP discovery port is only a warning; the daemon runs without discovery.
+`scripts/lan_check.py` (discovery-only test) still exits 1 in that case.
+After 10 starts in 10 minutes a unit stays failed: fix the cause, then
+`systemctl reset-failed <unit>` (add `--user` for the member).
+
+## 4. Deploy
+
+### Hub on the TV box (rk3188-box, Debian trixie armv7, tailnet 100.102.147.28)
+
+Not installed yet (see roadmap). Plan, with a dry run first:
+
+```bash
+sudo useradd --system --home-dir /var/lib/clipsync --shell /usr/sbin/nologin clipsync
+sudo install -d -o root -g clipsync -m 0750 /etc/clipsync
+sudo install -o root -g clipsync -m 0640 examples/relay.toml /etc/clipsync/relay.toml   # after replacing CHANGE-ME
+sudo cp deploy/clipsync-relay.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now clipsync-relay.service
+```
+
+* The unit assumes the checkout is at `/opt/clipsync`; edit paths if not.
+* The unit runs `python3 -m clipsync.daemon --config /etc/clipsync/relay.toml` with hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, and more) and `StateDirectory=clipsync`.
+* The box needs `python3-websockets` and `python3-cryptography` from apt (decision D3 pending). Python 3.13 and websockets 15.0.1 are what trixie ships.
+* Keep the port free: the box also runs `mcpproxyd` (8765) and Tailscale serve (8766/443); clipsync uses 48765/48766 to avoid them.
+* Bind to the tailnet address, not `0.0.0.0`, until B4 is fixed.
+
+### Laptop member (user unit)
+
+```bash
+mkdir -p ~/.config/clipsync ~/.config/systemd/user
+cp deploy/clipsync-member.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now clipsync-member.service
+```
+
+It runs as the user (it needs the Wayland/X clipboard). The unit assumes `~/clipsync-lab`; edit the path.
+
+### Phone
+
+* Build: `./android/gradlew -p android clean assembleDebug testDebugUnitTest` (Gradle 8.11.1, normal `~/.gradle` cache).
+* Install: `adb install -r` over USB (serial `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
+* Configure the phone with `scripts/phone_configure.py`; start Shizuku first (see `05-android.md`).
+* Logs: `adb logcat -d` (no clip content is in the lines). Do not run `adb logcat -c` casually; it wipes the evidence.
+
+### Two groups on one hub
+
+One relay serves several groups; each has its own id, token and key (your group vs your mom's). Walkthrough: `examples/two-groups-on-one-box.md`.
+
+## 5. Tests
+
+| Suite | Command | Last known result |
+|---|---|---|
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 486 passed, three consecutive runs |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 480 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
+| Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
+| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 37 tests: 36 passed, 1 skipped (InteropTest needs its script) |
+| Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
+| Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
+| LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
+| xclip manual | `docs/xclip-manual-checklist.md` | Manual, on the real session |
+
+The 3.13 venv from earlier runs is under `/tmp/w11c-sandbox.*/venv313`; `/tmp` can be cleared by a reboot, so a CC run may need to recreate it (pip: `websockets==15.0.1`, `cryptography`, `pytest`).
+
+### Gates (a branch is "done" only when)
+
+1. Full Python suite passes **three consecutive runs on both envs**, with exact counts recorded.
+2. Kotlin build and unit tests pass; interop 4 of 4.
+3. For anything touching the phone path: a real-device check over USB.
+4. The experiment record is written (`docs/experiments/<date>-<name>.md`) with date, time, metadata, exact counts, bugs, and the revert commit.
+5. STATUS.md and `docs/project/` updated in the same branch.
+
+Flake rule: first prove it is timing (run the file alone many times, then under load), then fix the **test's** timing only. Never loosen product behaviour to make a test pass.
+
+## 6. Logs and diagnosis
+
+| Symptom | Look at | Likely cause |
+|---|---|---|
+| Daemon exits immediately | Last line: `Configuration error` | `CHANGE-ME` left, missing xclip/wl-clipboard, `DISPLAY` unset |
+| Exit 3 | One line naming the port and holder | Another process on 48765; `ss -ltnp \| grep 48765` |
+| `No module named clipsync` | | Run inside the repo, or `pip install -e .` |
+| Phone says "hub unreachable" | Phone log, then the hub | Hub down, wrong tailnet address, discovery port irrelevant |
+| Phone to laptop paused | Phone notification | Shizuku stopped (reboot); restart it |
+| Large image paste hangs | Backend log line | xclip with 1 MiB or more (B19): needs `wl-clipboard` installed |
+| Image not sent | Log line says why | Over 6,000,000 bytes and Pillow missing |
+| `rejected_skew` WARNING | Hub or member log | A device clock more than 300 s off: fix NTP |
+| `dropped_undecryptable` | Member log | A member has the wrong `e2e_key` |
+| Clipboard errors at runtime | WARNING at most once per 60 s per distinct error | Daemon backs off up to 5 s and resumes; it does not crash |
+
+Logging never contains clip content. Keep it that way (see `13-agent-rules.md`).
+
+## 7. Control socket and `clipsync` CLI (re-copy branch)
+
+* `clipsync ignore-next` arms a one-shot suppress (window 3 s) for the next clipboard change.
+* `clipsync send` pushes the current clipboard and bypasses all suppression.
+* Control socket mode 0600; target latency under 100 ms.
+* Exit codes for these subcommands: 0 ok, 2 daemon not running, 3 empty or sensitive (send only), 4 other.
+* These land with `feat/recopy-dedupe`; until merged, they do not exist on the other branches.

@@ -1,0 +1,114 @@
+# 09. Known issues, limits, exceptions and fixes
+
+Part 1 is the bug ledger (IDs match `docs/experiments/STATUS.md`; keep them in sync).
+Part 2 is permanent platform limits. Part 3 is the failure-mode table (what happens, what the
+user sees, how to fix). Part 4 is edge cases that were reasoned out. Update this file when a
+bug is found or fixed.
+
+## 1. Bug ledger
+
+| ID | Found | Summary | Status | Fix / where |
+|---|---|---|---|---|
+| B1 | 2026-12-04 | Default port 8765 taken by `mcpproxyd` (laptop and box); Tailscale serve owns 8766/443 on the box | FIXED on `fix/p0-websockets-and-ports` | Defaults TCP 48765 / UDP 48766; preflight names the process holding the port |
+| B2 | 2026-12-04 | Code used the pre-14 `websockets` API; Debian trixie ships 15.0.1 so every network test failed | FIXED (P0) | Both 10.4 and 15.0.1 supported |
+| B3 | 2026-12-04 | Test L8 used a fixed port | FIXED (P0) | Uses port 0 |
+| B4 | 2026-10-28 (H15) | Bearer token crosses `ws://` in cleartext; LAN sniffer can join the hub, see metadata and spam (cannot read or forge clips) | **OPEN** | Planned: challenge-response `HMAC(token, nonce)`; use tailnet/trusted LAN until then |
+| B5 | design | Hub register is memory-only | ACCEPTED | Members re-push on attach |
+| B6 | 2026-12-04 | Legacy single-relay path and duplicate crypto still present (`relay_server/transport/cli`, `peer.py`, `crypto.py`, `mesh_transport.py`, about 40 legacy tests) | OPEN (P7) | Delete after the Android client is proven |
+| B7 | 2026-12-04 | Test port race | FIXED (P0b) | |
+| B8 | 2026-12-04 | **Election/link deadlock froze a running node.** Still live on `main` | FIXED on P0b branch | Also: late reconnect after stop, link thread death on cancel, traceback on taken port, half-started node after failed start |
+| B9 | 2026-12-04 | SIGTERM during startup | FIXED (P0c) | Daemon and test |
+| B10 | 2026-12-04 | A stuck client can keep the hub port bound after `HubServer.stop()` returns | OPEN | `meshcore/hub.py` |
+| B11 | 2026-12-04 | Load flake A7 partition (cause unknown); G3 and exploratory parts fixed | OPEN | Acceptance tests |
+| B12 | 2026-12-04 | One 300 s G7 stall, no stack, never seen again | OPEN (unknown) | |
+| B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | OPEN (noise) | |
+| B14 | 2026-12-04 | A gracefully stopping hub could accept a reconnect while closing | FIXED (`feat/images-and-b14`) | Hub stops listening before closing clients; regression test |
+| B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost | OPEN, low (the state channel the daemon uses resends) | `meshcore/link.py` |
+| B16 | 2026-12-05 | Phone APK was signed with a deleted throwaway key so `adb install -r` failed | FIXED | Debug builds pinned to `~/.android/debug.keystore`; one reinstall done |
+| B17 | 2026-12-05 | Laptop images over 6,000,000 bytes were refused by the phone side limit | FIXED (`feat/phone-verify-b17`) | `clipsync/imagefit.py` shrinks before send |
+| B18 | 2026-12-05 | A6 test's 50 ms probe timed out under load (became 8 times more frequent after B14) | FIXED (test uses 1.0 s) | |
+| B19 | 2026-12-05 | Images of about 1 MiB or more written with xclip left the laptop clipboard stuck (readers hang); existed on every earlier branch and `main` | FIXED | Written with `wl-copy` above 1,000,000 bytes |
+| B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device); also the generic "bytes change on write so hash differs and the clip goes round once" hole | OPEN | Android `ImageFit`; consider a stable `contentId` |
+| B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | OPEN (Android limit) | |
+| (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
+
+(Note: B20 appears in two trackers with different meanings. Always prefix "clipsync" or "Win11Clip".)
+
+## 2. Permanent platform limits (cannot be fixed in code)
+
+| Limit | Consequence | Mitigation |
+|---|---|---|
+| Android 10+ blocks background clipboard reads (focus rule) | No stock-app can be 100% automatic after a reboot | Shizuku helper (about 90 to 95%), QS tile as the always-working floor, visible "auto vs manual" status |
+| Shizuku needs a restart after every phone reboot | "Phone to laptop paused" until one tap | Notification, rebind by itself, later a watchdog / self-contained helper |
+| Android 13+ clears the primary clip after about 60 minutes | The phone's clipboard is not a history | Do not design around it |
+| Android Binder limit about 1 MB for the clip itself | Large clips cannot be carried raw | Image = file plus `content://` URI; bytes out of band |
+| GNOME Mutter has no data-control protocol | `wl-paste` flickers and can hang | xclip via XWayland by default |
+| xclip 0.13 cannot serve about 1 MiB or more | Large images get stuck | `wl-copy` above 1,000,000 bytes |
+| Public Wi-Fi client isolation | No broadcast/multicast/direct traffic; discovery cannot work | Tailnet addresses, hotspot |
+| Two devices on different networks with no internet | Cannot reach each other | No fix |
+| Plane/flight with the box in luggage | No hub, no sync | Accepted; laptop can be hub if on the same link |
+| iOS blocks background clipboard reads | iPhone only tap-based | Experimental later |
+| Android allows one active VPN | Tailscale occupies it | |
+| Tailscale key expiry (180 days default), CGNAT on many Malaysian ISPs | Box could need re-auth; DERP latency 200 to 900 ms | `tailscale netcheck`; fine for clipboard |
+| Funnel free tier 1 GB/month | Only if Funnel is used | Prefer tailnet-to-tailnet (no cap) |
+| LWW is not for concurrent text editing or counters | | By design |
+| Built for a handful of devices | | By design |
+
+## 3. Failure modes (what happens, what you see)
+
+| Failure | What the system does | What the user / app sees |
+|---|---|---|
+| Publish before anyone attaches | Local register keeps it; pushed on attach | Copy arrives when a member attaches, latest only |
+| Publish during hub handover | Local register; push on reconnect | Final value reaches everyone once, no retry (S2) |
+| Frame lost in flight / link drops | Link reconnects, register re-pushed | Maybe a delay; never a lost latest value |
+| Hub dies mid-forward | New hub elected, members push | Converge via LWW |
+| Hub restart (empty memory) | Members push on attach | Converge, no manual step (S6) |
+| Member offline for a while | Only its latest local value exists there | Older copies skipped, never resurrected (S3) |
+| Receiver missed values | Hub keeps one value per key | Snapshot on attach |
+| Device clock more than 300 s ahead | Every frame re-checked and rejected, counted, rate-limited WARNING (once per 60 s per author); no quarantine | That device cannot win; recovers by itself once its clock is right, no restart (S13) |
+| Own clock jumped backwards (resume, NTP) | Clock correction drops the self-authored future floor, keeps the accepted floor | Next copy accepted |
+| Hub clock more than 300 s **slow** | Rejects honest copies | WARNING `rejected_skew` on the hub; fix NTP |
+| Wrong e2e key member | Receiver drops, `dropped_undecryptable` | That member never applies state; hub may cache its ciphertext |
+| Value above 8 MiB | `NodeError` at publisher; engine drops and warns | Loud error; node healthy; clipboard not corrupted (S9) |
+| Image over 6,000,000 bytes | Shrunk; if Pillow is missing, not sent | Log line says why; "too large" notification still a to-do |
+| More than 16 keys in a group | 17th key refused with a warning | `clipboard` unaffected |
+| Old client in the group | Never receives state frames | Legacy broadcast unchanged (S10) |
+| All devices restart at once | Registers empty | Each daemon re-seeds from its own clipboard on first poll |
+| Exact tie between copies | Higher `author` wins | One copy wins everywhere |
+| Hub port (TCP 48765) taken | Hub exits **code 3**; systemd does not restart (units back off 10 s, 10 starts per 600 s) | Phone only sees "connection refused": it tries the next candidate and says "hub unreachable"; fix is on the hub |
+| Discovery port (UDP 48766) taken | Hub logs a warning and runs without discovery | Phone must keep static addresses as a fallback |
+| Config error | Exit code 2 with a clear message (placeholders `CHANGE-ME` refuse to start) | |
+| Shizuku not running | Phone to laptop silently pauses | Notification "start Shizuku"; QS tile still works |
+| Helper reads a copied image URI | Opened under shell identity; fallback route logged | If both fail: content-free log line, nothing dropped silently |
+| Sensitive clip (`EXTRA_IS_SENSITIVE`) | Never leaves the phone | Nothing |
+| Hub has no internet | Stays hub; sync unaffected; naming-service operations fail | New devices get temp IDs |
+| Naming service down | Existing devices sync; new devices temp; no reorder | Panel greys out reordering |
+
+## 4. Edge cases reasoned out (so they are not re-argued)
+
+| Case | Rule |
+|---|---|
+| Two devices claim the same temp rank | `device_id` breaks the tie; panel warns the loser; no auto renumber |
+| Newcomer with a typo'd rank 0 | Cannot outrank the TV box; sorts by the key and loses the tie |
+| Device has no perm | Temp; always sorts after any perm |
+| Offline device with a perm | Locked on the naming service; reorder returns 409; queue for reconnect |
+| Hub flaps (dies, returns, dies) | 30 s debounce; no migration unless it survives 30 s |
+| All devices `will_hub=false` | First reachable is forced to be hub, with a notification |
+| Phone is hub and draining battery | Set `will_hub=false`; re-sort; handover after the debounce |
+| Two simultaneous copies | HLC decides; same-ms tie broken by author |
+| Same copy twice | Equal to the current top clip: nothing to sync (rule 2) |
+| Echo through a normalising manager | Hash differs; goes round once then stops; keep image bytes verbatim |
+| Duplicate frame / out-of-order frame | `msg_id` LRU; older versions ignored |
+| 2v2 firewall split, both sides valid | Both elect locally; sort merges when they meet; perm beats temp; no fragment-size rule yet |
+| Sender wants to send, receiver refuses | Nothing happens (AND rule; designed) |
+| Timestamp skew between devices | HLC plus 300 s bound; not eliminated |
+| Hub change | Clients reconnect, about 30 s degraded; event log lost on hub change |
+| Daemon started from the wrong folder | `No module named clipsync`; run inside the repo or install with pip |
+| Two daemons on the same ports | Stop one; a leftover test daemon blocks the next CC run |
+
+## 5. Process lessons (apply to agents)
+
+* A rollback block pasted right after a successful install undid it; keep rollback commands clearly labelled and separate.
+* A prompt run in the wrong project folder edited the wrong repo; pick the folder before pasting.
+* Test flakes: first prove timing, then fix test timing only (see `13-agent-rules.md`).
+* The command guard times out on very long shell commands and blocks `rm`, `mv`, `git checkout` on purpose.

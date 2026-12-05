@@ -1,5 +1,7 @@
 # clipsync STATUS (running list)
 
+> Full handbook: [`docs/project/README.md`](../project/README.md). Keep it in sync with this file.
+
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 

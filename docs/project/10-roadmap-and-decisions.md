@@ -1,0 +1,74 @@
+# 10. Roadmap and decisions
+
+Four lists: decided, open, superseded, next steps. When a decision changes, move the line
+and say why. Never delete history silently.
+
+## 1. Decided (do not re-argue without new facts)
+
+| # | Decision | Why | Source |
+|---|---|---|---|
+| 1 | meshcore (generic network) is separate from clipsync (the app). meshcore never imports clipsync | Reuse for other apps; testable alone | 02 |
+| 2 | One relay-only hub on the TV box (rk3188-box); a device takes over if it dies | Always on, cheap, never holds the key | 04 |
+| 3 | E2E Fernet key per group; the hub only forwards ciphertext | Hub compromise leaks metadata, not clips | 02 |
+| 4 | The clipboard is one value per group (LWW register, HLC version) | Simple, heals split brain, no consensus | 02, 04 |
+| 5 | The sort is the merge. No "larger fragment is the reference" rule yet | Deferred on purpose; tests decide | 04 |
+| 6 | Election key `(has_perm, perm, has_temp, temp_rank, device_id)`; `will_hub=false` removes a device | Deterministic everywhere | 04 |
+| 7 | Copying always syncs; the only exception is equal to the current top clip; pasting never syncs | Harsh's rulings (re-copy rules) | 03 |
+| 8 | `repeat_suppression`: exact (default) / memory (opt-in) / off; `clipsync send` bypasses | See 03 | 03 |
+| 9 | Android: Shizuku helper plus own Kotlin app (D1, D2), QS tile as the floor | Background clipboard reads are blocked | 05 |
+| 10 | Mom's phone gets Quick Settings tiles only (D4) | No Shizuku for her | 05 |
+| 11 | Images move as `content://` URIs; shrink above 6,000,000 bytes before send | Binder limit; phone side cap | 05 |
+| 12 | Laptop backend: xclip via XWayland; `wl-copy` for images of about 1 MiB or more | Mutter lacks data-control; B19 | 06 |
+| 13 | Files ("Quick Share") are a separate explicit action, never the clipboard channel | Clipboard managers only show text and images | 06 |
+| 14 | Naming service: ship it, don't host it; running without it is first-class | Avoid a service to maintain | 04 |
+| 15 | Offline copies: keep latest-value-only; older offline copies are skipped, not resurrected (S3) | No history replication | 03 |
+| 16 | Tests decide design arguments (executable scenarios on pure functions) | DeepSeek flipped three times | 12 |
+| 17 | Win11Clip must call `ignore-next` before it sets the clipboard for a paste | Else pasting would sync | 06 |
+| 18 | CC records every run as an experiment under `docs/experiments/` | Traceability | 13 |
+
+## 2. Open (waiting on Harsh or on evidence)
+
+| # | Question | Recommendation | Needs |
+|---|---|---|---|
+| D3 | apt-install `python3-websockets`, `python3-cryptography` and add a `clipsync` system user on the box | Yes | Harsh's yes |
+| O1 | Offline-rejoin: is a bounded catch-up of the last few text items enough, or full history merge incl. images? | Bounded text-only catch-up (past hour, no images, no sensitive items), behind a setting; no full history replication | Harsh |
+| O2 | Age limit on the hub's stored value (so a very old value does not replace everything hours later) | 10 minutes proposed. HLC already makes an older offline copy lose to a newer one; this only covers a stale value on a restarted hub | Harsh |
+| O3 | Re-issue the re-copy prompt with the file-copy-format ignore rule | Yes, one complete block | Harsh |
+| O4 | Challenge-response auth to fix B4 | Do before the hub is reachable beyond the tailnet | Design |
+| O5 | "Too large" notification for images that cannot be shrunk | Add | Android work |
+| O6 | Stable `contentId` for images to stop the re-encode round trip (B20) | Investigate | Android |
+| O7 | Where the source-device tag travels (Mutter drops tags) | Side channel, not clipboard tags | Win11Clip |
+| O8 | Fragment-size merge rule | Only if a real split-brain case needs it | Evidence |
+
+## 3. Superseded
+
+| Old idea | Replaced by | Why |
+|---|---|---|
+| Chat spec of the coordination layer (two sources of truth) | `docs/experiments/coordination-v2.md` | Chat spec duplicated state |
+| Single-relay mode (legacy `relay_server`, `peer.py`) | meshcore groups | B6, to delete in P7 |
+| Port 8765 | TCP 48765 / UDP 48766 | B1 |
+| Android reads clipboard in background | Shizuku helper | OS limit |
+| Clipboard tags to carry the origin device | Side channel | Mutter takes over the clipboard |
+| Re-copy silently ignored | Rules 1 to 3 | Harsh's rulings |
+
+## 4. Next steps (in order)
+
+1. Run the re-copy dedupe CC prompt on `feat/recopy-dedupe` (three clean runs on both Python envs, real phone, record the experiment). Harsh must Ctrl+C his own daemon first and have the phone unlocked on USB with Shizuku running.
+2. Harsh finishes his checks: four real-app image checks, the Gboard test, remaining device tests, and removes CC's test entries from Win11Clip history.
+3. Review and merge the branch chain into `main` (none merged; `main` still has deadlock B8).
+4. TV-box install with a dry run, then D3.
+5. Mom's Quick Settings tile.
+6. Win11Clip integration prompt (right-click "Send to devices", Ctrl+Enter, ignore-next before paste).
+7. Files and contacts (Quick Share).
+8. Device-graph UI (panel).
+9. Self-contained helper (no Shizuku restart after reboot).
+10. Cleanup P7 (B6) and the auth fix (B4).
+11. Cross-OS later.
+
+Gateway (MCP) items are tracked separately in `~/Documents/project-tracker.md`.
+
+## 5. How to change this file
+
+* Add a row with the date and the reason.
+* A decision that moves to Superseded keeps its old row text.
+* If a decision needs Harsh, explain it in plain words with a concrete example first (his rule).
