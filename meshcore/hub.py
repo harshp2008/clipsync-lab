@@ -71,12 +71,13 @@ def _cancel_pending_tasks(loop: asyncio.AbstractEventLoop) -> None:
 
 
 def _server_connections(server: Any) -> list[Any]:
-    """Every connection the websockets server tracks, handshakes included.
+    """Every connection the websockets server tracks, handshakes and closing included.
 
-    10.4 (legacy API) keeps them in ``server.websockets``; 13+ in
-    ``server.connections``.
+    10.4 (legacy API) keeps them in ``server.websockets``; 13+ in ``server.handlers``.
+    13+'s ``server.connections`` lists open ones only, which is not enough to abort a
+    peer that never answers the close (B10).
     """
-    conns = getattr(server, "connections", None)
+    conns = getattr(server, "handlers", None)
     if conns is None:
         conns = getattr(server, "websockets", None)
     return list(conns or ())
@@ -556,7 +557,11 @@ class HubServer:
                 asyncio.shield(server.wait_closed()), _SHUTDOWN_STEP_TIMEOUT_S
             )
         except asyncio.TimeoutError:
-            stuck = _server_connections(server)
+            stuck = [
+                ws
+                for ws in open_conns | set(_server_connections(server))
+                if _ws_state_name(ws) != "CLOSED"
+            ]
             logger.warning("hub stop: aborting %d connection(s) that did not close", len(stuck))
             for ws in stuck:
                 transport = getattr(ws, "transport", None)
