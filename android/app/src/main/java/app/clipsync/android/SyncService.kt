@@ -13,7 +13,9 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import app.clipsync.android.helper.ClipHelperService
@@ -38,6 +40,10 @@ class SyncService : Service() {
     private var client: HubClient? = null
     private var hubStatus = "connecting"
     private var helperUp = false
+    private var destroyed = false
+    private val main = Handler(Looper.getMainLooper())
+    private val helperRetry = Retry()
+    private val rebind = Runnable { bindHelper() }
     private val reader = Executors.newSingleThreadExecutor()
 
     private val sink = object : IClipSink.Stub() {
@@ -105,6 +111,8 @@ class SyncService : Service() {
                 client?.setWatched(true)
                 IClipHelper.Stub.asInterface(binder).setSink(sink)
                 helperUp = true
+                helperRetry.reset()
+                main.removeCallbacks(rebind)
             } catch (e: Exception) {
                 helperUp = false
                 client?.setWatched(false)
@@ -116,6 +124,8 @@ class SyncService : Service() {
             helperUp = false
             client?.setWatched(false)
             notifyState()
+            helperRetry.reset()
+            bindHelperLater()
         }
     }
 
@@ -170,6 +180,8 @@ class SyncService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        main.removeCallbacks(rebind)
         Shizuku.removeBinderReceivedListener(shizukuStarted)
         Shizuku.removeBinderDeadListener(shizukuDied)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
@@ -180,7 +192,7 @@ class SyncService : Service() {
     }
 
     private fun bindHelper() {
-        if (helperUp || client == null) return
+        if (helperUp || destroyed || client == null) return
         try {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 Shizuku.bindUserService(helperArgs, helperConnection)
@@ -188,7 +200,15 @@ class SyncService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Shizuku unavailable: ${e.javaClass.simpleName}")
         }
+        // A bind that is lost reports nothing: look again until the helper is there (B29).
+        bindHelperLater()
         notifyState()
+    }
+
+    private fun bindHelperLater() {
+        if (destroyed) return
+        main.removeCallbacks(rebind)
+        main.postDelayed(rebind, helperRetry.nextDelayMs())
     }
 
     private fun notification(): Notification {
