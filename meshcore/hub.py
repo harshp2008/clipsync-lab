@@ -189,6 +189,8 @@ class HubServer:
 
         self._lock = threading.Lock()
         self._clients_lock = threading.Lock()
+        # Close tasks of drop_clients(), held so they are not collected half way.
+        self._closing: set[asyncio.Task[None]] = set()
         self._started_event = threading.Event()
         self._start_error: BaseException | None = None
 
@@ -334,6 +336,24 @@ class HubServer:
                 if self._group_by_ws.get(ws) == group_id:
                     devices.append(hello)
         return order(devices)
+
+    def drop_clients(self) -> None:
+        """Close every connection, and keep listening.
+
+        For a device that is no longer the hub: a client that does not run the election
+        only looks for the hub again when its connection drops (B30).
+        """
+        loop = self._loop
+        if loop is not None and loop.is_running() and not self._stopping:
+            loop.call_soon_threadsafe(self._close_clients)
+
+    def _close_clients(self) -> None:
+        with self._clients_lock:
+            clients = list(self._clients)
+        for ws in clients:
+            task = asyncio.create_task(ws.close(1001, "Not the hub"))
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
 
     def broadcast(
         self, payload: bytes | bytearray | memoryview, group_id: str | None = None

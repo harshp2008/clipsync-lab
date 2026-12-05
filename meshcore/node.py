@@ -638,6 +638,9 @@ class Node:
         else:
             self._desired_hub = new_hub
             self._ensure_link(new_hub)
+            # Whoever is still connected to our own server is served by nobody now.
+            if self._hub is not None:
+                self._hub.drop_clients()
 
         # Notify callbacks outside internal locks
         for cb in list(self._hub_changed_callbacks):
