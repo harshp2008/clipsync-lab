@@ -74,7 +74,6 @@ object Clipboard {
     fun read(context: Context): ClipPayload? {
         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return null
         if (clip.itemCount == 0) return null
-        if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return null
         return try {
             val opener = object : StreamOpener {
                 override fun type(uri: Uri) = context.contentResolver.getType(uri)

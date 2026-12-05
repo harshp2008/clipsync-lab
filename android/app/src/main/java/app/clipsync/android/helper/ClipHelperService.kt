@@ -73,11 +73,6 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
                 Log.i(TAG, "clipboard changed: empty or cleared")
                 return
             }
-            // Password managers mark their clips; those never leave the phone.
-            if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) {
-                Log.i(TAG, "clipboard changed: sensitive, not sent")
-                return
-            }
             val blob = extractor.extract(clip) ?: return
             Log.i(TAG, "clipboard changed: ${blob.mime}, ${blob.bytes.size} bytes")
             send(target, blob)
