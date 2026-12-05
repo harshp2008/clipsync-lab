@@ -1,0 +1,12 @@
+#!/bin/sh
+# "clipsync ignore-next" and "clipsync send" straight from this checkout, without
+# installing the package. A clipboard manager can call this before every paste: it
+# starts in about 45 ms, the installed console script in about 120 ms.
+#
+# Put it on PATH under the name "clipsync" with a link (links are followed):
+#   ln -s "<checkout>/scripts/clipsync-cli" ~/.local/bin/clipsync
+# Any other command line runs the daemon from this checkout.
+#
+# -P keeps the current directory off the module path.
+repo=$(dirname -- "$(dirname -- "$(readlink -f -- "$0")")")
+PYTHONPATH="$repo" exec python3 -P -m clipsync.cli "$@"
