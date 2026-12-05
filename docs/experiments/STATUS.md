@@ -5,8 +5,20 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
-`feat/recopy-dedupe`, not merged).
+Last updated: 2026-12-05 by `2026-12-05-overnight-run.md` (branch
+`feat/overnight-fixes`, not merged).
+
+## DONE (on branch feat/overnight-fixes, on top of recopy-dedupe, not merged)
+
+* Fixed: B10, B20, B25, and the newly found B26, B27, B29, B30, B32.
+* Win11Clip calls `clipsync ignore-next` before each paste (its branch
+  `feat/clipsync-ignore-next`; **not installed**). `scripts/clipsync-cli` gives the command.
+* **Real phone:** a to f, h, i pass; hub failover and failback pass after the B29/B30 fixes;
+  g (Files app) not run.
+* New APK installed on the phone and configured.
+* Gate, three runs each: 563 passed (3.12); 557 passed, 6 skipped (3.13). Kotlin 51 passed,
+  1 skipped. Interop 4 of 4 on both; smoke PASS.
+* New open: B28 (file list without the GNOME marker), B31 (repeated disconnect warning).
 
 ## DONE (on branch feat/recopy-dedupe, on top of phone-verify, not merged)
 
@@ -101,19 +113,22 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 ## TO-DO (roadmap order; see docs/design/target-architecture-and-roadmap.md §5)
 
 - [x] Re-copy phone check a to f (2026-12-05, `2026-12-05-recopy-dedupe.md`)
-- [ ] Win11Clip: call `ignore-next` before each paste; "Send to devices"
+- [x] Win11Clip: call `ignore-next` before each paste (built, not installed)
+- [ ] Win11Clip: "Send to devices"
+- [ ] Harsh: install the Win11Clip build and link `clipsync-cli` (commands in `2026-12-05-overnight-run.md`)
+- [ ] Harsh: merge decision (`merge-candidate/2026-12-05`)
 - [x] Remove all secret/sensitive skipping (2026-12-05)
-- [ ] Harsh: install the new APK (`adb install -r`); until then the phone still skips flagged clips
+- [x] Install the new APK (done 2026-12-05 by the overnight run)
 - [ ] P0 leftovers: stale NEEDS_HUMAN items; merge decision (merging brings the
       deadlock fix to `main`; do it before the TV box runs anything)
 - [x] Harsh: uninstall the old app (B16)
 - [x] Shizuku allowed; debug clip variants run on the phone (2026-12-05)
 - [ ] Harsh: the real-app checks in "Images" of docs/research/android-device-tests.md
 - [x] Laptop: shrink oversize images before sending (B17, 2026-12-05)
-- [ ] Keep GIF/WebP from coming back as PNG (B20)
+- [x] Keep GIF/WebP from coming back as PNG (B20)
 - [ ] Harsh: rest of docs/research/android-device-tests.md (steps 10–13, 15–17)
-- [ ] Android: hub failback and discovery, "too large" notice, age limit on the hub's
-      stored value, QR setup
+- [ ] Android: probing for the preferred hub, discovery, "too large" notice, age limit on the
+      hub's stored value, QR setup
 - [ ] Harsh: run Android test plan T0–T8 (docs/research/android-seamless-clipboard.md),
       **T2 first**
 - [ ] Harsh: approve the Gortex MCP server on next `claude` start in this repo
@@ -134,17 +149,18 @@ Last updated: 2026-12-05 by `2026-12-05-recopy-dedupe.md` (branch
 | B4 | 2026-10-28 (H15) | Bearer token cleartext over `ws://` | `meshcore/link.py` |
 | B5 | design | Relay state memory-only (accepted) | meshcore-state design |
 | B6 | 2026-12-04 | Legacy single-relay path + duplicate crypto still present | `clipsync/relay_*`, `peer.py`, `crypto.py` |
-| B10 | 2026-12-04 | A stuck client can keep the hub port bound after `HubServer.stop()` returns | `meshcore/hub.py` |
 | B11 | 2026-12-04 | Load flake left: A7 partition (cause unknown). G3 and exploratory parts fixed 2026-12-04 (spike) | acceptance tests |
 | B12 | 2026-12-04 | One 300 s G7 stall before the fix, no stack; not seen again | unknown |
-| B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | unknown |
+| B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13. Cause found 2026-12-05 (a connection racing the server's close, inside CPython); noise only | CPython `Server._attach` |
 | B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost (the state channel, which the daemon uses, resends) | `meshcore/link.py` |
 | B16 | 2026-12-05 | The phone's APK was signed with a deleted throwaway key: `adb install -r` of any new build fails. Future builds pinned to `~/.android/debug.keystore`; needs one reinstall | spike build sandbox |
 | B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | Android limit |
-| B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device) | Android `ImageFit` |
 | B23 | 2026-12-05 | Setting the clipboard to what it already holds is invisible to polling: an armed `ignore-next` is left for the next real copy; re-copying an ignored paste is not sent | `clipsync/engine.py` (limit of polling) |
-| B25 | 2026-12-05 | The phone ignores a value equal to the one it last synced, even if its clipboard has since changed without syncing, so `clipsync send` cannot restore it (drop seen; the rest from the code) | Android `SyncState.onFrame` |
+| B28 | 2026-12-05 | A local file list with plain text but no GNOME marker is sent as text | `clipsync/clipboard.py` |
+| B31 | 2026-12-05 | Disconnect warning repeats several times a second while there is no hub | `clipsync/daemon.py` |
 
+Fixed on `feat/overnight-fixes` 2026-12-05: B10, B20, B25, B26, B27, B29, B30, B32 (see
+`2026-12-05-overnight-run.md`).
 Fixed on `feat/recopy-dedupe` 2026-12-05: B22 (a Nautilus file copy synced the full file
 paths as text; every earlier branch), B24 (`wayland` backend: empty clipboard counted as an
 error; from the code, not run against a real wl-paste).
@@ -189,3 +205,5 @@ H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answere
 * 2026-12-05 Re-copy phone pass: a to f passed on the real phone; B25 logged.
 * 2026-12-05 Password-manager skip in automatic sync.
 * 2026-12-05 All secret/sensitive skipping removed (laptop and Android); APK built, not installed.
+* 2026-12-05 Overnight run: B10, B20, B25, B26, B27, B29, B30, B32 fixed; Win11Clip
+  `ignore-next`; real-phone failover and failback; merge candidate.

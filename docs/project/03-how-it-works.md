@@ -48,7 +48,9 @@ did the user?"). The mechanisms, all active at once:
 
 Known hole: if something re-encodes the bytes between write and read-back (an image
 re-encode, a clipboard manager that normalises), the hash differs and the clip goes round
-**once**; the other side then sees its own content and stops. Documented as B20.
+**once**; the other side then sees its own content and stops. The phone's own case of it, a
+received GIF or WebP converted to PNG on read-back, is fixed (B20, 2026-12-05): it compares the
+bytes with the received clip before converting.
 
 ## 4. The re-copy rules (Harsh's rulings, DECIDED 2026-12-05; TESTED 2026-12-05; VERIFIED 2026-12-05 laptop to phone)
 
@@ -87,10 +89,10 @@ ignored paste, copying that same item again changes nothing and is not sent. `cl
 send` covers (b). After a daemon restart the clipboard is sent once, even if it was an
 ignored paste.
 
-**What the phone ignores (B25, open).** The phone drops a received value equal to the one it
-last synced, so a `send` of the current item usually changes nothing there. If its clipboard
-changed without syncing (Shizuku down, for example), `send` does not restore it either
-(from the code).
+**What the phone ignores.** While the helper is watching, the phone drops a received value
+equal to the one its clipboard holds, so a `send` of the current item usually changes nothing
+there. While nothing is watching, or after a change that is not sent, it writes it (B25, fixed
+2026-12-05). Changes the helper cannot read (Android clearing the clip) are still not noticed.
 
 ## 5. A device goes offline and comes back (rejoin)
 
@@ -125,6 +127,13 @@ changed without syncing (Shizuku down, for example), `send` does not restore it 
 6. Frames in flight when the hub dies are lost, but the register push on reconnect repairs it,
    so the latest value always converges. (The earlier idea that "ACK is required for safe failover" was replaced by this register mechanism.)
 7. Measured: loopback failover 1.76 s with `FAILOVER-RETRY 0`; never run across real machines.
+   Measured 2026-12-05 with the real phone and two hubs on one laptop: the laptop took over 58 s
+   after the hub was killed, the phone moved to it in 2 s; handback took 38 s.
+8. A device that is not the hub drops whoever is connected to its own server when it learns who
+   the hub is. The Android app does not run the election: it moves only when its link drops,
+   then tries its preferred address first (B30, fixed 2026-12-05). A phone that reaches a
+   non-hub device while the preferred hub is merely unreachable *to the phone* stays there until
+   that device changes its mind about the hub.
 
 ## 7. Images
 

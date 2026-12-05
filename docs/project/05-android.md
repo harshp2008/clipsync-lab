@@ -67,19 +67,22 @@ encrypted end to end between your own devices. (The skip was removed 2026-12-05.
 
 | Feature | State |
 |---|---|
-| Fernet, frames, hello, versions, loop prevention in Kotlin | BUILT, tested against Python vectors (37 Kotlin tests pass, 1 skipped without the interop script) |
+| Fernet, frames, hello, versions, loop prevention in Kotlin | BUILT, tested against Python vectors (51 Kotlin tests pass, 1 skipped without the interop script) |
 | Hub client (stub) and tile send/fetch logic | BUILT, tested against the Python hub on loopback |
 | Shizuku helper, foreground service, notification | VERIFIED 2026-12-05 on A55: text both ways; phone to laptop with another app in front (helper to app about 35 ms) |
 | Image path (shell-identity URI reads, conversion, ImageProvider) | VERIFIED 2026-12-05 with debug-tool clips (content URI, JPEG, WebP, over 1 MB, phone shrink, laptop shrink); **real apps still to check** |
-| Setup screen, debug configure intent (`scripts/phone_configure.py`) | Used on the phone 2026-12-05 |
+| Setup screen (says whether settings are saved, B27), debug configure intent (`scripts/phone_configure.py`, secrets over stdin, B32) | Used on the phone 2026-12-05 |
+| Service resumes after an app update and when the app is opened (B26) | VERIFIED 2026-12-05 |
+| Helper bound again until connected, also after it dies (B29) | VERIFIED 2026-12-05 |
 | Quick Settings tiles (Send clip / Get clip), invisible activity, boot receiver, Keystore | BUILT, **never run** |
-| Hub election/failback, UDP discovery in Kotlin | DESIGNED ONLY (stub tries a fixed address list after failures; does not probe the preferred hub while connected, so it does not fail back until its link drops) |
+| Hub election/failback, UDP discovery in Kotlin | DESIGNED ONLY. The stub tries a fixed address list (spaces or commas in the hub address field); after a working link drops it tries the first again, which with B30 gave a working failback on the phone 2026-12-05. It does not probe while connected |
 | QR setup, "too large" notification, "Never sleeping apps" prompt, age limit on the stored value | DESIGNED ONLY |
 | Files, contacts | Not built; generic blob path ready, wire kind reserved |
 
 ## 5. Setup after a reboot
 
-`BootReceiver` restarts the service if background sync was on. Laptop to phone works at once.
+`BootReceiver` restarts the service if background sync was on, after a reboot or an app update;
+opening the app does the same. Laptop to phone works at once.
 Shizuku is NOT running after a reboot, so the notification reads "Phone to laptop paused:
 start Shizuku". One tap on Start in Shizuku (needs Wi-Fi and wireless debugging on; pairing is
 remembered, to be confirmed). The app notices the Shizuku binder and rebinds the helper by
@@ -124,5 +127,9 @@ Android test plan T0 to T8 in `android-seamless-clipboard.md` (**T2 first**).
 * A55, Android 16, One UI 8.0.5. A debug build is signed with `~/.android/debug.keystore` so `adb install -r` keeps settings (the earlier APK used a deleted throwaway key and needed one uninstall: B16).
 * Debug-only `DebugClipActivity` puts generated test clips on the clipboard:
   `adb shell am start -n app.clipsync.android/.DebugClipActivity --es variant uri`.
+  With `--es variant text --es value CLIPSYNC-TEST-1` (only that prefix) it sets that text;
+  add `--ez sensitive true` to mark it as password managers do.
+* The phone's `adbd` logs the whole command of `adb shell <command>`: never put a secret on
+  one (B32).
 * Build: `./android/gradlew -p android assembleDebug testDebugUnitTest` (JDK 17+, SDK platform 36, build-tools 35.0.0, `ANDROID_HOME`). APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
 * Android allows one active VPN: Tailscale occupies it.

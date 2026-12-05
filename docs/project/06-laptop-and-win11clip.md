@@ -5,7 +5,8 @@
 `clipsync` (console script) or `python3 -m clipsync.daemon --config <file>` from the repo root.
 The same command runs a **relay** when the config says `role = "relay"`. Config is TOML (see
 `examples/` and `docs/project/11-operations-testing-and-deploy.md`). Important: run it from inside
-the repo folder (or install with `pip install --user -e .`), otherwise `No module named clipsync`.
+the repo folder, otherwise `No module named clipsync`. (`pip install --user -e .` is refused by
+Ubuntu 24.04's Python: `externally-managed-environment`.)
 
 Behaviour (DONE and TESTED): re-copy rules and the `ignore-next` / `send` commands (`03` section 4); resilient loop (relay down at startup is not fatal; back-off with
 jitter; one warning per failure; clean exit on SIGINT/SIGTERM; `--once` is fail-fast and
@@ -75,7 +76,7 @@ that matter for integration:
   Win11Clip tracker: terminal or not?) is still unreproduced.** CC left test entries in his
   Win11Clip history; Harsh to delete them.
 
-## 5. clipsync to Win11Clip integration (clipsync side BUILT 2026-12-05; Win11Clip side is a later job)
+## 5. clipsync to Win11Clip integration (both sides built 2026-12-05; Win11Clip build not installed)
 
 ### The `ignore-next` contract (what Win11Clip must do)
 
@@ -100,7 +101,16 @@ How to call it:
 The socket round trip itself is 5 to 10 ms. A Rust caller could also speak the socket
 directly: connect to `$XDG_RUNTIME_DIR/clipsync/control.sock` (or `$CLIPSYNC_CONTROL_SOCKET`),
 send `ignore-next\n`, read one line `<code> <message>`.
-`clipsync` on `PATH` needs `python3 -m pip install --user -e .`.
+For a `clipsync` command on `PATH`, link the wrapper (it runs `python3 -m clipsync.cli` from the
+checkout, so it is as fast as the first row):
+
+```bash
+ln -s "/home/harsh/Documents/GITHUB PROJECTS/clipsync-lab/scripts/clipsync-cli" ~/.local/bin/clipsync
+```
+
+**Win11Clip side: BUILT 2026-12-05** on its branch `feat/clipsync-ignore-next` (`d58d33c`), with a
+setting, a 150 ms limit and every failure ignored. Checked with the real clipboard and phone
+through the code path; **not installed**, so not yet seen from the popup.
 
 ### Still planned (DECIDED goals, not built)
 
@@ -123,4 +133,4 @@ to the phone, where nobody wanted it (one-way, Win11Clip to phone). The same hap
 reverse with Gboard history on the phone. Cause: pasting from a history manager and copying the
 same item again produce identical clipboard events. Rules and design: `03` section 4. Status:
 the daemon side is built on `feat/recopy-dedupe` (not merged, verified with the phone 2026-12-05); the laptop-to-phone direction is
-fixed only once Win11Clip makes the call in section 5. The Gboard direction cannot be fixed.
+fixed once the new Win11Clip build is installed and the wrapper is linked (section 5). The Gboard direction cannot be fixed.

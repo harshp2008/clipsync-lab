@@ -18,7 +18,7 @@ python3 -m clipsync.daemon --config ~/.config/clipsync/relay.toml          # rel
 python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml  # laptop member
 ```
 
-The two commands for a running daemon are in section 7. Console scripts exist after `python3 -m pip install --user -e .`: `clipsync` (daemon),
+The two commands for a running daemon are in section 7. Console scripts exist after `pip install -e .` in a virtual environment (Ubuntu's own Python refuses `--user`): `clipsync` (daemon),
 `clipsync-relay` (legacy single relay), `clipsync-peer` (legacy second device).
 Only one daemon per set of ports; a leftover test daemon blocks the next run (Ctrl+C it).
 
@@ -95,7 +95,7 @@ It runs as the user (it needs the Wayland/X clipboard). The unit assumes `~/clip
 * Build: `./android/gradlew -p android clean assembleDebug testDebugUnitTest` (Gradle 8.11.1, normal `~/.gradle` cache).
 * Install: `adb install -r` over USB (serial `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
 * Configure the phone with `scripts/phone_configure.py`; start Shizuku first (see `05-android.md`).
-* Logs: `adb logcat -d` (no clip content is in the lines). Do not run `adb logcat -c` casually; it wipes the evidence.
+* Logs: `adb logcat -d` (no clip content is in the app's lines; `adbd` logs the commands given to `adb shell <command>`). Do not run `adb logcat -c` casually; it wipes the evidence.
 
 ### Two groups on one hub
 
@@ -105,10 +105,10 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 556 passed, three consecutive runs (2026-12-05, `feat/recopy-dedupe`) |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 550 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 563 passed, three consecutive runs (2026-12-05, `feat/overnight-fixes`) |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 557 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
-| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 38 tests: 37 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
+| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 52 tests: 51 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
 | LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
@@ -132,7 +132,7 @@ Flake rule: first prove it is timing (run the file alone many times, then under 
 |---|---|---|
 | Daemon exits immediately | Last line: `Configuration error` | `CHANGE-ME` left, missing xclip/wl-clipboard, `DISPLAY` unset |
 | Exit 3 | One line naming the port and holder | Another process on 48765; `ss -ltnp \| grep 48765` |
-| `No module named clipsync` | | Run inside the repo, or `pip install -e .` |
+| `No module named clipsync` | | Run inside the repo, or use `scripts/clipsync-cli` |
 | Phone says "hub unreachable" | Phone log, then the hub | Hub down, wrong tailnet address, discovery port irrelevant |
 | Phone to laptop paused | Phone notification | Shizuku stopped (reboot); restart it |
 | Large image paste hangs | Backend log line | xclip with 1 MiB or more (B19): needs `wl-clipboard` installed |
@@ -152,7 +152,7 @@ python3 -m clipsync.cli ignore-next   # do not sync the next clipboard change (3
 python3 -m clipsync.cli send          # send the current clipboard now
 ```
 
-* `clipsync ignore-next` / `clipsync send` do the same once the package is installed.
+* `clipsync ignore-next` / `clipsync send` do the same once `scripts/clipsync-cli` is linked as `clipsync` on `PATH` (or the package is installed in a venv).
 * Socket: `$XDG_RUNTIME_DIR/clipsync/control.sock`, mode 0600, directory 0700.
   `$CLIPSYNC_CONTROL_SOCKET` overrides it for the daemon and the commands (`--socket` for the
   commands). Without `XDG_RUNTIME_DIR` the daemon warns and runs without it.

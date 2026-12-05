@@ -13,8 +13,9 @@ disagrees, fix the older doc or mark it superseded.
 | early 2026-12 | Orchestrated research and laptop build: research docs, protocol, engine, relay, daemon, 460 tests |
 | 2026-12-04 | Audit and plan; P0 (websockets 15 and ports), P0b (flakes, B8 deadlock), P0c (restart loop, SIGTERM); Android spike |
 | 2026-12-05 | Images and B14; phone-verify, B17, B19; B20/B21 logged; Harsh's re-copy rulings; this handbook |
+| 2026-12-05 (night) | Overnight run: B10, B20, B25 and B26, B27, B29, B30, B32 fixed; Win11Clip `ignore-next`; real-phone failover; merge candidate (`docs/experiments/2026-12-05-overnight-run.md`) |
 
-Branch chain (none merged into `main`): `main` then `fix/p0-websockets-and-ports` then P0b then P0c then the android spike then `feat/images-and-b14` then `feat/phone-verify-b17` then `feat/recopy-dedupe` (2026-12-05). Branch while first writing: `feat/phone-verify-b17`.
+Branch chain (none merged into `main`): `main` then `fix/p0-websockets-and-ports` then P0b then P0c then the android spike then `feat/images-and-b14` then `feat/phone-verify-b17` then `feat/recopy-dedupe` then `feat/overnight-fixes` (2026-12-05). Branch while first writing: `feat/phone-verify-b17`.
 
 ## 2. Primary sources
 

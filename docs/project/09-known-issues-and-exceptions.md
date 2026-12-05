@@ -18,22 +18,29 @@ bug is found or fixed.
 | B7 | 2026-12-04 | Test port race | FIXED (P0b) | |
 | B8 | 2026-12-04 | **Election/link deadlock froze a running node.** Still live on `main` | FIXED on P0b branch | Also: late reconnect after stop, link thread death on cancel, traceback on taken port, half-started node after failed start |
 | B9 | 2026-12-04 | SIGTERM during startup | FIXED (P0c) | Daemon and test |
-| B10 | 2026-12-04 | A stuck client can keep the hub port bound after `HubServer.stop()` returns | OPEN | `meshcore/hub.py` |
-| B11 | 2026-12-04 | Load flake A7 partition (cause unknown); G3 and exploratory parts fixed | OPEN | Acceptance tests |
-| B12 | 2026-12-04 | One 300 s G7 stall, no stack, never seen again | OPEN (unknown) | |
-| B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | OPEN (noise) | |
+| B10 | 2026-12-04 | A stuck client can keep the hub port bound after `HubServer.stop()` returns. By 2026-12-05 the port was already reusable (B14); never-reading clients stayed connected on websockets 15 | FIXED (`feat/overnight-fixes`) | `stop()` aborts every connection that did not close (`meshcore/hub.py`) |
+| B11 | 2026-12-04 | Load flake A7 partition (cause unknown); G3 and exploratory parts fixed | OPEN (not reproduced 2026-12-05: 15/15 alone, 3/3 under 20 busy processes) | Acceptance tests |
+| B12 | 2026-12-04 | One 300 s G7 stall, no stack, never seen again | OPEN (unknown; the G7 clean-shell test runs the whole suite in a child with captured output, so the stall can be any test) | |
+| B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13 during hub flapping | OPEN (noise only; cause found 2026-12-05, seen in 4 of 12 runs of the state suite) | A connection arrives while the hub's server closes: `Server._attach` asserts, and the half-built transport's `__del__` raises. Inside CPython 3.13 |
 | B14 | 2026-12-04 | A gracefully stopping hub could accept a reconnect while closing | FIXED (`feat/images-and-b14`) | Hub stops listening before closing clients; regression test |
-| B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost | OPEN, low (the state channel the daemon uses resends) | `meshcore/link.py` |
+| B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost | OPEN, low (the state channel the daemon uses resends; a fix needs acknowledgements) | `meshcore/link.py` |
 | B16 | 2026-12-05 | Phone APK was signed with a deleted throwaway key so `adb install -r` failed | FIXED | Debug builds pinned to `~/.android/debug.keystore`; one reinstall done |
 | B17 | 2026-12-05 | Laptop images over 6,000,000 bytes were refused by the phone side limit | FIXED (`feat/phone-verify-b17`) | `clipsync/imagefit.py` shrinks before send |
 | B18 | 2026-12-05 | A6 test's 50 ms probe timed out under load (became 8 times more frequent after B14) | FIXED (test uses 1.0 s) | |
 | B19 | 2026-12-05 | Images of about 1 MiB or more written with xclip left the laptop clipboard stuck (readers hang); existed on every earlier branch and `main` | FIXED | Written with `wl-copy` above 1,000,000 bytes |
-| B20 | 2026-12-05 | A laptop GIF/WebP is re-encoded by the phone on read-back and returns as PNG (from the code, not seen on a device); also the generic "bytes change on write so hash differs and the clip goes round once" hole | OPEN | Android `ImageFit`; consider a stable `contentId` |
+| B20 | 2026-12-05 | A received GIF/WebP was re-encoded by the phone on read-back and returned as PNG | FIXED (`feat/overnight-fixes`; GIF checked on the phone) | The bytes are compared with the received clip before any conversion (`SyncState.isSameImage`) |
 | B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | OPEN (Android limit) | |
 | B22 | 2026-12-05 | A file copy in Nautilus synced the **full file paths** as text (it offers them next to `x-special/gnome-copied-files`); present on every earlier branch | FIXED (`feat/recopy-dedupe`) | File-manager copies are ignored (`clipsync/clipboard.py`) |
-| B23 | 2026-12-05 | The laptop polls content, so setting the clipboard to what it already holds is invisible: an armed `ignore-next` is then left for the next real copy (3 s), and re-copying an ignored paste is not sent | OPEN (limit of polling) | `clipsync send`; a fix needs change events or the X selection timestamp |
+| B23 | 2026-12-05 | The laptop polls content, so setting the clipboard to what it already holds is invisible: an armed `ignore-next` is then left for the next real copy (3 s), and re-copying an ignored paste is not sent | OPEN (limit of polling; needs a design decision) | `clipsync send`. The X selection timestamp would not help (`arboard` serves no `TIMESTAMP`); change events would be a new subsystem. Win11Clip skips the call when nothing would change |
 | B24 | 2026-12-05 | The `wayland` backend treated an empty clipboard as a backend error (from the code and wl-paste's "Nothing is copied" message; not run against a real wl-paste) | FIXED (`feat/recopy-dedupe`) | Read returns "nothing" |
-| B25 | 2026-12-05 | The phone ignores a value equal to the one it last synced, even if its clipboard has since changed without syncing, so `clipsync send` cannot restore it (drop seen on the phone; the rest from the code) | OPEN (Android) | `SyncState.onFrame` compares with `lastLocalHash` |
+| B25 | 2026-12-05 | The phone ignored a value equal to the one it last synced, even if its clipboard had since changed without syncing | FIXED (`feat/overnight-fixes`; checked on the phone) | The skip applies only while the helper watches. Changes it cannot read are still unseen |
+| B26 | 2026-12-05 | After `adb install -r` the service did not start again, and opening the app did not start it | FIXED (checked on the phone) | `Resume.kt`: `MY_PACKAGE_REPLACED` and app open |
+| B27 | 2026-12-05 | The setup screen looked unconfigured although saved (secret boxes are left empty) | FIXED | Status line (`SetupStatus.kt`) |
+| B28 | 2026-12-05 | A local file list offered with plain text but without the GNOME file-copy marker is sent as text (seen with `wl-copy -t text/uri-list`; other file managers not tried) | OPEN | `clipsync/clipboard.py` prefers `text/plain`; needs a rule for text that is only `file:` paths |
+| B29 | 2026-12-05 | Saving settings while sync ran often left the helper unconnected: phone to laptop silently off | FIXED (checked on the phone) | Bind again until connected (`SyncService`, `Retry.kt`) |
+| B30 | 2026-12-05 | After a failback the phone stayed on the demoted hub and synced with nobody | FIXED (checked on the phone) | Demoted hub drops its clients; phone tries the preferred address after a working link drops |
+| B31 | 2026-12-05 | `Transport disconnected after poll` repeats 4 to 5 times a second while a member has no hub | OPEN, low | `clipsync/daemon.py`; cause not looked into |
+| B32 | 2026-12-05 | `scripts/phone_configure.py` put the token and E2E key on an `adb shell` command line, which the phone writes to its log | FIXED (checked on the phone) | Command goes over standard input |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
 
 (Note: B20 appears in two trackers with different meanings. Always prefix "clipsync" or "Win11Clip".)
@@ -89,6 +96,7 @@ history, if it keeps one.
 | Discovery port (UDP 48766) taken | Hub logs a warning and runs without discovery | Phone must keep static addresses as a fallback |
 | Config error | Exit code 2 with a clear message (placeholders `CHANGE-ME` refuse to start) | |
 | Shizuku not running | Phone to laptop silently pauses | Notification "start Shizuku"; QS tile still works |
+| Helper dies or its bind is lost | Service binds again with growing delays (B29) | Notification for a few seconds |
 | Helper reads a copied image URI | Opened under shell identity; fallback route logged | If both fail: content-free log line, nothing dropped silently |
 | Copying a password or other secret (any device) | **Synced like any other clip** (known limit, not a bug) | Encrypted end to end |
 | `clipsync send` / `ignore-next` with no daemon | Nothing | Exit 2, "daemon not running" |
@@ -111,9 +119,10 @@ history, if it keeps one.
 | Same copy twice | Equal to the current top clip: nothing to sync (rule 2) |
 | Paste of an old item by a manager that calls `ignore-next` | Not sent; the group keeps the old current value |
 | Copy of the current value after an ignored paste | Equals the group's current value: not sent |
-| Paste of the item already on the clipboard | Invisible; the arm stays up to 3 s (B23) |
+| Paste of the item already on the clipboard | Invisible; the arm stays up to 3 s (B23). Win11Clip does not call then |
 | File copy in the file manager | Ignored, nothing logged |
 | Echo through a normalising manager | Hash differs; goes round once then stops; keep image bytes verbatim |
+| A demoted hub still has clients | It drops them; they look for the hub again (B30) |
 | Duplicate frame / out-of-order frame | `msg_id` LRU; older versions ignored |
 | 2v2 firewall split, both sides valid | Both elect locally; sort merges when they meet; perm beats temp; no fragment-size rule yet |
 | Sender wants to send, receiver refuses | Nothing happens (AND rule; designed) |

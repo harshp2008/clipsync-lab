@@ -45,9 +45,11 @@ encrypted end to end between your own devices; the hub cannot read clips.
 
 This is the supported laptop-first path. `clipsync` is the daemon; `role = "relay"`
 makes the same command a relay. You do not need to install anything: every command
-below also works as `python3 -m ...` from the repo root. If you prefer console
-scripts, `python3 -m pip install --user -e .` provides `clipsync`, `clipsync-relay`
-and `clipsync-peer`.
+below also works as `python3 -m ...` from the repo root. For the console scripts
+(`clipsync`, `clipsync-relay`, `clipsync-peer`) install into a virtual environment;
+Ubuntu's own Python refuses `pip install --user`. A `clipsync` command for
+`ignore-next` and `send` without installing: link `scripts/clipsync-cli` into your
+`PATH` as `clipsync`.
 
 > **Security:** the shared group token and the E2E key must stay out of git. Keep
 > them in `~/.config/clipsync/` with `chmod 600`. The relay gets each group's token

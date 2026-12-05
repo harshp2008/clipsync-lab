@@ -24,7 +24,7 @@ and say why. Never delete history silently.
 | 14 | Naming service: ship it, don't host it; running without it is first-class | Avoid a service to maintain | 04 |
 | 15 | Offline copies: keep latest-value-only; older offline copies are skipped, not resurrected (S3) | No history replication | 03 |
 | 16 | Tests decide design arguments (executable scenarios on pure functions) | DeepSeek flipped three times | 12 |
-| 17 | Win11Clip must call `ignore-next` before it sets the clipboard for a paste | Else pasting would sync | 06 |
+| 17 | Win11Clip must call `ignore-next` before it sets the clipboard for a paste. Built 2026-12-05 on Win11Clip's branch, not installed. It does not call when the item is already on the clipboard (B23) | Else pasting would sync | 06 |
 | 19 | A file-manager copy is ignored even though it also offers the paths as text (2026-12-05, CC: simplest reading that keeps decision 13; Harsh to confirm) | Nautilus 46.4 offers both; syncing the text would send full paths | 06 |
 | 18 | CC records every run as an experiment under `docs/experiments/` | Traceability | 13 |
 
@@ -37,9 +37,10 @@ and say why. Never delete history silently.
 | O2 | Age limit on the hub's stored value (so a very old value does not replace everything hours later) | 10 minutes proposed. HLC already makes an older offline copy lose to a newer one; this only covers a stale value on a restarted hub | Harsh |
 | O4 | Challenge-response auth to fix B4 | Do before the hub is reachable beyond the tailnet | Design |
 | O5 | "Too large" notification for images that cannot be shrunk | Add | Android work |
-| O6 | Stable `contentId` for images to stop the re-encode round trip (B20) | Investigate | Android |
 | O7 | Where the source-device tag travels (Mutter drops tags) | Side channel, not clipboard tags | Win11Clip |
 | O8 | Fragment-size merge rule | Only if a real split-brain case needs it | Evidence |
+| O9 | Laptop: react to clipboard change events instead of polling content (B23) | Only if the 3 s window or the unseen re-copy bothers in use; it is a new subsystem | Harsh |
+| O10 | Is plain text made only of `file:` paths, with a file list beside it, a file copy (B28)? | Yes: skip it, as with the GNOME marker | Harsh |
 
 ## 3. Superseded
 
@@ -51,16 +52,17 @@ and say why. Never delete history silently.
 | Android reads clipboard in background | Shizuku helper | OS limit |
 | Clipboard tags to carry the origin device | Side channel | Mutter takes over the clipboard |
 | Re-copy silently ignored | Rules 1 to 3 | Harsh's rulings |
+| O6: stable `contentId` for images (B20) | The phone compares the bytes before converting (2026-12-05) | Smaller fix |
 | O3: re-issue the re-copy prompt with the file-copy rule | Done 2026-12-05: the prompt was run (`feat/recopy-dedupe`) | Built |
 
 ## 4. Next steps (in order)
 
-1. **Re-copy dedupe: DONE on `feat/recopy-dedupe`; real-phone check a to f passed 2026-12-05.** Next for it: Win11Clip calls `ignore-next` (`06` section 5).
+1. **Re-copy dedupe: DONE on `feat/recopy-dedupe`; real-phone check a to f passed 2026-12-05.** Win11Clip calls `ignore-next` (built 2026-12-05; install owed).
 2. Harsh finishes his checks: four real-app image checks, the Gboard test, remaining device tests, and removes CC's test entries from Win11Clip history.
-3. Review and merge the branch chain into `main` (none merged; `main` still has deadlock B8).
+3. Merge: reviewed 2026-12-05; `merge-candidate/2026-12-05` is ready and waits for Harsh (`main` still has deadlock B8).
 4. TV-box install with a dry run, then D3.
 5. Mom's Quick Settings tile.
-6. Win11Clip integration prompt (right-click "Send to devices", Ctrl+Enter, ignore-next before paste).
+6. Win11Clip: right-click "Send to devices" and Ctrl+Enter (`ignore-next` before paste is built).
 7. Files and contacts (Quick Share).
 8. Device-graph UI (panel).
 9. Self-contained helper (no Shizuku restart after reboot).
