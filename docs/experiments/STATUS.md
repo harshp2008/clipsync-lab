@@ -5,8 +5,16 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-06 by `2026-12-06-embedded-helper.md` (branch `feat/embedded-helper` from
-`main` `453df41`, not merged). Before that: `2026-12-06-status-routing.md`. Nothing pushed.
+Last updated: 2026-12-07 by `2026-12-07-merge-helper-to-main.md` (`feat/embedded-helper` merged
+into local `main`, `789ce76`). Nothing pushed.
+
+## DONE (2026-12-07, merge of feat/embedded-helper into main, `789ce76`)
+
+* Embedded helper (with the Shizuku fallback switch) is on `main`; older "not merged" notes below are history.
+* 3.12 636 passed x3; 3.13 630 passed, 6 skipped (5 of 6 runs; 1 run had one failure, B47). Kotlin 105 passed, 2 skipped.
+* Laptop daemon restarted from `main`; test clip reached the box.
+
+**To do:** reboot test; phone checks of the merged APK. **Bugs:** B47 (open, low).
 
 ## DONE (2026-12-06, embedded helper run, branch feat/embedded-helper, not merged)
 
