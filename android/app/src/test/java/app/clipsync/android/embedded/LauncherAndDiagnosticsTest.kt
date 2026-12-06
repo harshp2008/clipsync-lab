@@ -11,13 +11,22 @@ class LauncherAndDiagnosticsTest {
 
     @Test
     fun commandStartsTheHelperInItsOwnSessionAndGrantsThePermission() {
-        val c = HelperLauncher.command("app.clipsync.android", apk)
+        val c = HelperLauncher.command("app.clipsync.android", apk, killOld = true)
         assertTrue(c.contains("pm grant app.clipsync.android android.permission.WRITE_SECURE_SETTINGS"))
         assertTrue(c.contains("CLASSPATH='$apk' setsid /system/bin/app_process /system/bin --nice-name=clipsync-helper app.clipsync.android.helper.HelperMain"))
         assertTrue(c.contains("pkill -f '^clipsync-helper'"))
         assertTrue(c.indexOf("pkill") < c.indexOf("app_process"))
+        // B45: the launch comes first, the slow pm grant after it, so a hang-up cannot skip the launch.
+        assertTrue(c.indexOf("app_process") < c.indexOf("echo launched=1"))
+        assertTrue(c.indexOf("echo launched=1") < c.indexOf("pm grant"))
+        for (marker in listOf("grant=", "launched=", "authtime=", "tlsport=")) assertTrue(marker, c.contains(marker))
         assertTrue(c.contains("</dev/null >/dev/null 2>&1 &)"))
         assertEquals(15, HelperLauncher.PROCESS_NAME.length)
+    }
+
+    @Test
+    fun pkillIsOnlyInTheCommandWhenAskedFor() {
+        assertFalse(HelperLauncher.command("app.clipsync.android", apk).contains("pkill"))
     }
 
     @Test(expected = IllegalArgumentException::class)

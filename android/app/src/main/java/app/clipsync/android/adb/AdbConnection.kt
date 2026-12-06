@@ -92,14 +92,38 @@ class AdbConnection private constructor(
 ) : Closeable {
     private var nextLocalId = 1
 
+    /** What a shell stream gave back. [closed] is false when we stopped at the deadline. */
+    class ShellResult(val output: String, val closed: Boolean)
+
     /** Run `command` with `sh -c` as the shell user; returns stdout+stderr (for our own fixed commands). */
-    fun shell(command: String, maxOutput: Int = 64 * 1024): String {
+    fun shell(command: String, maxOutput: Int = 64 * 1024): String = shellWithin(command, null, maxOutput).output
+
+    /**
+     * Like [shell], but never hangs up early: it keeps the connection open and reads until the
+     * remote side closes the stream (EOF) or [timeoutMs] has passed. adbd kills the shell when
+     * the connection goes away, so closing before the command finished loses its tail (B45).
+     * The caller decides from [ShellResult.output] whether the command did what it must.
+     */
+    fun shellWithin(command: String, timeoutMs: Long?, maxOutput: Int = 64 * 1024): ShellResult {
         val localId = nextLocalId++
+        val deadline = timeoutMs?.let { System.nanoTime() + it * 1_000_000 }
         send(AdbMessage(AdbMessage.OPEN, localId, 0, ("shell:$command").toByteArray() + 0))
         val out = ByteArrayOutputStream()
         var remoteId = 0
         while (true) {
-            val m = read()
+            val m = try {
+                if (deadline != null) {
+                    val left = (deadline - System.nanoTime()) / 1_000_000
+                    if (left <= 0) return ShellResult(out.toString(Charsets.UTF_8.name()), false)
+                    socket.soTimeout = left.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+                }
+                read()
+            } catch (e: AdbException) {
+                if (e.reason == AdbException.Reason.TIMEOUT && deadline != null) {
+                    return ShellResult(out.toString(Charsets.UTF_8.name()), false)
+                }
+                throw e
+            }
             when (m.command) {
                 AdbMessage.OKAY -> if (m.arg1 == localId) remoteId = m.arg0
                 AdbMessage.WRTE -> if (m.arg1 == localId) {
@@ -109,7 +133,7 @@ class AdbConnection private constructor(
                 }
                 AdbMessage.CLSE -> if (m.arg1 == localId || m.arg1 == 0) {
                     if (remoteId != 0) runCatching { send(AdbMessage(AdbMessage.CLSE, localId, remoteId)) }
-                    return out.toString(Charsets.UTF_8.name())
+                    return ShellResult(out.toString(Charsets.UTF_8.name()), true)
                 }
                 else -> Unit
             }

@@ -91,7 +91,7 @@ class HelperMachineTest {
         val m = HelperMachine()
         val delays = (1..8).map { (m.helperDied().action as HelperAction.RetryIn).ms }
         assertEquals(listOf(2000L, 4000L, 8000L, 15000L, 30000L, 60000L, 60000L, 60000L), delays)
-        assertEquals(HelperState.Died, m.helperDied().state)
+        assertEquals(HelperState.Starting, m.helperDied().state)
         m.evaluate(ready.copy(helperAlive = true))
         assertEquals(HelperAction.RetryIn(2000), m.helperDied().action)
     }
@@ -103,12 +103,30 @@ class HelperMachineTest {
         assertEquals(HelperFailure.NETWORK_NOT_TRUSTED, m.launchFailed(LaunchError.WIRELESS_DEBUGGING_SWITCHED_OFF).failure)
         assertEquals(HelperState.NeedsWirelessDebugging, m.launchFailed(LaunchError.WIRELESS_DEBUGGING_SWITCHED_OFF).state)
         val refused = m.launchFailed(LaunchError.REFUSED)
-        assertEquals(HelperState.Died, refused.state)
+        assertEquals(HelperState.Starting, refused.state)
         assertEquals(HelperFailure.ADBD_REFUSED, refused.failure)
         assertEquals(HelperFailure.WIRELESS_DEBUGGING_UNREACHABLE, m.launchFailed(LaunchError.PORT_NOT_FOUND).failure)
         assertEquals(HelperFailure.HELPER_DIED, m.launchFailed(LaunchError.HELPER_DID_NOT_ATTACH).failure)
         m.resetBackoff()
         assertEquals(HelperAction.RetryIn(2000), m.launchFailed(LaunchError.NOT_LISTENING).action)
+    }
+
+    @Test
+    fun aPairedPhonesDeadHelperRetriesAndNeverReturnsToPairing() {
+        val m = HelperMachine()
+        val died = m.helperDied()
+        assertEquals(HelperState.Starting, died.state)
+        assertEquals(HelperFailure.HELPER_DIED, died.failure)
+        assertEquals(HelperAction.RetryIn(2000), died.action)
+        // Every retry-type failure stays in Starting; none is NeedsPairing or Pairing.
+        for (e in LaunchError.values()) {
+            val d = m.launchFailed(e)
+            if (e == LaunchError.NOT_AUTHORIZED) assertEquals(HelperState.NeedsPairing, d.state)
+            else assertEquals(e.name, false, d.state == HelperState.NeedsPairing || d.state == HelperState.Pairing)
+        }
+        assertEquals(HelperState.Starting, m.launchFailed(LaunchError.LAUNCH_NOT_CONFIRMED).state)
+        // Evaluating a paired phone with no helper launches again; it does not ask for pairing.
+        assertEquals(HelperAction.Launch, m.evaluate(ready).action)
     }
 
     @Test

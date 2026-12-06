@@ -60,6 +60,9 @@ import app.clipsync.android.embedded.HelperLink
 import app.clipsync.android.embedded.HelperManager
 import app.clipsync.android.embedded.HelperState
 import app.clipsync.android.embedded.HelperStore
+import app.clipsync.android.embedded.WizardFacts
+import app.clipsync.android.embedded.WizardResume
+import app.clipsync.android.embedded.WizardStep
 import kotlinx.coroutines.delay
 
 /**
@@ -70,33 +73,47 @@ import kotlinx.coroutines.delay
 class HelperSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ClipsyncTheme { Wizard(this) } }
+        // "Re-run setup" starts from the top; every other open resumes where the live checks say.
+        if (intent.getBooleanExtra(EXTRA_RESTART, false)) HelperStore(this).wizardStep = 0
+        setContent { ClipsyncTheme { Wizard(this, restart = intent.getBooleanExtra(EXTRA_RESTART, false)) } }
     }
 
     override fun onResume() {
         super.onResume()
         HelperManager.get(this).start()
     }
-}
 
-private enum class Step(val title: String) {
-    WELCOME("Phone to laptop, by itself"),
-    NOTIFY_WHY("Why clipsync asks: notifications"),
-    BATTERY_WHY("Why clipsync asks: battery"),
-    DEVELOPER("Developer options"),
-    WIFI("Wi-Fi"),
-    PAIR_WHY("Why clipsync asks: Wireless debugging"),
-    PAIRING("Pair with this phone"),
-    STARTING("Start the helper"),
-    DONE("All set"),
+    companion object {
+        const val EXTRA_RESTART = "restart"
+    }
 }
 
 @Composable
-private fun Wizard(activity: Activity) {
+private fun Wizard(activity: Activity, restart: Boolean) {
     val manager = remember { HelperManager.get(activity) }
     val store = remember { HelperStore(activity) }
-    var step by remember { mutableStateOf(Step.WELCOME) }
     var tick by remember { mutableIntStateOf(0) }
+    // Opens at the first step that is not actually done: requirements are re-checked live, the saved
+    // step only covers the pages that have none (welcome, "why we ask", a skipped battery step).
+    var step by remember {
+        mutableStateOf(
+            if (restart) WizardStep.WELCOME else {
+                val m = HelperManager.get(activity)
+                WizardResume.firstUndone(
+                    store.wizardStep,
+                    WizardFacts(
+                        notificationsOk = m.notificationsAllowed(),
+                        developerOptions = m.facts().developerOptions,
+                        usbDebugging = m.facts().usbDebugging,
+                        wifi = m.wifiConnected(),
+                        paired = store.paired,
+                        helperRunning = HelperLink.alive,
+                    ),
+                )
+            },
+        )
+    }
+    LaunchedEffect(step) { if (step.ordinal > store.wizardStep) store.wizardStep = step.ordinal }
 
     // Live check: refresh once a second and whenever the manager changes state.
     LaunchedEffect(Unit) {
@@ -117,10 +134,10 @@ private fun Wizard(activity: Activity) {
     val notificationsOk = remember(tick) { manager.notificationsAllowed() }
     val batteryOk = remember(tick) { manager.batteryUnrestricted() }
 
-    val steps = Step.values()
+    val steps = WizardStep.values()
     fun next() { step = steps[minOf(step.ordinal + 1, steps.lastIndex)] }
     fun back() { step = steps[maxOf(step.ordinal - 1, 0)] }
-    BackHandler(enabled = step != Step.WELCOME) { back() }
+    BackHandler(enabled = step != WizardStep.WELCOME) { back() }
 
     val notifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
     val batteryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { tick++ }
@@ -133,7 +150,7 @@ private fun Wizard(activity: Activity) {
             Text(step.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
             when (step) {
-                Step.WELCOME -> {
+                WizardStep.WELCOME -> {
                     Body(
                         "Android does not let apps read the clipboard in the background. clipsync gets around this with a small helper " +
                             "that runs with the same rights as a computer connected over adb. It starts this helper itself, also after a " +
@@ -142,7 +159,7 @@ private fun Wizard(activity: Activity) {
                     Body("Setup takes about two minutes and needs Wi-Fi. You pair once; after that clipsync starts the helper by itself.")
                     Primary("Start", ::next)
                 }
-                Step.NOTIFY_WHY -> {
+                WizardStep.NOTIFY_WHY -> {
                     WhyWeAsk(
                         allows = "clipsync can show notifications.",
                         why = "You type the pairing code into a clipsync notification, and the status notification tells you when phone to laptop is paused.",
@@ -154,7 +171,7 @@ private fun Wizard(activity: Activity) {
                     if (!notificationsOk) FailureCard(activity, HelperFailure.NOTIFICATIONS_DENIED)
                     Secondary("Back", ::back)
                 }
-                Step.BATTERY_WHY -> {
+                WizardStep.BATTERY_WHY -> {
                     WhyWeAsk(
                         allows = "clipsync may keep running in the background without Android putting it to sleep.",
                         why = "If Android stops clipsync, it cannot restart the helper after a reboot or receive clips. clipsync waits for events; it does not poll.",
@@ -171,7 +188,7 @@ private fun Wizard(activity: Activity) {
                     if (batteryOk) Primary("Next", ::next) else Secondary("Skip for now", ::next)
                     Secondary("Back", ::back)
                 }
-                Step.DEVELOPER -> {
+                WizardStep.DEVELOPER -> {
                     Body(
                         "Wireless debugging lives in Developer options. To turn them on: Settings > About phone > Software information > " +
                             "tap Build number 7 times. Then in Developer options keep USB debugging on (Android stops adb, and the helper, without it).",
@@ -185,13 +202,13 @@ private fun Wizard(activity: Activity) {
                     }
                     Secondary("Back", ::back)
                 }
-                Step.WIFI -> {
+                WizardStep.WIFI -> {
                     Body("Wireless debugging only works on Wi-Fi (not mobile data, not this phone's own hotspot).")
                     Check("Connected to Wi-Fi", facts.wifi)
                     if (facts.wifi) Primary("Next", ::next) else FailureCard(activity, HelperFailure.WIFI_OFF)
                     Secondary("Back", ::back)
                 }
-                Step.PAIR_WHY -> {
+                WizardStep.PAIR_WHY -> {
                     WhyWeAsk(
                         allows = "Pairing gives clipsync the same rights as a computer you connect over adb (the \"shell\" user). " +
                             "clipsync also uses it once to give itself permission to change secure settings.",
@@ -211,11 +228,11 @@ private fun Wizard(activity: Activity) {
                     }
                     if (facts.paired) Secondary("Already paired: skip") {
                         switchToBuiltInHelper(activity, store)
-                        step = Step.STARTING
+                        step = WizardStep.STARTING
                     }
                     Secondary("Back", ::back)
                 }
-                Step.PAIRING -> {
+                WizardStep.PAIRING -> {
                     Check("Wireless debugging on", facts.wirelessDebugging == true)
                     Check("Paired", facts.paired)
                     when {
@@ -229,7 +246,7 @@ private fun Wizard(activity: Activity) {
                     }
                     Secondary("Back", ::back)
                 }
-                Step.STARTING -> {
+                WizardStep.STARTING -> {
                     Check("Helper running", state == HelperState.Running && HelperLink.alive)
                     Body("Now: ${describe(state)}")
                     if (state == HelperState.Running) {
@@ -239,7 +256,7 @@ private fun Wizard(activity: Activity) {
                     }
                     Secondary("Back", ::back)
                 }
-                Step.DONE -> {
+                WizardStep.DONE -> {
                     Body("The helper runs. Copy something on the phone and it reaches your other devices.")
                     val warnings = remember(tick) { manager.warnings() }
                     warnings.forEach { FailureCard(activity, it) }

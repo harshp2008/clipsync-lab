@@ -44,7 +44,7 @@ data class HelperFacts(
 data class HelperDecision(val state: HelperState, val action: HelperAction, val failure: HelperFailure? = null)
 
 /** Why a launch attempt failed (from the adb client and the manager). */
-enum class LaunchError { PORT_NOT_FOUND, NOT_LISTENING, NOT_AUTHORIZED, REFUSED, HELPER_DID_NOT_ATTACH, WIRELESS_DEBUGGING_SWITCHED_OFF }
+enum class LaunchError { PORT_NOT_FOUND, NOT_LISTENING, NOT_AUTHORIZED, REFUSED, HELPER_DID_NOT_ATTACH, LAUNCH_NOT_CONFIRMED, WIRELESS_DEBUGGING_SWITCHED_OFF }
 
 /**
  * The pure decision logic. The Android side ([HelperManager]) gathers [HelperFacts], asks here
@@ -88,8 +88,12 @@ class HelperMachine(private val backoffSeconds: List<Int> = listOf(2, 4, 8, 15, 
         return HelperDecision(HelperState.Starting, HelperAction.Launch)
     }
 
-    /** The helper was running and its binder died. Restart after a growing delay. */
-    fun helperDied(): HelperDecision = HelperDecision(HelperState.Died, HelperAction.RetryIn(nextDelayMs()), HelperFailure.HELPER_DIED)
+    /**
+     * The helper was running and its binder died. A paired phone goes to Starting and retries after
+     * a growing delay; it never goes back to pairing (only a real authentication failure does, see
+     * [launchFailed]).
+     */
+    fun helperDied(): HelperDecision = HelperDecision(HelperState.Starting, HelperAction.RetryIn(nextDelayMs()), HelperFailure.HELPER_DIED)
 
     fun launchFailed(error: LaunchError): HelperDecision = when (error) {
         LaunchError.NOT_AUTHORIZED ->
@@ -98,11 +102,11 @@ class HelperMachine(private val backoffSeconds: List<Int> = listOf(2, 4, 8, 15, 
             // We switched it on and Android switched it off again: a network it does not trust yet.
             HelperDecision(HelperState.NeedsWirelessDebugging, HelperAction.None, HelperFailure.NETWORK_NOT_TRUSTED)
         LaunchError.PORT_NOT_FOUND, LaunchError.NOT_LISTENING ->
-            HelperDecision(HelperState.Died, HelperAction.RetryIn(nextDelayMs()), HelperFailure.WIRELESS_DEBUGGING_UNREACHABLE)
+            HelperDecision(HelperState.Starting, HelperAction.RetryIn(nextDelayMs()), HelperFailure.WIRELESS_DEBUGGING_UNREACHABLE)
         LaunchError.REFUSED ->
-            HelperDecision(HelperState.Died, HelperAction.RetryIn(nextDelayMs()), HelperFailure.ADBD_REFUSED)
-        LaunchError.HELPER_DID_NOT_ATTACH ->
-            HelperDecision(HelperState.Died, HelperAction.RetryIn(nextDelayMs()), HelperFailure.HELPER_DIED)
+            HelperDecision(HelperState.Starting, HelperAction.RetryIn(nextDelayMs()), HelperFailure.ADBD_REFUSED)
+        LaunchError.HELPER_DID_NOT_ATTACH, LaunchError.LAUNCH_NOT_CONFIRMED ->
+            HelperDecision(HelperState.Starting, HelperAction.RetryIn(nextDelayMs()), HelperFailure.HELPER_DIED)
     }
 
     /** Something changed for the better (Wi-Fi came, user pressed retry): start with short delays again. */

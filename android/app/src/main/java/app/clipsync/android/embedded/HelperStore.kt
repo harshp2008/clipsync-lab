@@ -34,6 +34,11 @@ class HelperStore(context: Context) {
         get() = prefs.getBoolean("setup_done", false)
         set(value) = prefs.edit().putBoolean("setup_done", value).apply()
 
+    /** Furthest wizard step reached (ordinal). Only a hint: requirements are re-checked live. */
+    var wizardStep: Int
+        get() = prefs.getInt("wizard_step", 0)
+        set(value) = prefs.edit().putInt("wizard_step", value).apply()
+
     var paired: Boolean
         get() = prefs.getBoolean("paired", false)
         set(value) = prefs.edit().putBoolean("paired", value).apply()

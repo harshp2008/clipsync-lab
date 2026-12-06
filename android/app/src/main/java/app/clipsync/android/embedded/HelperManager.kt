@@ -54,6 +54,8 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
     @Volatile private var launchInProgress = false
     @Volatile private var active = false
     @Volatile private var startedAt = 0L
+    /** When an attached helper was last seen, or our start / last launch, whichever is later. */
+    @Volatile private var lastAttachProgressAt = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     fun addListener(l: () -> Unit) { listeners += l }
@@ -63,10 +65,15 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
 
     /** Start watching (SyncService start, wizard open). Safe to call again. */
     fun start() {
-        if (!enabled) return
+        if (!enabled) {
+            // B44: in Shizuku mode this manager is idle; do not keep reporting a stale Running.
+            if (state != HelperState.NotSetUp || failure != null) setState(HelperState.NotSetUp, null, "Shizuku mode")
+            return
+        }
         if (!active) {
             active = true
             startedAt = System.currentTimeMillis()
+            lastAttachProgressAt = startedAt
             HelperLink.addListener(this)
             registerNetworkCallback()
             main.postDelayed(keepalive, KEEPALIVE_CHECK_MS)
@@ -136,12 +143,14 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
     // --- HelperLink.Listener ---
 
     override fun onHelperAttached(helper: IClipHelper) {
+        lastAttachProgressAt = System.currentTimeMillis()
         evaluate("helper attached")
         notifyListeners()
     }
 
     override fun onHelperDetached() {
         if (!enabled) return
+        lastAttachProgressAt = System.currentTimeMillis()
         worker.execute {
             if (state == HelperState.Running) {
                 store.addError("helper died")
@@ -202,9 +211,15 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
                 return
             }
             val key = store.adbKey()
+            // Only an old helper that has not attached for longer than the attach timeout is killed;
+            // never one that is still starting or attached, and never the one the last attempt launched.
+            val killOld = !HelperLink.alive && System.currentTimeMillis() - lastAttachProgressAt > ATTACH_WAIT_MS
             val report = AdbConnection.connect("127.0.0.1", port, key, AdbTls.context(key)).use { adb ->
                 store.lastAdbConnect = System.currentTimeMillis()
-                HelperLauncher.parse(adb.shell(HelperLauncher.command(app.packageName, app.applicationInfo.sourceDir)))
+                lastAttachProgressAt = System.currentTimeMillis()
+                // Keeps the connection open until the shell ends: adbd kills the shell (and the
+                // launch) when we hang up early (B45).
+                HelperLauncher.launch(adb, HelperLauncher.command(app.packageName, app.applicationInfo.sourceDir, killOld))
             }
             store.lastGrantOk = report.granted
             store.authTimeoutMs = report.authTimeoutMs ?: AUTH_DEFAULT
@@ -212,6 +227,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
             // Wait for the helper to hand its binder over.
             val deadline = System.currentTimeMillis() + ATTACH_WAIT_MS
             while (!HelperLink.alive && System.currentTimeMillis() < deadline) Thread.sleep(200)
+            lastAttachProgressAt = System.currentTimeMillis()
             launchInProgress = false
             if (HelperLink.alive) {
                 store.setupDone = true
@@ -220,6 +236,10 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
                 store.addError("helper did not attach")
                 apply(machine.launchFailed(LaunchError.HELPER_DID_NOT_ATTACH), "no binder")
             }
+        } catch (e: HelperLauncher.LaunchFailed) {
+            launchInProgress = false
+            store.addError("launch: ${e.message}; output: ${e.output.replace("\n", " | ")}")
+            apply(machine.launchFailed(LaunchError.LAUNCH_NOT_CONFIRMED), "launch not confirmed")
         } catch (e: AdbException) {
             launchInProgress = false
             store.addError("adb: ${e.reason}")
@@ -317,7 +337,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
                     "build" to Build.DISPLAY,
                 ),
                 "helper" to listOf(
-                    "state" to state.name,
+                    "state" to if (enabled) state.name else "not used (old Shizuku app mode)",
                     "failure" to (failure?.name ?: "none"),
                     "warnings" to warnings().joinToString { it.name }.ifEmpty { "none" },
                     "restarts in a row" to machine.attempts.toString(),
