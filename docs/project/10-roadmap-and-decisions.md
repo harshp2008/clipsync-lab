@@ -30,6 +30,7 @@ and say why. Never delete history silently.
 | 18 | CC records every run as an experiment under `docs/experiments/` | Traceability | 13 |
 | 20 | The hub assigns each device an identity colour (palette index 0 to 5: purple, teal, coral, pink, crimson, brown) on first sight, forever; never blue, green, yellow or grey (2026-12-06, from the status-routing prompt; the names crimson and brown are CC's picks) | The UI reserves those four for the current device, the two lanes and the hub banner | `docs/design/status-protocol.md` |
 | 22 | Built-in helper (2026-12-06, from the embedded-helper prompt): clipsync starts its own `app_process` helper as shell through its own Wireless-debugging adb client (pairing + TLS connect); no Shizuku app, no root, no runtime adb library; Android 11+; Compose + Material 3 only for the wizard and diagnostics. The old Shizuku path stays behind "Use the old Shizuku app instead" until Harsh confirms | Shizuku needs a restart after every reboot; libraries were missing pairing or LGPL | `docs/design/embedded-helper.md` |
+| 23 | Launch fix decisions (2026-12-06, launch-fix run): the launch command goes first and `pm grant` after it; the client reads the shell to its end (15 s cap) and treats a missing `launched=1` as a failure; `pkill` only for a helper not attached within the attach timeout; a paired phone's dead helper stays in `Starting` and retries (`NeedsPairing` only for a real adbd authentication failure); the wizard resumes from live checks, the saved step only covers pages without a requirement; main screen shows plain "Helper running" with no set-up button, "Re-run setup" under Settings. UI look is a later prompt | B45 and the stuck-onboarding report from the first real run | 03, 09 |
 | 21 | Routing rules and pause live in a state file, not in `config.toml`; a rule is on by default; the sender sets an optional `to` list and the receiver also drops what it switched off (2026-12-06) | A UI changes them at run time; the hub is not trusted for this | `docs/design/status-protocol.md` |
 
 ## 2. Open (waiting on Harsh or on evidence)
@@ -70,7 +71,7 @@ and say why. Never delete history silently.
 6. Win11Clip: right-click "Send to devices" and Ctrl+Enter (`ignore-next` before paste is built).
 7. Files and contacts (Quick Share).
 8. Device-graph UI (panel).
-9. Self-contained helper (no Shizuku restart after reboot): **built 2026-12-06 on `feat/embedded-helper`** (not merged); helper process checked on the phone over USB; the app's own pairing/connect, wizard and boot need Harsh.
+9. Self-contained helper (no Shizuku restart after reboot): **built 2026-12-06 on `feat/embedded-helper`** (not merged); launch hang-up bug B45 fixed and the app's own wireless-debugging launch, auto-restart and force-stop resume seen on the phone 2026-12-06; helper process checked on the phone over USB; the app's own pairing/connect, wizard and boot need Harsh.
 10. Cleanup P7 (B6) and the auth fix (B4).
 11. Cross-OS later.
 

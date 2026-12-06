@@ -136,13 +136,24 @@ the flow the Shizuku app uses.
    `CLSE`. The command (built in `HelperLauncher`, all values are ours, no user text):
 
    ```
+   [pkill -f '^clipsync-helper';]            only when no helper has attached for > 10 s (B45)
+   (CLASSPATH='<our base.apk>' setsid /system/bin/app_process /system/bin
+     --nice-name=clipsync-helper app.clipsync.android.helper.HelperMain </dev/null >/dev/null 2>&1 &);
+   echo launched=1;
    pm grant app.clipsync.android android.permission.WRITE_SECURE_SETTINGS; echo grant=$?;
-   settings get global adb_allowed_connection_time; ...;
-   pkill -f '^clipsync-helper'; (CLASSPATH='<our base.apk>' setsid /system/bin/app_process /system/bin
-     --nice-name=clipsync-helper app.clipsync.android.helper.HelperMain <args> </dev/null >/dev/null 2>&1 &);
-   echo launched
+   echo authtime=$(settings get global adb_allowed_connection_time); echo tlsport=$(getprop service.adb.tls.port)
    ```
 
+   **The launch comes first and `pm grant` after it, and the client never hangs up early (B45,
+   found live 2026-12-06).** adbd kills the shell when the connection closes; `pm grant` is slow
+   (about a second), and the first version closed the connection about 0.3 s after the command
+   was accepted, so `app_process` never started. `HelperLauncher.launch` keeps the connection open
+   and reads until the shell ends (EOF) or 15 s; a missing `launched=1` is a failure
+   (`LaunchError.LAUNCH_NOT_CONFIRMED`) with the redacted output in Diagnostics. `pkill` is added
+   only when the app has had no attached helper for longer than the attach timeout, never for one
+   that is still starting or attached, and never for the one the previous attempt just launched.
+   A helper left running by a dead app process is given 3 s to hand its binder over before the
+   manager decides to launch (a second `start()` must not race it: seen on the phone, two helpers).
    No secret goes on this line (adbd logs `shell:` commands, see B32). `setsid` puts the helper in
    its own session so it survives the end of the shell stream. `pkill -x` does not work here: the
    kernel name (`comm`) of an `app_process` child stays `main`; only the command line carries
@@ -171,7 +182,26 @@ starts the new version.
   Success means our SPAKE2, label, HKDF, GCM nonces and framing match adb's. Our client uses the
   same pieces in the other role; client-vs-our-server is also tested.
 * Connect: a fake adbd in a JUnit test (CNXN, STLS, TLS, shell stream). This does **not** prove
-  the real adbd accepts us; only the phone can (needs-Harsh list).
+  the real adbd accepts us; only the phone can (needs-Harsh list). `LaunchShellTest` (B45): the
+  fake adbd answers slowly and proves the client does not hang up before the output ends; a
+  stream without `launched=1` and one that never ends both fail with a clear message and
+  redacted output.
+
+### 3.7 Manual check: early hang-up over USB (the B45 repro)
+
+Shows that adbd really kills the shell on a hang-up, which is why the client must wait. With
+the phone on USB (`$S` = serial, helper stopped with `adb -s $S shell "pkill -f '^clipsync-helper'"`
+and the app's service stopped so it does not relaunch), run the launch command (without
+`pkill`, with the real APK path from `pm path app.clipsync.android`) and hang up early:
+
+```
+timeout 0.12 adb -s $S shell "<launch command>"     # then: ps -A | grep clipsync-helper
+```
+
+Expected: hanging up after 0.05 s or 0.12 s leaves **no** helper (the old command order lost the
+launch because `pm grant` came first); with the launch first the helper survives even a short
+hang-up, and waiting for the command to finish always starts it. (Seen 2026-12-06 by Harsh's
+chat session with the old order. Not re-run by this run: the live check used the app itself.)
 
 ## 4. Boot and auto-restart on a phone without root
 
@@ -186,7 +216,7 @@ Facts from AOSP `AdbService.java` / `AdbDebuggingManager.java` (frameworks/base 
 | Wi-Fi change / roaming | If Wi-Fi turns off or the **BSSID changes** (also between two access points of one mesh network), Android switches Wireless debugging off | The running helper is not affected (adbd itself keeps running). The app only needs adb again if the helper dies; it then switches it on again (trusted network: no dialog) |
 | Boot | `RECEIVE_BOOT_COMPLETED` starts `SyncService` (foreground, type `connectedDevice`, allowed from boot even on Android 15). The service runs the helper state machine | A **force-stopped** app gets no boot broadcast until it is opened once (Android rule). The wizard says this |
 | No Wi-Fi at boot | The state is `NeedsWifi`; a `ConnectivityManager` callback re-checks when Wi-Fi arrives and then starts the helper | Phone-to-laptop is off until Wi-Fi; laptop-to-phone is not affected |
-| Helper died | Binder death -> state `Died` -> restart with back-off 2, 4, 8, 15, 30, 60 s (then every 60 s) through adb | Needs Wi-Fi + Wireless debugging on (the app switches it on) |
+| Helper died | Binder death -> state `Starting` (failure `HELPER_DIED`) -> restart with back-off 2, 4, 8, 15, 30, 60 s (then every 60 s) through adb | Needs Wi-Fi + Wireless debugging on (the app switches it on) |
 | adb authorisation timeout | Android revokes a paired key not used for 7 days (setting `adb_allowed_connection_time`, default 604800000 ms; 0 = never). On this phone (en-GB) the developer option is **"Disable adb authorisation timeout"** (read from the A55's `SecSettings.apk` strings, 2026-12-06). It is currently **on** (value 0) | The adb session reads the value; if it is not 0 the app shows a warning with the exact option name. The app also reconnects once a day while Wireless debugging is on, which refreshes the key's last-use time. If revoked: state `NeedsPairing`, reason `AUTH_REVOKED` |
 | Battery | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (system dialog) plus the Samsung list: Settings > Battery > Background usage limits > **Never sleeping apps** (path from One UI docs; the string was not in `SecSettings.apk`, it lives in Samsung's battery app; not verified on this phone) | Wizard step with the system prompt and a button to the app's battery page |
 | Notifications | `POST_NOTIFICATIONS` (Android 13+) | Needed for the pairing-code reply and for the status notification. Without it pairing cannot be done from the shade; the wizard asks first |
@@ -239,7 +269,9 @@ standby and "Put unused apps to sleep" can stop a background app; the en-GB stri
   added only for the wizard and the diagnostics screen; the adb client and helper are small.
   Turning on R8 for release is the obvious fix and is listed as an open item, not done here.
 * States (`HelperState`): `NotSetUp`, `NeedsDeveloperOptions`, `NeedsWirelessDebugging`, `NeedsWifi`,
-  `NeedsPairing`, `Pairing`, `Starting`, `Running`, `Died` (auto-restart with back-off), `Unsupported`.
+  `NeedsPairing`, `Pairing`, `Starting`, `Running`, `Died` (no longer produced: a dead or failed helper of a paired phone stays in `Starting` with its failure and retries with back-off), `Unsupported`.
+  `NeedsPairing` comes only from a phone that is not paired or a real authentication failure from adbd (`NOT_AUTHORIZED`: TLS refused, or closed right after TLS).
+* Wizard resume (`WizardResume`): the saved step only covers pages without a requirement (welcome, the two "why we ask" pages, a skipped battery step). Every requirement is re-checked live (notifications, developer options and USB debugging, Wi-Fi, paired key present, helper alive); the wizard opens at the first step not actually done. "Re-run setup" opens at the welcome page. The main screen shows plain text "Helper running" with no set-up button once the helper runs; "Re-run setup", "Restart helper" and "Diagnostics" are under Settings.
 * Failure reasons (`HelperFailure`), each with a plain sentence, why it matters and one action:
   developer options off; Wireless debugging off; network not trusted; Wi-Fi off; wrong or expired
   pairing code; pairing timeout; pairing service not found; adbd refused; authorisation revoked;

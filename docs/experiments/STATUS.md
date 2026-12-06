@@ -20,6 +20,8 @@ Last updated: 2026-12-06 by `2026-12-06-embedded-helper.md` (branch `feat/embedd
 * Kotlin 94 tests: 92 passed, 2 skipped. Python (no Python change): 3.12 635 passed + 1 error x3; 3.13 628 passed, 6 skipped, 1 failed, 1 error x3, all B41 (live daemon writes the real state dir; not stopped, as asked).
 * APK (no minify): debug 4.09 -> 26.99 MB, release 3.40 -> 21.64 MB (Compose).
 
+* 2026-12-06 Helper launch fix (`2026-12-06-helper-launch-fix.md`): B45 (our hang-up killed the launch shell) fixed, B44 fixed, B46 found and fixed; wizard resumes from live checks; main screen plain "Helper running". Kotlin 107 tests: 105 passed, 2 skipped. On the phone: kill -> back in about 3 s over Wireless debugging, no Died loop for 2+ min, force-stop resumes with one helper, a copied string reached the laptop.
+
 **To do (needs Harsh, 6 steps in the record):** wizard + pairing on the phone, check Running and a real copy
 (unlocked), one reboot, "Always allow" on a new network, report. **Untested:** the app's own pairing/connect
 against the phone's adbd, the wizard on screen, boot, Android 11 to 15. Then: R8 for release, B44, decide the merge.

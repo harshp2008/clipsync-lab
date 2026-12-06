@@ -95,6 +95,11 @@ If you cannot point to a record for a VERIFIED claim, downgrade it.
 * Phone facts (A55, One UI 8.0.5): the option name "Disable adb authorisation timeout" comes from the en-GB strings in the phone's `SecSettings.apk`; the setting value from `settings get`. The "Never sleeping apps" path is from One UI documentation, **not** seen on this phone.
 * The Android 11 to 15 table is from source and documentation, not from devices.
 
+## 4d. 2026-12-06 launch-fix run
+
+* Source: the pasted prompt "CC-clipsync-helper-launch-fix" (Harsh, from chat Claude's live finding), run by Sonnet 5.5. Record `docs/experiments/2026-12-06-helper-launch-fix.md`.
+* B45 evidence (hang-up after 0.05 s / 0.12 s leaves no helper; logcat "WIFI TLS disconnect" 0.27 s after "adbd service requested") is chat Claude's, reported in the prompt. This run did not re-run the USB repro; it verified the fix with the app itself on the phone.
+
 ## 5. Known gaps in provenance
 
 * Test counts for older branches are quoted from their run records, not re-run for this handbook.

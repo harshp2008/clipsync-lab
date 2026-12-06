@@ -117,3 +117,6 @@ The run left the laptop daemon running as the transient user unit `clipsync-daem
 9. Built-in helper (`feat/embedded-helper`): the 6-step needs-Harsh list in
    `docs/experiments/2026-12-06-embedded-helper.md` (wizard + pairing, check Running, one reboot,
    "Always allow" on a new network, report or switch back to Shizuku). Then decide the merge.
+   2026-12-06 launch-fix run (`2026-12-06-helper-launch-fix.md`): the app's own Wireless-debugging launch,
+   auto-restart after a kill and force-stop resume are now **seen on the phone** (already paired); the
+   wizard UI, a fresh pairing, reboot and a new network are still not.
