@@ -34,9 +34,9 @@ the tokens). The relay needs no `e2e_key`. Keep the token readable by the
 mkdir -p ~/.config/clipsync ~/.config/systemd/user
 cp examples/member-laptop.toml ~/.config/clipsync/member-laptop.toml
 # edit the tokens/key/addresses, then:
-cp deploy/clipsync-member.service ~/.config/systemd/user/
+sed "s|@REPO_DIR@|$PWD|" deploy/clipsync-member.service > ~/.config/systemd/user/clipsync-daemon.service
 systemctl --user daemon-reload
-systemctl --user enable --now clipsync-member.service
+systemctl --user enable --now clipsync-daemon.service
 ```
 
 The daemon refuses to start while any `CHANGE-ME` placeholder remains. Secrets live

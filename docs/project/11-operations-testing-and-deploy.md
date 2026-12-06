@@ -81,13 +81,28 @@ backup, and in the running ruleset; B35). The dry run is still the default.
 
 ### Laptop member (user unit)
 
+The template is `deploy/clipsync-member.service`; it is installed as `clipsync-daemon.service`.
+The config is `~/.config/clipsync/member-laptop.toml` (0600). From the checkout:
+
 ```bash
-mkdir -p ~/.config/clipsync ~/.config/systemd/user
-cp deploy/clipsync-member.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now clipsync-member.service
+mkdir -p ~/.config/systemd/user
+sed "s|@REPO_DIR@|$PWD|" deploy/clipsync-member.service > ~/.config/systemd/user/clipsync-daemon.service
+systemd-analyze --user verify ~/.config/systemd/user/clipsync-daemon.service
+systemctl --user daemon-reload && systemctl --user enable --now clipsync-daemon
 ```
 
-It runs as the user (it needs the Wayland/X clipboard). The unit assumes `~/clipsync-lab`; edit the path.
+Rollback (removes the autostart; the config and state stay):
+
+```bash
+systemctl --user disable --now clipsync-daemon
+rm ~/.config/systemd/user/clipsync-daemon.service
+systemctl --user daemon-reload
+```
+
+The unit runs whatever is checked out in the repo directory. With lingering on, it starts at boot
+and waits until the desktop session publishes `DISPLAY`, then restarts once into the daemon. It
+stops at logout and starts at the next login. Exit 2 (config) and 3 (port taken) are not restarted.
+A reboot test is pending (2026-12-07).
 
 ### Phone
 
@@ -104,8 +119,8 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 635 passed, three consecutive runs (2026-12-06, `feat/status-routing` at `946ec9c`); one more on the merged tree `3393f11` with the daemon stopped. With the live daemon running the suite fails its state-isolation guard (B41) |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 629 passed, 6 skipped, three runs (2026-12-06, `946ec9c`). The 6 skips are B17's real-pixel tests (need Pillow) |
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 636 passed x3 (2026-12-07, daemon running) |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 630 passed, 6 skipped (B17, no Pillow) x3 (2026-12-07, daemon running) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
 | Kotlin | `./android/gradlew -p android testDebugUnitTest` | 52 tests: 51 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |

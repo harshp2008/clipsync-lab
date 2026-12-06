@@ -100,7 +100,8 @@ images (PNG both ways, GIF stays GIF, phone WebP arrives as PNG); hub kill, fail
 of the re-copy run). Details and the one unexplained miss: `docs/experiments/2026-12-05-overnight-run.md`.
 Hub on the laptop, port 48765, throwaway token and key in `~/.config/clipsync/phone-test.*`.
 The run left the laptop daemon running as the transient user unit `clipsync-daemon`
-(`systemctl --user stop clipsync-daemon`; it does not survive logout or reboot).
+(`systemctl --user stop clipsync-daemon`; it does not survive logout or reboot). Superseded 2026-12-07:
+it is now a persistent, enabled user unit (see `11`); a reboot test is pending.
 
 ## 6. What Harsh still owes (manual checks)
 

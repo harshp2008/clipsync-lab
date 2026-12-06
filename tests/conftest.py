@@ -13,15 +13,14 @@ temporary directory for the whole session.  Production code resolves its default
 state directory as ``$XDG_STATE_HOME/meshcore`` (or ``~/.local/state/meshcore``), so
 without this redirect every test that builds a ``MeshConfig`` without an explicit
 ``state_dir`` writes ``last_good.json`` into the developer's real home.  At the end of
-the session the fixture compares a stat-only snapshot of the *real* state directory
-and fails the session if anything was created, removed, or changed.  File contents
-are never read.
+the session the fixture fails if this process wrote anything under the *real* state
+directory (``tests/state_guard.py``).  Writes by others, such as a running daemon, are
+not counted.
 """
 
 from __future__ import annotations
 
 import faulthandler
-import json
 import logging
 import os
 import shutil
@@ -30,6 +29,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
+
+from tests.state_guard import WriteGuard
 
 # Captured at import time, before the fixture rewrites HOME / XDG_*.
 _REAL_HOME = Path(os.path.expanduser("~"))
@@ -43,35 +44,8 @@ def _real_state_dir() -> Path:
     return _REAL_HOME / ".local" / "state" / "meshcore"
 
 
-def _state_snapshot(root: Path) -> dict[str, object]:
-    """Return a stat-only snapshot of ``root`` (names, mtimes, sizes; no contents)."""
-    if not root.exists():
-        return {"exists": False, "entries": {}}
-    entries: dict[str, list[int]] = {}
-    for path in [root, *root.rglob("*")]:
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        rel = "." if path == root else str(path.relative_to(root))
-        entries[rel] = [stat.st_mtime_ns, stat.st_size, stat.st_mode]
-    return {"exists": True, "entries": entries}
-
-
-def _describe_change(before: dict, after: dict) -> str:
-    before_entries = before.get("entries", {})
-    after_entries = after.get("entries", {})
-    added = sorted(set(after_entries) - set(before_entries))
-    removed = sorted(set(before_entries) - set(after_entries))
-    changed = sorted(
-        name
-        for name in set(before_entries) & set(after_entries)
-        if before_entries[name] != after_entries[name]
-    )
-    return (
-        "the real state directory changed during the test session: "
-        f"added={added}, removed={removed}, modified={changed}"
-    )
+# Installed at import so that writes during collection are caught too.
+REAL_STATE_GUARD = WriteGuard(_real_state_dir())
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -87,10 +61,7 @@ def _quiet_websockets_logger():
 
 @pytest.fixture(scope="session", autouse=True)
 def _hermetic_xdg_state():
-    """Redirect HOME and XDG_* to a temp dir; fail if the real state dir changes."""
-    real_state_dir = _real_state_dir()
-    before = _state_snapshot(real_state_dir)
-
+    """Redirect HOME and XDG_* to a temp dir; fail if the tests write the real state dir."""
     root = Path(tempfile.mkdtemp(prefix="clipsync-hermetic-"))
     home = root / "home"
     state = root / "state"
@@ -111,14 +82,9 @@ def _hermetic_xdg_state():
         # Empty means "use the default": never a real daemon's socket.
         "CLIPSYNC_CONTROL_SOCKET": "",
     }
-    baseline_file = root / "real-state-baseline.json"
-    baseline_file.write_text(json.dumps(before), encoding="utf-8")
-
     saved = {key: os.environ.get(key) for key in hermetic_env}
-    previous_baseline = os.environ.get("CLIPSYNC_REAL_STATE_BASELINE")
     previous_root = os.environ.get("CLIPSYNC_HERMETIC_ROOT")
     os.environ.update(hermetic_env)
-    os.environ["CLIPSYNC_REAL_STATE_BASELINE"] = str(baseline_file)
     os.environ["CLIPSYNC_HERMETIC_ROOT"] = str(root)
 
     try:
@@ -129,19 +95,14 @@ def _hermetic_xdg_state():
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
-        if previous_baseline is None:
-            os.environ.pop("CLIPSYNC_REAL_STATE_BASELINE", None)
-        else:
-            os.environ["CLIPSYNC_REAL_STATE_BASELINE"] = previous_baseline
         if previous_root is None:
             os.environ.pop("CLIPSYNC_HERMETIC_ROOT", None)
         else:
             os.environ["CLIPSYNC_HERMETIC_ROOT"] = previous_root
         shutil.rmtree(root, ignore_errors=True)
-        after = _state_snapshot(real_state_dir)
-        if after != before:
+        if REAL_STATE_GUARD.writes:
             pytest.fail(
-                _describe_change(before, after) + f" ({real_state_dir})",
+                f"the tests wrote the real state directory: {REAL_STATE_GUARD.writes}",
                 pytrace=False,
             )
 

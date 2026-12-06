@@ -8,45 +8,14 @@ caller's HOME.  See ``tests/conftest.py`` for the session-wide redirect.
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+from tests.state_guard import WriteGuard
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-# Captured at import (collection) time, before the session fixture rewrites HOME/XDG.
-_REAL_HOME = Path(os.path.expanduser("~"))
-_REAL_XDG_STATE_HOME = os.environ.get("XDG_STATE_HOME", "").strip()
-
-
-def _real_state_dir() -> Path:
-    if _REAL_XDG_STATE_HOME:
-        return Path(_REAL_XDG_STATE_HOME).expanduser() / "meshcore"
-    return _REAL_HOME / ".local" / "state" / "meshcore"
-
-
-_REAL_STATE_DIR = _real_state_dir()
-
-
-def _snapshot(root: Path) -> dict[str, object]:
-    """Stat-only snapshot: names, mtimes, sizes.  Never reads file contents."""
-    if not root.exists():
-        return {"exists": False, "entries": {}}
-    entries: dict[str, list[int]] = {}
-    for path in [root, *root.rglob("*")]:
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        rel = "." if path == root else str(path.relative_to(root))
-        entries[rel] = [stat.st_mtime_ns, stat.st_size, stat.st_mode]
-    return {"exists": True, "entries": entries}
-
-
-_BASELINE_AT_IMPORT = _snapshot(_REAL_STATE_DIR)
-
 
 _POISONED_NODE_SCRIPT = r'''
 """Start/stop a node with writes outside the allowed temp dir made fatal."""
@@ -179,15 +148,33 @@ def test_default_state_writes_cannot_escape_the_temp_dir(tmp_path: Path) -> None
     assert list(poisoned_home.rglob("*")) == [], "node wrote under the poisoned HOME"
 
 
-def test_real_state_dir_is_untouched_by_the_whole_suite() -> None:
-    baseline_path = os.environ.get("CLIPSYNC_REAL_STATE_BASELINE")
-    if baseline_path:
-        before = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
-    else:  # standalone invocation of this file
-        before = _BASELINE_AT_IMPORT
+def test_the_suite_has_not_written_the_real_state_dir(request) -> None:
+    plugins = request.config.pluginmanager.get_plugins()
+    conftest = next(p for p in plugins if hasattr(p, "REAL_STATE_GUARD"))
+    assert conftest.REAL_STATE_GUARD.writes == []
 
-    after = _snapshot(_REAL_STATE_DIR)
-    assert after == before, (
-        f"the suite changed the real state directory {_REAL_STATE_DIR}: "
-        f"before={before}, after={after}"
-    )
+
+def test_guard_catches_a_real_write_and_ignores_other_processes(tmp_path: Path) -> None:
+    stand_in = tmp_path / "meshcore"
+    stand_in.mkdir()
+    guard = WriteGuard(stand_in)
+    try:
+        # Another process (like the live daemon) writing there is not our write.
+        other = "import sys; open(sys.argv[1], 'w').close()"
+        subprocess.run([sys.executable, "-c", other, str(stand_in / "theirs")], check=True)
+        (stand_in / "theirs").read_bytes()
+        assert guard.writes == []
+
+        (stand_in / "deliberate.json").write_text("{}", encoding="utf-8")
+        assert any("deliberate.json" in entry for entry in guard.writes)
+
+        for change in (
+            lambda: os.replace(stand_in / "deliberate.json", stand_in / "renamed.json"),
+            lambda: (stand_in / "renamed.json").unlink(),
+            lambda: (stand_in / "subdir").mkdir(),
+        ):
+            seen = len(guard.writes)
+            change()
+            assert len(guard.writes) > seen
+    finally:
+        guard.close()
