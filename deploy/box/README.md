@@ -27,8 +27,10 @@ Two more things it does (B35), both safe to repeat:
   file: that file starts with `flush ruleset`, which would also remove rules other programs
   added. If the rule is already there it does nothing. `--uninstall` leaves the rule in place.
 * **No wait for `network-online.target`.** The hub binds the tailnet address, which exists once
-  `tailscaled` is up, so the unit gets a drop-in (`tailnet.conf`) that clears the
-  `After=`/`Wants=network-online.target` of the shipped unit, orders it `After=tailscaled.service`
+  `tailscaled` is up, so the installed copy of the unit is the shipped one **without** its
+  `After=`/`Wants=network-online.target` lines (B36: an empty `After=` in a drop-in does not
+  remove them on systemd 257, which the box runs; the first version of this step used that and
+  its own check caught it). A drop-in (`tailnet.conf`) orders it `After=tailscaled.service`
   and runs `wait_for_address.py` (up to 60 s) before the hub starts (B33). The install check
   prints `PASS the unit does not wait for network-online.target`.
 
