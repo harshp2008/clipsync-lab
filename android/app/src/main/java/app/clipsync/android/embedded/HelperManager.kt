@@ -165,6 +165,14 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
 
     private fun step(reason: String) {
         if (!enabled) return
+        // A helper left running by a dead app process hands its binder over within about 2 s of
+        // our start. Until then never decide to launch (a second start() call, a retry or the
+        // network callback must not race it, or two helpers end up running).
+        val settle = startedAt + FIRST_LOOK_MS - System.currentTimeMillis()
+        if (settle > 0 && store.paired && !HelperLink.alive && !launchInProgress) {
+            main.postDelayed({ evaluate("$reason (after first look)") }, settle + 200)
+            return
+        }
         apply(machine.evaluate(facts()), reason)
     }
 
