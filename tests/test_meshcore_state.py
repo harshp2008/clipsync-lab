@@ -314,7 +314,7 @@ def test_daemon_mesh_wiring_selection(monkeypatch: pytest.MonkeyPatch, tmp_path)
 
     captured: list[tuple[object, object]] = []
 
-    def fake_daemon_init(self, config, *, clipboard, transport, codec=None, backoff=None):
+    def fake_daemon_init(self, config, *, clipboard, transport, codec=None, backoff=None, **_more):
         captured.append((transport, codec))
         self._config = config
         self._clipboard = clipboard

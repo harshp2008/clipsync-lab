@@ -8,7 +8,7 @@ from typing import Any, Iterable
 import urllib.parse
 
 from meshcore.addressing import Address
-from meshcore.messages import Hello
+from meshcore.messages import HELLO_KINDS, Hello
 
 DEFAULT_MAX_FRAME_BYTES: int = 4 * ((8 * 1024 * 1024 + 2) // 3) + 8192
 GROUP_DEFAULT: str = "default"
@@ -145,6 +145,7 @@ class MeshConfig:
     perm: int | None = None
     temp_rank: int | None = None
     will_hub: bool = True
+    kind: str | None = None  # "phone" | "laptop" | "relay" | "other"; sent in the hello
     group_id: str = GROUP_DEFAULT
     e2e_key: str | None = None
     allow_insecure: bool = False
@@ -175,6 +176,8 @@ class MeshConfig:
         _validate_non_negative_int(self.temp_rank, "temp_rank")
         if not isinstance(self.will_hub, bool):
             raise ValueError(f"will_hub must be a bool, got {self.will_hub!r}")
+        if self.kind is not None and self.kind not in HELLO_KINDS:
+            raise ValueError(f"kind must be one of {HELLO_KINDS} or None, got {self.kind!r}")
 
         _validate_non_empty_str(self.group_id, "group_id")
         if self.e2e_key is not None:
@@ -275,4 +278,5 @@ class MeshConfig:
             temp_rank=self.temp_rank,
             will_hub=self.will_hub,
             group_id=self.group_id,
+            kind=self.kind,
         )

@@ -10,11 +10,17 @@ throwaway test values.)
 
     python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial SERIAL
     python3 scripts/phone_configure.py ... --check     # show the non-secret values only
+
+With ``--fallback-config`` (the laptop's own TOML) the phone gets two addresses, the first
+config's hub first and the fallback's second.  The app's ``urls`` already takes several
+addresses and cycles through them, so it reaches the laptop when the box is away.  The
+fallback must be in the same group with the same token and key.
 """
 
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import shlex
 import subprocess
 import sys
@@ -28,11 +34,24 @@ from clipsync.config import ConfigError, load_config  # noqa: E402
 ACTIVITY = "app.clipsync.android/.DebugConfigActivity"
 
 
+def _reachable_address(bind: str) -> bool:
+    """True for an address another device can connect to (not wildcard, not loopback)."""
+    try:
+        address = ipaddress.ip_address(bind)
+    except ValueError:
+        return bool(bind) and bind.lower() != "localhost"
+    return not (address.is_unspecified or address.is_loopback)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", help="the laptop daemon's TOML file")
     parser.add_argument("--serial", help="adb device serial")
     parser.add_argument("--device-id", default="phone", help="the phone's device id")
+    parser.add_argument(
+        "--fallback-config",
+        help="a second daemon TOML (the laptop's): its address is sent after the first one",
+    )
     parser.add_argument("--check", action="store_true", help="do not touch the phone")
     args = parser.parse_args(argv)
 
@@ -46,13 +65,40 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     url = f"ws://{config.bind}:{config.port}/"
-    print(f"hub {url}, group {config.group_id}, device id {args.device_id}")
+    urls = [url]
+    if args.fallback_config:
+        try:
+            fallback = load_config(str(Path(args.fallback_config).expanduser()))
+        except ConfigError as exc:
+            print(f"fallback config error: {exc}", file=sys.stderr)
+            return 2
+        if not (fallback.bind and fallback.port):
+            print("the fallback config needs bind and port", file=sys.stderr)
+            return 2
+        if not _reachable_address(fallback.bind):
+            print(
+                f"the fallback address {fallback.bind} is not reachable from a phone "
+                "(use the laptop's tailnet address)",
+                file=sys.stderr,
+            )
+            return 2
+        if (fallback.group_id, fallback.token, fallback.e2e_key) != (
+            config.group_id,
+            config.token,
+            config.e2e_key,
+        ):
+            print("the fallback config must have the same group, token and e2e_key", file=sys.stderr)
+            return 2
+        fallback_url = f"ws://{fallback.bind}:{fallback.port}/"
+        if fallback_url != url:
+            urls.append(fallback_url)
+    print(f"hub {' then '.join(urls)}, group {config.group_id}, device id {args.device_id}")
     if args.check:
         print("token and e2e_key are present (not shown)")
         return 0
 
     extras = {
-        "urls": url,
+        "urls": ",".join(urls),
         "token": config.token,
         "e2e_key": config.e2e_key,
         "device_id": args.device_id,

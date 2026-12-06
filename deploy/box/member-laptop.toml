@@ -4,6 +4,7 @@
 
 device_id = "laptop"
 name = "Laptop"
+kind = "laptop"
 group_id = "family-a"
 perm = 0
 token = "CHANGE-ME-token-family-a"

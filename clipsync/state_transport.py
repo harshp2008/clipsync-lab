@@ -56,10 +56,23 @@ class MeshStateTransport:
         """Stop the underlying Node."""
         self._node.stop()
 
-    def send(self, frame: bytes | bytearray | memoryview) -> None:
-        """Publish a state frame via the Node, mapping NodeError to FrameTooLarge or TransportError."""
+    # The engine passes ``to`` and ``mime`` only to a transport that says it takes them.
+    accepts_meta = True
+
+    def send(
+        self,
+        frame: bytes | bytearray | memoryview,
+        *,
+        to: list[str] | None = None,
+        mime: str | None = None,
+    ) -> None:
+        """Publish a state frame via the Node, mapping NodeError to FrameTooLarge or TransportError.
+
+        ``to`` addresses the clip to those device ids (``None``: everyone) and ``mime`` is
+        its content type; both travel in the clear header, never the content.
+        """
         try:
-            self._node.publish_state(self._key, frame)
+            self._node.publish_state(self._key, frame, to=to, mime=mime)
         except NodeError as exc:
             msg = str(exc)
             if "too large" in msg.lower():

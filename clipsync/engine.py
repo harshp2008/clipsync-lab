@@ -26,6 +26,14 @@ Copying always syncs, even an old item again.  A changed clipboard is *not* sent
 * ``off``: neither; only the echo prevention above applies.
 
 :meth:`SyncEngine.send_now` bypasses all of them.
+
+Routing rules and pause (``clipsync/rules.py``)
+-----------------------------------------------
+With a :class:`~clipsync.rules.Rules` object the engine also: sends nothing and ignores
+everything incoming while paused (a clipboard change made while paused is never sent,
+not even after the pause ends); drops a received clip whose sender has ``receive_from``
+off, whatever the hub did; and addresses a sent clip (``to``) to the known devices whose
+``send_to`` is on, when at least one is off.
 """
 
 from __future__ import annotations
@@ -34,10 +42,11 @@ import logging
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
-from typing import Callable, Deque
+from typing import Callable, Deque, Iterable
 
 from .clipboard import CLIPBOARD_FAILURES, ClipboardBackend
 from .crypto import Codec, CryptoError
+from .rules import Rules
 from .protocol import (
     ClipMessage,
     ClipPayload,
@@ -78,6 +87,14 @@ class SyncStats:
     clipboard_errors: int = 0
     queued: int = 0
     suppressed: int = 0
+    dropped_rule: int = 0  # receive_from off for the sender
+    dropped_paused: int = 0  # received while paused
+
+
+class _Frame(bytes):
+    """An outbox frame that remembers its content type, for the status feed."""
+
+    mime: str | None = None
 
 
 class SyncEngine:
@@ -98,6 +115,8 @@ class SyncEngine:
         ignore_next_window: float = 3.0,
         memory_size: int = 1000,
         monotonic: Callable[[], float] = time.monotonic,
+        rules: Rules | None = None,
+        known_ids: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         if not isinstance(device_id, str) or not device_id.strip():
             raise ValueError("device_id must be a non-empty string")
@@ -115,6 +134,8 @@ class SyncEngine:
             raise ValueError("memory_size must be >= 1")
 
         self.device_id = device_id
+        self.rules = rules
+        self._known_ids = known_ids
         self._clipboard = clipboard
         self._transport = transport
         self._codec = codec
@@ -166,10 +187,20 @@ class SyncEngine:
     def flush_outbox(self, stats: SyncStats | None = None) -> int:
         """Try to send queued frames in order; stop at the first transport error."""
         stats = stats if stats is not None else SyncStats()
+        if self._paused():
+            stats.queued = len(self._outbox)
+            return 0
         while self._outbox:
             frame = self._outbox[0]
+            to = self._targets()
+            if to is not None and not to:
+                # Every known device is switched off for sending: nobody gets this clip.
+                self._outbox.popleft()
+                stats.suppressed += 1
+                logger.info("clipboard change not sent: sending is off for every known device")
+                continue
             try:
-                self._transport.send(frame)
+                self._send(frame, to)
             except FrameTooLarge:
                 self._outbox.popleft()
                 stats.rejected_too_large += 1
@@ -181,6 +212,29 @@ class SyncEngine:
             stats.sent += 1
         stats.queued = len(self._outbox)
         return stats.sent
+
+    def _paused(self) -> bool:
+        return self.rules is not None and self.rules.paused
+
+    def _targets(self) -> list[str] | None:
+        """The ``to`` list for a clip being sent now; ``None`` means everyone."""
+        if self.rules is None:
+            return None
+        known = [i for i in (self._known_ids() if self._known_ids else ()) if i != self.device_id]
+        return self.rules.send_targets(known)
+
+    def _send(self, frame: bytes, to: list[str] | None) -> None:
+        # Only a transport that can address a clip takes ``to``; others send to everyone.
+        if getattr(self._transport, "accepts_meta", False):
+            self._transport.send(frame, to=to, mime=getattr(frame, "mime", None))  # type: ignore[call-arg]
+        else:
+            self._transport.send(frame)
+
+    def clear_outbox(self) -> int:
+        """Forget clips that are queued but not sent yet (used when pausing)."""
+        dropped = len(self._outbox)
+        self._outbox.clear()
+        return dropped
 
     def arm_ignore_next(self, *, flush: bool = True) -> None:
         """Do not send the next clipboard change, if it comes within the window.
@@ -198,8 +252,10 @@ class SyncEngine:
         """Send what is on the clipboard, whatever the suppression rules say.
 
         Returns ``"sent"``, ``"empty"``, ``"read_error"``,
-        ``"too_large"`` or ``"queued"`` (the transport refused; it is retried).
+        ``"too_large"``, ``"paused"`` or ``"queued"`` (the transport refused; it is retried).
         """
+        if self._paused():
+            return "paused"
         try:
             payload = self._clipboard.read()
         except PayloadTooLarge:
@@ -229,6 +285,9 @@ class SyncEngine:
 
     # -- receive path ---------------------------------------------------------
     def _handle_frame(self, frame: bytes, stats: SyncStats) -> None:
+        if self._paused():
+            stats.dropped_paused += 1
+            return
         if self._codec is not None:
             try:
                 frame = self._codec.decrypt(frame)
@@ -246,6 +305,11 @@ class SyncEngine:
 
         if msg.origin == self.device_id:
             stats.dropped_loop += 1
+            return
+
+        if self.rules is not None and not self.rules.receive_allowed(msg.origin):
+            # Receiving from this device is off: dropped here, whatever the hub forwarded.
+            stats.dropped_rule += 1
             return
 
         last = self._last_seq.get(msg.origin)
@@ -304,6 +368,13 @@ class SyncEngine:
         if content_hash == self._last_local_hash:
             return  # unchanged, or the echo of a payload we just applied
 
+        if self._paused():
+            # Seen, never sent: not now and not when the pause ends.
+            self._last_local_hash = content_hash
+            stats.suppressed += 1
+            logger.info("clipboard change not sent: paused")
+            return
+
         reason = self._suppression(content_hash)
         if reason is not None:
             self._last_local_hash = content_hash
@@ -333,6 +404,9 @@ class SyncEngine:
         frame = encode_frame(msg)
         if self._codec is not None:
             frame = self._codec.encrypt(frame)
+        tagged = _Frame(frame)
+        tagged.mime = payload.mime
+        frame = tagged
         if len(self._outbox) >= self._max_outbox:
             self._outbox.popleft()
             self._overflow_dropped += 1

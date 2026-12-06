@@ -145,7 +145,7 @@ reach the hub.
    `chmod 600`, fill it with the same two values. With the phone on USB and Shizuku running:
 
    ```bash
-   cd "$HOME/Documents/GITHUB PROJECTS/clipsync-lab" && python3 scripts/phone_configure.py ~/.config/clipsync/phone-box.toml --serial RZCX809Y0FT
+   cd "$HOME/Documents/GITHUB PROJECTS/clipsync-lab" && python3 scripts/phone_configure.py ~/.config/clipsync/phone-box.toml --fallback-config ~/.config/clipsync/member-laptop.toml --serial RZCX809Y0FT
    ```
 
 4. Check text both ways. Then make the laptop daemon permanent with
@@ -154,5 +154,9 @@ reach the hub.
    `phone-test.toml`.
 
 The laptop config keeps the laptop as a stand-in hub on its tailnet address (100.78.225.111)
-when the box is away. The phone is given only the box address, so it does not follow the
-laptop in that case.
+when the box is away. With `--fallback-config` the phone is given both addresses, the box
+first and the laptop second (`ws://100.102.147.28:48765/,ws://100.78.225.111:48765/`). The
+app's debug `urls` accepts several addresses separated by whitespace or commas and tries them
+in turn, so the phone follows the laptop when the box is away and goes back to the box first
+when it can. The script refuses a fallback that is on `0.0.0.0` or loopback, or that has a
+different group, token or key.

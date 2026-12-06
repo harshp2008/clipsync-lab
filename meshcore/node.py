@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import re
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 import urllib.parse
 
 from meshcore.addressing import (
@@ -41,9 +42,15 @@ from meshcore.link import Link, LinkError, probe_hub
 from meshcore.messages import (
     Hello,
     STATE_MAGIC,
-    decode_state_frame,
+    decode_state_frame_ex,
     encode_state_frame,
     encode_state_sync,
+)
+from meshcore.status import (
+    ROLE_DEVICE_HUB,
+    ROLE_RELAY,
+    KnownDevices,
+    encode_status_sub,
 )
 
 __all__ = ["Node", "NodeError"]
@@ -114,6 +121,23 @@ class Node:
         )
         self._last_good: LastGoodStore = LastGoodStore(state_dir / "last_good.json")
         self._discovery: Discovery | None = None
+
+        # Status feed: the devices this group has seen (with their colours), kept on
+        # disk. A member keeps a copy of what the hub tells it, so that if it becomes
+        # the hub the colours stay the same. A relay keeps one per group it serves.
+        def _known_path(group_id: str) -> Path:
+            return state_dir / f"known_devices.{re.sub(r'[^A-Za-z0-9._-]', '_', group_id)}.json"
+
+        self._known_by_group: dict[str, KnownDevices] = {
+            g.id: KnownDevices(_known_path(g.id))
+            for g in (config.serve_groups if config.role == "relay" else ())
+        }
+        if config.role != "relay":
+            self._known_by_group[config.group_id] = KnownDevices(_known_path(config.group_id))
+        self._status_callbacks: list[Callable[[dict[str, Any]], None]] = []
+        # What the hub last told this member: who the hub is and who is online.
+        self._hub_view: dict[str, Any] | None = None
+        self._status_lock = threading.Lock()
 
         self._cipher: GroupCipher | None = None
         if config.role != "relay" and config.e2e_key is not None:
@@ -230,6 +254,97 @@ class Node:
         """Register a callback for elected hub changes."""
         self._hub_changed_callbacks.append(callback)
 
+    def on_status(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        """Register a callback for status events: ``{"event": "roster", ...}`` and
+        ``{"event": "flow", ...}`` (only flows that involve this device)."""
+        self._status_callbacks.append(callback)
+
+    def _emit_status(self, event: dict[str, Any]) -> None:
+        for cb in list(self._status_callbacks):
+            try:
+                cb(event)
+            except Exception:
+                logger.debug("status callback failed", exc_info=True)
+
+    @property
+    def known_devices(self) -> KnownDevices | None:
+        """The remembered devices of this node's group (``None`` on a relay)."""
+        if self.is_relay:
+            return None
+        return self._known_by_group.get(self._config.group_id)
+
+    def hub_info(self) -> dict[str, Any] | None:
+        """Who the hub is now: ``{"id", "name", "role", "self"}``, or ``None`` with no hub."""
+        if self.is_relay:
+            return None
+        if self.is_hub:
+            return {
+                "id": self.device_id,
+                "name": self._config.name,
+                "role": ROLE_DEVICE_HUB,
+                "self": True,
+            }
+        hub_id = self.hub_id
+        if hub_id is None:
+            return None
+        with self._status_lock:
+            view = self._hub_view
+        name = hub_id
+        if view is not None and view.get("hub") is not None and view["hub"]["id"] == hub_id:
+            name = view["hub"]["name"]
+        role = ROLE_RELAY if hub_id == self.relay_id else ROLE_DEVICE_HUB
+        return {"id": hub_id, "name": name, "role": role, "self": False}
+
+    def status_snapshot(self) -> dict[str, Any]:
+        """Hub and known devices as this node sees them now.
+
+        As a client this is what the hub last said, with the live part (``online``) from
+        that message; devices this node remembers but the hub did not list are added as
+        offline. As the hub it is computed from the live connections.
+        """
+        known = self.known_devices
+        hub = self.hub_info()
+        if self.is_relay or known is None:
+            return {"hub": None, "devices": []}
+        if self.is_hub and self._hub is not None:
+            return {"hub": hub, "devices": self._hub.status_view(self._config.group_id)["devices"]}
+        with self._status_lock:
+            view = self._hub_view
+        online = (
+            {d["id"] for d in view["devices"] if d["online"]} if view is not None else set()
+        )
+        devices = known.view(online)
+        # The device itself is online whenever it has a hub.
+        if self.connected:
+            for item in devices:
+                if item["id"] == self.device_id:
+                    item["online"] = True
+        return {"hub": hub, "devices": devices}
+
+    def _handle_client_status(self, event: dict[str, Any]) -> None:
+        """A status event from the hub: remember the roster, pass everything on."""
+        if event.get("event") == "roster":
+            known = self.known_devices
+            if known is not None:
+                known.merge(
+                    {
+                        "id": d["id"],
+                        "name": d["name"],
+                        "kind": d["kind"],
+                        "color": d["color"],
+                        "last_seen": d["last_seen"],
+                    }
+                    for d in event["devices"]
+                )
+            with self._status_lock:
+                self._hub_view = {"hub": event.get("hub"), "devices": event["devices"]}
+            # Tell our own users who the hub is as the hub itself said it.
+            event = dict(event)
+            hub = self.hub_info()
+            if hub is not None:
+                event["hub"] = {k: hub[k] for k in ("id", "name", "role")}
+        self._emit_status(event)
+
     def start(self) -> None:
         """Start hub server listener, election, and hub connection tracking. Idempotent."""
         with self._lifecycle_lock:
@@ -292,6 +407,10 @@ class Node:
                 on_data=None,
                 state_registers=relay_registers,
                 wall_clock=time.time,
+                known_by_group=self._known_by_group,
+                hub_role=ROLE_RELAY,
+                status_id=self._config.device_id,
+                status_name=self._config.name,
             )
             self._hub.start()
             return
@@ -314,6 +433,10 @@ class Node:
             wall_clock=self._wall_clock,
             on_state_stat=self._record_state_stat,
             on_state_won=self._on_hub_state_won,
+            kind=self._config.kind,
+            known_by_group=self._known_by_group,
+            hub_role=ROLE_DEVICE_HUB,
+            on_status=self._emit_status,
         )
         self._hub.start()
 
@@ -498,8 +621,19 @@ class Node:
             return None
         return self._state_register.get_version(key)
 
-    def publish_state(self, key: str, payload: bytes | bytearray | memoryview) -> None:
+    def publish_state(
+        self,
+        key: str,
+        payload: bytes | bytearray | memoryview,
+        *,
+        to: Iterable[str] | None = None,
+        mime: str | None = None,
+    ) -> None:
         """Local-first state publish with total ordering via HLC.
+
+        ``to`` limits the receivers to those device ids (none: everyone, as before);
+        ``mime`` is the content type, shown in flow events. Both travel in the clear
+        header, never the content.
 
         Raises NodeError for relay nodes, bad keys, non-bytes payloads, or oversized values.
         """
@@ -527,7 +661,7 @@ class Node:
             body = raw_bytes
 
         try:
-            frame = encode_state_frame(key, version, body)
+            frame = encode_state_frame(key, version, body, to=to, mime=mime)
         except Exception as exc:
             raise NodeError(str(exc)) from exc
 
@@ -635,6 +769,8 @@ class Node:
             # window in which is_hub is True while hub_id still names the old hub.
             self._current_hub = new_hub
             self._desired_hub = new_hub
+            if self._hub is not None:
+                self._hub.observe_self()
         else:
             self._desired_hub = new_hub
             self._ensure_link(new_hub)
@@ -720,6 +856,7 @@ class Node:
                     thread_name=f"meshcore-link-{self.device_id}",
                     on_roster=self._handle_client_roster,
                     on_payload=self._handle_client_payload,
+                    on_status=self._handle_client_status,
                 )
                 # The callback runs on the link worker thread *inside* connect(),
                 # while Node still holds _link_lock, so it must be given the link
@@ -758,6 +895,12 @@ class Node:
             link.send_control(encode_state_sync())
         except Exception:
             return
+        # Opt in to the status feed, with the roster we remember (an old hub ignores this).
+        known = self.known_devices
+        try:
+            link.send_control(encode_status_sub(known.to_json() if known is not None else None))
+        except Exception:
+            pass
 
         for key, entry in self._state_register.items():
             if entry.frame_bytes is not None:
@@ -783,17 +926,24 @@ class Node:
             with self._state_stats_lock:
                 self._stat_received += 1
             try:
-                key, version, body = decode_state_frame(payload)
+                parsed = decode_state_frame_ex(payload)
             except ValueError:
                 with self._state_stats_lock:
                     self._stat_rejected_invalid += 1
                 return
+            key, version, body = parsed.key, parsed.version, parsed.body
 
             now_ms = int(self._wall_clock() * 1000)
             if version.wall_ms > now_ms + MAX_CLOCK_AHEAD_S * 1000:
                 with self._state_stats_lock:
                     self._stat_rejected_skew += 1
                 self._log_skew_warning(key, version.author, version.wall_ms, now_ms)
+                return
+
+            # Not addressed to us: a hub that predates "to" sent it to everyone. Drop it.
+            if not parsed.addressed_to(self.device_id):
+                with self._state_stats_lock:
+                    self._stat_ignored += 1
                 return
 
             if self._cipher is not None:
@@ -866,6 +1016,16 @@ class Node:
             key, StateEntry(version, decrypted, frame_bytes=frame)
         )
         self._hlc.accept(version.wall_ms, version.counter)
+        # The hub keeps every clip it forwards, but this device applies only the ones
+        # addressed to it ("to"); the others are not for its clipboard.
+        try:
+            addressed = decode_state_frame_ex(frame).addressed_to(self.device_id)
+        except ValueError:
+            addressed = True
+        if not addressed:
+            with self._state_stats_lock:
+                self._stat_ignored += 1
+            return
         with self._state_stats_lock:
             self._stat_applied += 1
 

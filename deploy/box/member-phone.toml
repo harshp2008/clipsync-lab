@@ -7,6 +7,7 @@
 
 device_id = "phone"
 name = "Phone"
+kind = "phone"
 group_id = "family-a"
 token = "CHANGE-ME-token-family-a"
 e2e_key = "CHANGE-ME-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

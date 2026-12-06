@@ -6,6 +6,7 @@
 token = "not-used-by-the-relay"
 device_id = "relay"
 name = "TV box hub"
+kind = "relay"
 role = "relay"
 
 # The tailnet address only, never 0.0.0.0: the token crosses ws:// in cleartext (B4).

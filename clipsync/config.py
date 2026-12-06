@@ -34,6 +34,7 @@ _ALLOWED_KEYS = frozenset(
         "perm",
         "temp_rank",
         "will_hub",
+        "kind",
         "group_id",
         "allow_insecure",
         "role",
@@ -77,6 +78,7 @@ class DaemonConfig:
     perm: int | None = None
     temp_rank: int | None = None
     will_hub: bool = True
+    kind: str | None = None
     group_id: str = "default"
     allow_insecure: bool = False
     role: str = "member"
@@ -119,6 +121,7 @@ class DaemonConfig:
             perm=self.perm,
             temp_rank=self.temp_rank,
             will_hub=self.will_hub,
+            kind=self.kind,
             group_id=self.group_id,
             e2e_key=self.e2e_key,
             allow_insecure=self.allow_insecure,
@@ -271,6 +274,14 @@ def load_config(path: str | Path) -> DaemonConfig:
         if not isinstance(val, bool):
             raise ConfigError(f"'will_hub' must be a bool, got {val!r}")
         will_hub = val
+
+    # kind (what this device is, for the status feed; optional)
+    kind: str | None = None
+    if "kind" in data and data["kind"] is not None:
+        val = data["kind"]
+        if not isinstance(val, str) or val not in ("phone", "laptop", "relay", "other"):
+            raise ConfigError(f"'kind' must be one of phone, laptop, relay, other, got {val!r}")
+        kind = val
 
     # group_id
     group_id: str = "default"
@@ -656,6 +667,7 @@ def load_config(path: str | Path) -> DaemonConfig:
         perm=perm,
         temp_rank=temp_rank,
         will_hub=will_hub,
+        kind=kind,
         group_id=group_id,
         allow_insecure=allow_insecure,
         role=role,

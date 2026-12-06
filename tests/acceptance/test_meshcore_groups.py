@@ -897,6 +897,7 @@ def test_g7_dependency_allowlist() -> None:
         "election.py",
         "messages.py",
         "node.py",
+        "status.py",  # 2026-12-06: known-device roster, stdlib only (feat/status-routing)
     }
     for path in files:
         roots = _import_roots(path.read_text(encoding="utf-8"), str(path))

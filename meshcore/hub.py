@@ -29,12 +29,21 @@ from meshcore.messages import (
     CONTROL_HELLO,
     CONTROL_LEAVING,
     CONTROL_STATE_SYNC,
+    CONTROL_STATUS_SUB,
     Hello,
     STATE_MAGIC,
+    StateFrame,
     decode_hello,
-    decode_state_frame,
+    decode_state_frame_ex,
     encode_roster,
     wrap_data_envelope,
+)
+from meshcore.status import (
+    MAX_KNOWN_DEVICES,
+    ROLE_RELAY,
+    KnownDevices,
+    encode_status_flow,
+    encode_status_roster,
 )
 
 RELAY_MAX_FRAME_BYTES: int = DEFAULT_MAX_FRAME_BYTES
@@ -113,6 +122,12 @@ class HubServer:
         wall_clock: Callable[[], float] | None = None,
         on_state_stat: Callable[[str, int], None] | None = None,
         on_state_won: Callable[[str, StateVersion, bytes, bytes], None] | None = None,
+        kind: str | None = None,
+        known_by_group: dict[str, KnownDevices] | None = None,
+        hub_role: str = ROLE_RELAY,
+        status_id: str | None = None,
+        status_name: str | None = None,
+        on_status: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         if not isinstance(host, str) or len(host) == 0:
             raise ValueError("host must be a non-empty string")
@@ -187,6 +202,19 @@ class HubServer:
         self._on_state_won = on_state_won
         self._last_skew_warn_by_author: dict[str, float] = {}
 
+        # Status feed (docs/design/status-protocol.md). Only members that sent
+        # status_sub get status messages; the hub's own device (when it has one) is
+        # served through on_status instead of a websocket.
+        self._kind: str | None = kind
+        self._known: dict[str, KnownDevices] = {g.id: KnownDevices() for g in self._groups}
+        if known_by_group is not None:
+            self._known.update(known_by_group)
+        self._hub_role: str = hub_role
+        self._status_id: str | None = status_id if status_id is not None else device_id
+        self._status_name: str | None = status_name if status_name is not None else name
+        self._on_status = on_status
+        self._status_ws: set[Any] = set()
+
         self._lock = threading.Lock()
         self._clients_lock = threading.Lock()
         # Close tasks of drop_clients(), held so they are not collected half way.
@@ -259,6 +287,18 @@ class HubServer:
                 raise err
             raise OSError(str(err)) from err
 
+    def observe_self(self) -> None:
+        """Record the hub's own device as a known device (it is always online).
+
+        Called when the device becomes the hub, not when its standby server starts: only
+        the hub hands out colours, and a member that numbered itself before it had heard
+        from the hub could end up with the same colour as another device.
+        """
+        own = self._known.get(self._group_id) if self._device_id is not None else None
+        if own is not None and self._device_id is not None:
+            own.observe(self._device_id, self._name or self._device_id, self._kind)
+        self._broadcast_status_roster(self._group_id)
+
     def stop(self, timeout: float = 5.0) -> None:
         """Stop the server, disconnect clients, release port, and join thread.
 
@@ -293,6 +333,7 @@ class HubServer:
                 self._group_by_ws.clear()
                 self._state_capable_ws.clear()
                 self._state_sent_versions.clear()
+                self._status_ws.clear()
 
     def _signal_stop(self) -> None:
         if self._stop_event is not None and not self._stop_event.is_set():
@@ -312,6 +353,7 @@ class HubServer:
                         perm=self._perm,
                         temp_rank=self._temp_rank,
                         will_hub=self._will_hub,
+                        kind=self._kind,
                         group_id=self._group_id,
                     )
                 )
@@ -328,6 +370,7 @@ class HubServer:
                     perm=self._perm,
                     temp_rank=self._temp_rank,
                     will_hub=self._will_hub,
+                    kind=self._kind,
                     group_id=self._group_id,
                 )
             )
@@ -336,6 +379,162 @@ class HubServer:
                 if self._group_by_ws.get(ws) == group_id:
                     devices.append(hello)
         return order(devices)
+
+    # -- status feed -------------------------------------------------------------
+
+    def known_devices(self, group_id: str | None = None) -> KnownDevices:
+        """The remembered devices of a group (the only group when ``group_id`` is None)."""
+        if group_id is None:
+            group_id = self._groups[0].id
+        return self._known[group_id]
+
+    def _hub_info(self) -> dict[str, Any] | None:
+        if self._status_id is None:
+            return None
+        return {
+            "id": self._status_id,
+            "name": self._status_name or self._status_id,
+            "role": self._hub_role,
+        }
+
+    def _online_ids(self, group_id: str) -> set[str]:
+        """Ids of the devices connected now, the hub's own device included."""
+        with self._clients_lock:
+            ids = {
+                hello.device_id
+                for ws, hello in self._hello_by_ws.items()
+                if self._group_by_ws.get(ws) == group_id
+            }
+        if self._device_id is not None and self._group_id == group_id:
+            ids.add(self._device_id)
+        return ids
+
+    def status_view(self, group_id: str | None = None) -> dict[str, Any]:
+        """Hub and devices as the status feed shows them now (a roster event, no ``you``)."""
+        if group_id is None:
+            group_id = self._groups[0].id
+        return {
+            "hub": self._hub_info(),
+            "devices": self._known[group_id].view(self._online_ids(group_id)),
+        }
+
+    def _notify_local_status(self, event: dict[str, Any]) -> None:
+        """Tell the hub's own device (it has no websocket to itself)."""
+        if self._on_status is None:
+            return
+        try:
+            self._on_status(event)
+        except Exception:
+            logger.debug("status callback failed", exc_info=True)
+
+    def _send_status_roster(self, group_id: str, ws: Any, queue: Any) -> None:
+        if ws_is_closed(ws):
+            return
+        hello = self._hello_by_ws.get(ws)
+        if hello is None:
+            return
+        view = self.status_view(group_id)
+        queue.put_nowait(
+            encode_status_roster(
+                you=hello.device_id,
+                hub=view["hub"],
+                devices=view["devices"],
+                now_ms=int(self._wall_clock() * 1000),
+            )
+        )
+
+    def _broadcast_status_roster(self, group_id: str) -> None:
+        """Send the roster to every subscribed member of the group and to the local device."""
+        loop = self._loop
+        if loop is None or not loop.is_running():
+            return
+        try:
+            current_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+        if current_loop is not loop:
+            loop.call_soon_threadsafe(self._broadcast_status_roster, group_id)
+            return
+        with self._clients_lock:
+            targets = [
+                (ws, self._clients.get(ws))
+                for ws in list(self._status_ws)
+                if self._group_by_ws.get(ws) == group_id
+            ]
+        for ws, queue in targets:
+            if queue is not None:
+                self._send_status_roster(group_id, ws, queue)
+        if self._device_id is not None and self._group_id == group_id:
+            view = self.status_view(group_id)
+            self._notify_local_status(
+                {
+                    "event": "roster",
+                    "v": 1,
+                    "time": int(self._wall_clock() * 1000),
+                    "you": self._device_id,
+                    "hub": view["hub"],
+                    "devices": view["devices"],
+                }
+            )
+
+    def _emit_flow(
+        self,
+        group_id: str,
+        sender_id: str | None,
+        sender_ws: Any,
+        frame: StateFrame,
+        delivered: list[str],
+    ) -> None:
+        """Tell the sender where its clip went and each receiver where it came from.
+
+        Only metadata: who, content type, size of the (encrypted) value, time. Each
+        device is told about its own flows and nobody else's. Runs on the loop thread.
+        """
+        if not delivered or sender_id is None:
+            return
+        now_ms = int(self._wall_clock() * 1000)
+        nbytes = len(frame.body)
+        with self._clients_lock:
+            queue_by_id = {
+                hello.device_id: self._clients.get(other_ws)
+                for other_ws, hello in self._hello_by_ws.items()
+                if self._group_by_ws.get(other_ws) == group_id and other_ws in self._status_ws
+            }
+        if sender_id == self._device_id:
+            self._notify_local_status(
+                {"event": "flow", "v": 1, "dir": "out", "to": list(delivered),
+                 "mime": frame.mime, "bytes": nbytes, "time": now_ms}
+            )
+        elif queue_by_id.get(sender_id) is not None:
+            queue_by_id[sender_id].put_nowait(
+                encode_status_flow(
+                    direction="out", peers=list(delivered), mime=frame.mime, nbytes=nbytes, now_ms=now_ms
+                )
+            )
+        for target in delivered:
+            if target == self._device_id:
+                self._notify_local_status(
+                    {"event": "flow", "v": 1, "dir": "in", "from": sender_id,
+                     "mime": frame.mime, "bytes": nbytes, "time": now_ms}
+                )
+            elif queue_by_id.get(target) is not None:
+                queue_by_id[target].put_nowait(
+                    encode_status_flow(
+                        direction="in", peers=sender_id, mime=frame.mime, nbytes=nbytes, now_ms=now_ms
+                    )
+                )
+
+    def _device_id_of(self, ws: Any) -> str | None:
+        hello = self._hello_by_ws.get(ws)
+        return hello.device_id if hello is not None else None
+
+    async def _touch_loop(self) -> None:
+        """Keep ``last_seen`` of connected devices fresh, so a hub that dies while they
+        are connected does not remember an old time."""
+        while True:
+            await asyncio.sleep(60.0)
+            for group in self._groups:
+                self._known[group.id].touch(self._online_ids(group.id))
 
     def drop_clients(self) -> None:
         """Close every connection, and keep listening.
@@ -422,6 +621,11 @@ class HubServer:
         self, key: str, version: StateVersion, frame: bytes, group_id: str
     ) -> int:
         count = 0
+        try:
+            parsed = decode_state_frame_ex(frame)
+        except ValueError:
+            parsed = None
+        delivered: list[str] = []
         with self._clients_lock:
             for other_ws, other_queue in list(self._clients.items()):
                 if (
@@ -430,9 +634,16 @@ class HubServer:
                     and not ws_is_closed(other_ws)
                     and not self._already_sent_state(other_ws, key, version)
                 ):
+                    target_id = self._device_id_of(other_ws)
+                    if parsed is not None and not parsed.addressed_to(target_id):
+                        continue
                     other_queue.put_nowait(frame)
                     self._mark_sent_state(other_ws, key, version)
                     count += 1
+                    if target_id is not None:
+                        delivered.append(target_id)
+        if parsed is not None:
+            self._emit_flow(group_id, self._device_id, None, parsed, delivered)
         return count
 
     def _async_broadcast(self, payload: bytes, target_group: str) -> None:
@@ -533,7 +744,13 @@ class HubServer:
             self._started_event.set()
             return
 
-        await self._stop_event.wait()
+        touch_task = asyncio.create_task(self._touch_loop())
+        try:
+            await self._stop_event.wait()
+        finally:
+            touch_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await touch_task
         await self._shutdown()
         self._running = False
 
@@ -647,11 +864,12 @@ class HubServer:
                         if self._on_state_stat is not None:
                             self._on_state_stat("received", 1)
                         try:
-                            key, version, body = decode_state_frame(payload)
+                            parsed = decode_state_frame_ex(payload)
                         except ValueError:
                             if self._on_state_stat is not None:
                                 self._on_state_stat("rejected_invalid", 1)
                             continue
+                        key, version, body = parsed.key, parsed.version, parsed.body
 
                         with self._clients_lock:
                             sender_hello = self._hello_by_ws.get(ws)
@@ -674,6 +892,7 @@ class HubServer:
                         won = reg.merge(key, version, body, frame_bytes=payload)
                         if won:
                             forward_count = 0
+                            delivered: list[str] = []
                             with self._clients_lock:
                                 for other_ws, other_queue in list(self._clients.items()):
                                     if (
@@ -685,9 +904,26 @@ class HubServer:
                                             other_ws, key, version
                                         )
                                     ):
+                                        target_id = self._device_id_of(other_ws)
+                                        # "to" lists who gets it; none means everyone.
+                                        if not parsed.addressed_to(target_id):
+                                            continue
                                         other_queue.put_nowait(payload)
                                         self._mark_sent_state(other_ws, key, version)
                                         forward_count += 1
+                                        if target_id is not None:
+                                            delivered.append(target_id)
+                            # The hub's own device is a receiver too (it applies the frame
+                            # only if it is addressed; the node checks that itself).
+                            if (
+                                self._device_id is not None
+                                and self._group_id == bound_group_id
+                                and parsed.addressed_to(self._device_id)
+                            ):
+                                delivered.append(self._device_id)
+                            self._emit_flow(
+                                bound_group_id, sender_hello.device_id, ws, parsed, delivered
+                            )
                             if self._on_state_stat is not None and forward_count > 0:
                                 self._on_state_stat("sent", forward_count)
 
@@ -748,12 +984,31 @@ class HubServer:
                                 break
                             with self._clients_lock:
                                 self._hello_by_ws[ws] = hello
+                            self._known[bound_group_id].observe(hello.device_id, hello.name, hello.kind)
                             self._broadcast_roster(bound_group_id)
+                            self._broadcast_status_roster(bound_group_id)
                         elif msg_type == CONTROL_LEAVING:
                             with self._clients_lock:
                                 removed = self._hello_by_ws.pop(ws, None)
                             if removed is not None:
+                                self._known[bound_group_id].mark_seen(removed.device_id)
                                 self._broadcast_roster(bound_group_id)
+                                self._broadcast_status_roster(bound_group_id)
+                        elif msg_type == CONTROL_STATUS_SUB:
+                            # Opt-in to the status feed; needs a hello first (we must know who).
+                            if ws in self._hello_by_ws:
+                                known = data.get("known")
+                                changed = False
+                                if isinstance(known, list):
+                                    changed = self._known[bound_group_id].merge(
+                                        known[:MAX_KNOWN_DEVICES]
+                                    )
+                                with self._clients_lock:
+                                    self._status_ws.add(ws)
+                                if changed:
+                                    self._broadcast_status_roster(bound_group_id)
+                                else:
+                                    self._send_status_roster(bound_group_id, ws, queue)
                         elif msg_type == CONTROL_STATE_SYNC:
                             with self._clients_lock:
                                 self._state_capable_ws.add(ws)
@@ -767,6 +1022,15 @@ class HubServer:
                                             ws, key, entry.version
                                         )
                                     ):
+                                        # A clip addressed to other devices is not for this one.
+                                        try:
+                                            held = decode_state_frame_ex(entry.frame_bytes)
+                                        except ValueError:
+                                            held = None
+                                        if held is not None and not held.addressed_to(
+                                            self._device_id_of(ws)
+                                        ):
+                                            continue
                                         queue.put_nowait(entry.frame_bytes)
                                         self._mark_sent_state(ws, key, entry.version)
                                         snapshot_count += 1
@@ -799,8 +1063,12 @@ class HubServer:
                 self._group_by_ws.pop(ws, None)
                 self._state_capable_ws.discard(ws)
                 self._state_sent_versions.pop(ws, None)
+                self._status_ws.discard(ws)
             sender_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sender_task
+            if had_hello is not None:
+                self._known[bound_group_id].mark_seen(had_hello.device_id)
             if had_hello is not None and self._running:
                 self._broadcast_roster(bound_group_id)
+                self._broadcast_status_roster(bound_group_id)

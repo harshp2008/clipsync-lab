@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 import struct
 from typing import Any, Iterable, Mapping
 
@@ -13,10 +14,19 @@ CONTROL_HELLO = "hello"
 CONTROL_ROSTER = "roster"
 CONTROL_LEAVING = "leaving"
 CONTROL_STATE_SYNC = "state_sync"
+# Status feed (docs/design/status-protocol.md). Opt-in: a member sends status_sub, and only
+# then does the hub send it status_roster and status_flow. Old hubs ignore status_sub.
+CONTROL_STATUS_SUB = "status_sub"
+CONTROL_STATUS_ROSTER = "status_roster"
+CONTROL_STATUS_FLOW = "status_flow"
+STATUS_VERSION = 1
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
 STATE_MAGIC = b"\x00mc2s\x00"
 MAX_STATE_HEADER_BYTES = 4096
+MAX_TO_IDS = 32
+MAX_DEVICE_ID_CHARS = 128
+_MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}$")
 
 
 def encode_state_sync() -> str:
@@ -24,8 +34,37 @@ def encode_state_sync() -> str:
     return json.dumps({"type": CONTROL_STATE_SYNC}, sort_keys=True, separators=(",", ":"))
 
 
-def encode_state_frame(key: str, version: StateVersion, body: bytes) -> bytes:
-    """Encode a state frame with cleartext header and encrypted/raw body."""
+def _check_to(to: Iterable[str]) -> list[str]:
+    ids = list(to)
+    if len(ids) > MAX_TO_IDS:
+        raise ValueError(f"'to' lists {len(ids)} devices, at most {MAX_TO_IDS} are allowed")
+    for item in ids:
+        if not isinstance(item, str) or not (1 <= len(item) <= MAX_DEVICE_ID_CHARS):
+            raise ValueError("'to' must be a list of device ids (1 to 128 characters each)")
+    return ids
+
+
+def _check_mime(mime: Any) -> str:
+    if not isinstance(mime, str) or not _MIME_RE.match(mime):
+        raise ValueError(f"invalid 'mime' in state header: {mime!r}")
+    return mime
+
+
+def encode_state_frame(
+    key: str,
+    version: StateVersion,
+    body: bytes,
+    *,
+    to: Iterable[str] | None = None,
+    mime: str | None = None,
+) -> bytes:
+    """Encode a state frame with cleartext header and encrypted/raw body.
+
+    ``to`` (optional) lists the device ids that should receive the frame; the hub
+    forwards it to those only, and a frame without ``to`` goes to everyone (the old
+    behaviour). ``mime`` (optional) is the content type, in clear so that the hub can
+    report it in flow events; it never carries content.
+    """
     validate_state_key(key)
     if not isinstance(version, StateVersion):
         raise ValueError(f"Expected StateVersion, got {type(version).__name__}")
@@ -39,11 +78,32 @@ def encode_state_frame(key: str, version: StateVersion, body: bytes) -> bytes:
         "key": key,
         "v": 1,
     }
+    if to is not None:
+        hdr_data["to"] = _check_to(to)
+    if mime is not None:
+        hdr_data["mime"] = _check_mime(mime)
     hdr_bytes = json.dumps(hdr_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(hdr_bytes) > MAX_STATE_HEADER_BYTES:
         raise ValueError(f"State header size ({len(hdr_bytes)} bytes) exceeds 4 KiB limit")
 
     return STATE_MAGIC + struct.pack(">I", len(hdr_bytes)) + hdr_bytes + body_bytes
+
+
+@dataclass(frozen=True)
+class StateFrame:
+    """A decoded state frame: its header fields and the (possibly encrypted) body."""
+
+    key: str
+    version: StateVersion
+    body: bytes
+    to: tuple[str, ...] | None = None
+    mime: str | None = None
+
+    def addressed_to(self, device_id: str | None) -> bool:
+        """True if a device with this id should get the frame (no ``to`` means everyone)."""
+        if self.to is None:
+            return True
+        return device_id is not None and device_id in self.to
 
 
 def decode_state_frame(frame: bytes | bytearray | memoryview) -> tuple[str, StateVersion, bytes]:
@@ -53,6 +113,16 @@ def decode_state_frame(frame: bytes | bytearray | memoryview) -> tuple[str, Stat
         (key, version, body_bytes)
     Raises:
         ValueError on any format or validation error.
+    """
+    parsed = decode_state_frame_ex(frame)
+    return (parsed.key, parsed.version, parsed.body)
+
+
+def decode_state_frame_ex(frame: bytes | bytearray | memoryview) -> StateFrame:
+    """Decode a state frame, with the optional ``to`` and ``mime`` header fields.
+
+    A malformed ``to`` or ``mime`` makes the whole frame invalid (``ValueError``), as does
+    every other malformed header field. Frames without them decode exactly as before.
     """
     raw = bytes(frame)
     magic_len = len(STATE_MAGIC)
@@ -102,7 +172,16 @@ def decode_state_frame(frame: bytes | bytearray | memoryview) -> tuple[str, Stat
 
     version = StateVersion(wall_ms=wall_ms, counter=counter, author=author)
     body = raw[start_body:]
-    return (key, version, body)
+
+    to_value = hdr.get("to")
+    to: tuple[str, ...] | None = None
+    if to_value is not None:
+        if not isinstance(to_value, list):
+            raise ValueError("State header 'to' must be a list of device ids")
+        to = tuple(_check_to(to_value))
+    mime_value = hdr.get("mime")
+    mime = _check_mime(mime_value) if mime_value is not None else None
+    return StateFrame(key=key, version=version, body=body, to=to, mime=mime)
 
 
 @dataclass(frozen=True)
@@ -115,6 +194,10 @@ class Hello:
     temp_rank: int | None = None
     will_hub: bool = True
     group_id: str = "default"
+    kind: str | None = None  # "phone" | "laptop" | "relay" | "other"; optional
+
+
+HELLO_KINDS = ("phone", "laptop", "relay", "other")
 
 
 def encode_hello(hello: Hello) -> dict[str, Any]:
@@ -136,6 +219,8 @@ def encode_hello(hello: Hello) -> dict[str, Any]:
         data["temp_rank"] = hello.temp_rank
     if hello.group_id != "default":
         data["group_id"] = hello.group_id
+    if hello.kind is not None:
+        data["kind"] = hello.kind
     return data
 
 
@@ -160,6 +245,7 @@ def decode_hello(data: Mapping[str, Any]) -> Hello:
     else:
         group_id_val = str(group_id).strip()
 
+    kind = data.get("kind")
     return Hello(
         device_id=str(data["device_id"]),
         name=str(data["name"]),
@@ -167,6 +253,8 @@ def decode_hello(data: Mapping[str, Any]) -> Hello:
         temp_rank=int(temp_rank) if temp_rank is not None else None,
         will_hub=will_hub_val,
         group_id=group_id_val,
+        # An unknown kind is ignored, not an error: a newer member may know more kinds.
+        kind=kind if isinstance(kind, str) and kind in HELLO_KINDS else None,
     )
 
 
@@ -211,6 +299,9 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
         return (CONTROL_LEAVING, True)
     if msg_type == CONTROL_STATE_SYNC:
         return (CONTROL_STATE_SYNC, None)
+    if msg_type in (CONTROL_STATUS_SUB, CONTROL_STATUS_ROSTER, CONTROL_STATUS_FLOW):
+        # The payload is the message itself; meshcore.status validates the fields.
+        return (msg_type, dict(data))
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")
 

@@ -16,12 +16,15 @@ from meshcore.config import DEFAULT_MAX_FRAME_BYTES
 from meshcore.messages import (
     CONTROL_LEAVING,
     CONTROL_ROSTER,
+    CONTROL_STATUS_FLOW,
+    CONTROL_STATUS_ROSTER,
     Hello,
     decode_control,
     encode_hello_message,
     encode_leaving,
     unwrap_data_envelope,
 )
+from meshcore.status import decode_status
 
 logger = logging.getLogger("meshcore.link")
 
@@ -183,6 +186,7 @@ class Link:
         on_roster: Callable[[list[Hello]], None] | None = None,
         on_payload: Callable[[str | None, bytes], None] | None = None,
         on_connected: Callable[[], None] | None = None,
+        on_status: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._url: str = url
         self._token: str = token
@@ -195,6 +199,7 @@ class Link:
         self._on_roster: Callable[[list[Hello]], None] | None = on_roster
         self._on_payload: Callable[[str | None, bytes], None] | None = on_payload
         self._on_connected: Callable[[], None] | None = on_connected
+        self._on_status: Callable[[dict[str, Any]], None] | None = on_status
 
         self._roster: list[Hello] = []
         self._roster_lock = threading.Lock()
@@ -240,6 +245,10 @@ class Link:
     def set_on_payload(self, callback: Callable[[str | None, bytes], None] | None) -> None:
         """Set or update the callback for incoming app payloads."""
         self._on_payload = callback
+
+    def set_on_status(self, callback: Callable[[dict[str, Any]], None] | None) -> None:
+        """Set or update the callback for status events (roster and flow) from the hub."""
+        self._on_status = callback
 
     def set_on_connected(self, callback: Callable[[], None] | None) -> None:
         """Set or update the callback invoked after successful connection/hello."""
@@ -501,6 +510,13 @@ class Link:
                             if self._on_roster is not None:
                                 try:
                                     self._on_roster(list(payload))
+                                except Exception:
+                                    pass
+                        elif msg_type in (CONTROL_STATUS_ROSTER, CONTROL_STATUS_FLOW):
+                            event = decode_status(msg_type, payload)
+                            if event is not None and self._on_status is not None:
+                                try:
+                                    self._on_status(event)
                                 except Exception:
                                     pass
                         elif msg_type == CONTROL_LEAVING:

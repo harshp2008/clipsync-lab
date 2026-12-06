@@ -34,7 +34,7 @@ import sys
 import time
 from typing import Callable, Mapping, Sequence
 
-from meshcore.addressing import PortInUseError
+from meshcore.addressing import PortInUseError, default_state_dir
 
 from .clipboard import (
     CLIPBOARD_FAILURES,
@@ -60,6 +60,8 @@ from .engine import SyncEngine, SyncStats
 from .imagefit import MESH_IMAGE_BYTES
 from .protocol import MAX_IMAGE_BYTES
 from .relay_transport import RelayTransport
+from .rules import DIRECTIONS, RULES_FILE, Rules, RulesError
+from .status import StatusFeed, decorate_devices, now_ms
 from .transport import Transport, TransportError
 
 __all__ = [
@@ -169,6 +171,7 @@ class ClipboardDaemon:
         codec: Codec | None = None,
         backoff: BackoffPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
+        rules: Rules | None = None,
     ) -> None:
         self._config = config
         self._clipboard = clipboard
@@ -197,6 +200,15 @@ class ClipboardDaemon:
         # B31: the "no hub" warning is logged on a state change, then rate-limited.
         self._down_since_warn: float | None = None
         self._down_repeats = 0
+        # Routing rules and pause (a file in the state dir when main() builds them; in
+        # memory otherwise) and the feed that "subscribe" streams from.
+        self.rules = rules if rules is not None else Rules()
+        self.feed = StatusFeed()
+        self.rules.add_listener(self.feed.publish)
+        self._node = getattr(transport, "node", None)
+        if self._node is not None:
+            self._node.on_status(self._on_node_status)
+        self._last_hub_key: tuple[Any, ...] | None = None
         self._engine = SyncEngine(
             device_id=config.device_id,
             clipboard=clipboard,
@@ -205,6 +217,8 @@ class ClipboardDaemon:
             repeat_suppression=config.repeat_suppression,
             ignore_next_window=config.ignore_next_window,
             memory_size=config.memory_size,
+            rules=self.rules,
+            known_ids=self._known_ids,
         )
         # The engine is used by the poll loop and by control-socket requests.
         self._engine_lock = threading.Lock()
@@ -254,6 +268,7 @@ class ClipboardDaemon:
 
     def poll_once(self) -> SyncStats:
         """Execute a single sync iteration and return stats."""
+        self._tick_status()
         with self._engine_lock:
             return self._engine.poll_once()
 
@@ -263,10 +278,94 @@ class ClipboardDaemon:
         "read_error": (EXIT_OTHER, "could not read the clipboard"),
         "too_large": (EXIT_OTHER, "the clipboard item is too large to send"),
         "queued": (EXIT_OTHER, "not connected; it will be sent after reconnecting"),
+        "paused": (EXIT_OTHER, "paused: nothing is sent (clipsync pause off)"),
     }
 
-    def handle_control(self, command: str) -> tuple[int, str]:
-        """Run one control-socket command; returns ``(exit code, message)``."""
+    # -- status feed -------------------------------------------------------------
+
+    def _known_ids(self) -> list[str]:
+        """Every device this one knows of: the remembered roster and the live one."""
+        node = self._node
+        if node is None:
+            return []
+        ids: list[str] = []
+        known = node.known_devices
+        if known is not None:
+            ids.extend(d.id for d in known.entries())
+        try:
+            ids.extend(h.device_id for h in node.roster())
+        except Exception:  # noqa: BLE001 - a roster problem must not stop a send
+            pass
+        return list(dict.fromkeys(ids))
+
+    def status_snapshot(self) -> dict[str, Any]:
+        """The ``status`` reply and the first line of ``subscribe``."""
+        node = self._node
+        view = node.status_snapshot() if node is not None else {"hub": None, "devices": []}
+        cfg = self._config
+        you_kind = cfg.kind
+        if you_kind is None:
+            from meshcore.status import infer_kind
+
+            you_kind = infer_kind(cfg.device_id, cfg.name or "")
+        return {
+            "event": "snapshot",
+            "v": 1,
+            "time": now_ms(),
+            "you": {"id": cfg.device_id, "name": cfg.name or cfg.device_id, "kind": you_kind},
+            "connected": bool(self._transport.connected),
+            "paused": self.rules.paused,
+            "hub": view["hub"],
+            "devices": decorate_devices(view["devices"], self.rules, cfg.device_id),
+            "rules": self.rules.snapshot(),
+        }
+
+    def open_subscription(self):
+        """A ``subscribe`` stream: the snapshot first, then events as they happen."""
+        return self.feed.open(self.status_snapshot)
+
+    def _on_node_status(self, event: dict[str, Any]) -> None:
+        if event.get("event") == "roster":
+            event = dict(event)
+            event["devices"] = decorate_devices(
+                event.get("devices", []), self.rules, self._config.device_id
+            )
+        self.feed.publish(event)
+
+    def _tick_status(self) -> None:
+        """Publish a ``hub`` event when the hub, its role or our connection changed."""
+        node = self._node
+        if node is None:
+            return
+        hub = node.hub_info()
+        connected = bool(self._transport.connected)
+        key = (connected, hub["id"] if hub else None, hub["role"] if hub else None)
+        if key != self._last_hub_key:
+            first = self._last_hub_key is None
+            self._last_hub_key = key
+            if not first:
+                self.feed.publish(
+                    {"event": "hub", "v": 1, "time": now_ms(), "connected": connected, "hub": hub}
+                )
+
+    # -- control socket ----------------------------------------------------------
+
+    def handle_control(self, line: str) -> tuple[int, str]:
+        """Run one control-socket request line; returns ``(exit code, message)``."""
+        words = line.split()
+        command = words[0] if words else ""
+        args = words[1:]
+        if command in ("ignore-next", "send"):
+            return self._control_clipboard(command)
+        if command == "status":
+            return EXIT_OK, json.dumps(self.status_snapshot(), separators=(",", ":"))
+        if command == "rules":
+            return self._control_rules(args)
+        if command == "pause":
+            return self._control_pause(args)
+        return EXIT_OTHER, "unknown command"
+
+    def _control_clipboard(self, command: str) -> tuple[int, str]:
         with self._engine_lock:
             connected = self._transport.connected
             if command == "ignore-next":
@@ -275,14 +374,44 @@ class ClipboardDaemon:
                     return EXIT_OK, 'ignored: repeat_suppression is "off"'
                 logger.info("ignore-next armed")
                 return EXIT_OK, "armed"
-            if command == "send":
-                result = self._engine.send_now()
-                logger.info("send requested: %s", result)
-                # The state channel accepts a value while offline and syncs it later.
-                if result == "sent" and not self._transport.connected:
-                    result = "queued"
-                return self._SEND_REPLIES[result]
-        return EXIT_OTHER, "unknown command"
+            result = self._engine.send_now()
+            logger.info("send requested: %s", result)
+            # The state channel accepts a value while offline and syncs it later.
+            if result == "sent" and not self._transport.connected:
+                result = "queued"
+            return self._SEND_REPLIES[result]
+
+    def _control_rules(self, args: list[str]) -> tuple[int, str]:
+        if args == ["get"]:
+            return EXIT_OK, json.dumps(self.rules.snapshot(), separators=(",", ":"))
+        if len(args) == 4 and args[0] == "set" and args[3] in ("on", "off"):
+            direction = {"send_to": "send", "receive_from": "receive"}.get(args[1], args[1])
+            if direction not in DIRECTIONS:
+                return EXIT_OTHER, "usage: rules set send|receive DEVICE-ID on|off"
+            try:
+                changed = self.rules.set_rule(direction, args[2], args[3] == "on")
+            except RulesError as exc:
+                return EXIT_OTHER, str(exc)
+            logger.info("rule %s %s: %s", direction, args[3], "changed" if changed else "unchanged")
+            return EXIT_OK, "changed" if changed else "unchanged"
+        return EXIT_OTHER, "usage: rules get | rules set send|receive DEVICE-ID on|off"
+
+    def _control_pause(self, args: list[str]) -> tuple[int, str]:
+        if args == ["status"]:
+            return EXIT_OK, "paused" if self.rules.paused else "running"
+        if args in (["on"], ["off"]):
+            pausing = args == ["on"]
+            changed = self.rules.set_paused(pausing)
+            if changed and pausing:
+                with self._engine_lock:
+                    dropped = self._engine.clear_outbox()
+                logger.info(
+                    "paused: nothing is sent, incoming is ignored (%d queued clip(s) dropped)", dropped
+                )
+            elif changed:
+                logger.info("resumed")
+            return EXIT_OK, "paused" if pausing else "running"
+        return EXIT_OTHER, "usage: pause on|off|status"
 
     def run(
         self,
@@ -455,10 +584,10 @@ def _start_control(daemon: ClipboardDaemon) -> ControlServer | None:
     if path is None:
         logger.warning(
             "no control socket (XDG_RUNTIME_DIR is not set): "
-            "'clipsync ignore-next' and 'clipsync send' will not work"
+            "'clipsync ignore-next', 'send', 'status', 'rules' and 'pause' will not work"
         )
         return None
-    server = ControlServer(path, daemon.handle_control)
+    server = ControlServer(path, daemon.handle_control, daemon.open_subscription)
     try:
         server.start()
     except OSError as exc:
@@ -539,8 +668,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="clipsync",
         description="Two-way clipboard synchronization daemon.",
-        epilog="Commands for a running daemon: 'clipsync ignore-next' and "
-        "'clipsync send' (each takes --help).",
+        epilog="Commands for a running daemon: 'clipsync ignore-next', 'send', 'status', "
+        "'subscribe', 'rules' and 'pause' (each takes --help).",
     )
     parser.add_argument(
         "--config",
@@ -718,12 +847,17 @@ def main(
     else:
         codec = build_codec(config)
 
+    # The routing rules and the pause switch live beside the other state, not in config.toml.
+    state_dir = Path(config.state_dir).expanduser() if config.state_dir else default_state_dir()
     daemon = ClipboardDaemon(
         config,
         clipboard=clipboard,
         transport=transport,
         codec=codec,
+        rules=Rules(state_dir / RULES_FILE),
     )
+    if getattr(daemon, "rules", None) is not None and daemon.rules.paused:
+        logger.warning("clipsync is paused (clipsync pause off to resume)")
 
     if args.once:
         try:

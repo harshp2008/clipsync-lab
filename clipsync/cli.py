@@ -1,4 +1,4 @@
-"""Light entry point: ``python3 -m clipsync.cli ignore-next|send``.
+"""Light entry point: ``python3 -m clipsync.cli ignore-next|send|status|subscribe|rules|pause``.
 
 The ``clipsync`` console script (``clipsync.daemon:main``) takes the same commands,
 but importing the daemon costs about 0.1 s.  This module imports the control-socket
@@ -14,9 +14,9 @@ from typing import Sequence
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if args and args[0] in ("ignore-next", "send"):
-        from .control import run_cli
+    from .control import COMMANDS, run_cli
 
+    if args and args[0] in COMMANDS:
         return run_cli(args)
     from .daemon import main as daemon_main
 
