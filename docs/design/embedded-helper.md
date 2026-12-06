@@ -138,13 +138,16 @@ the flow the Shizuku app uses.
    ```
    pm grant app.clipsync.android android.permission.WRITE_SECURE_SETTINGS; echo grant=$?;
    settings get global adb_allowed_connection_time; ...;
-   pkill -x clipsync-helper; (CLASSPATH='<our base.apk>' setsid /system/bin/app_process /system/bin
+   pkill -f '^clipsync-helper'; (CLASSPATH='<our base.apk>' setsid /system/bin/app_process /system/bin
      --nice-name=clipsync-helper app.clipsync.android.helper.HelperMain <args> </dev/null >/dev/null 2>&1 &);
    echo launched
    ```
 
    No secret goes on this line (adbd logs `shell:` commands, see B32). `setsid` puts the helper in
-   its own session so it survives the end of the shell stream.
+   its own session so it survives the end of the shell stream. `pkill -x` does not work here: the
+   kernel name (`comm`) of an `app_process` child stays `main`; only the command line carries
+   `--nice-name`. The match is anchored (`^`) because the launching shell's own command line also
+   contains the name (found on the phone, B42).
 4. `HelperMain` (in the new process, uid 2000): main looper, system context, package context for
    `app.clipsync.android`, loads `ClipHelperService` from it, records our uid, APK path and signing
    certificate digest, then hands the binder to the app by calling our provider
@@ -231,8 +234,10 @@ standby and "Put unused apps to sleep" can stop a background app; the en-GB stri
 
 * Embedded helper: Android 11 (API 30) and newer. App `minSdk` stays 29 (Android 10 gets
   `Unsupported` and keeps the Shizuku path / tiles).
-* Size: the debug APK before and after is measured in the run record. Compose + Material 3 is
-  added only for the wizard and the diagnostics screen.
+* Size (measured, same laptop, no minify in either build): debug APK 4,091,262 -> 26,989,807 bytes;
+  release (unsigned) 3,395,963 -> 21,640,720 bytes. Almost all of it is Compose + Material 3,
+  added only for the wizard and the diagnostics screen; the adb client and helper are small.
+  Turning on R8 for release is the obvious fix and is listed as an open item, not done here.
 * States (`HelperState`): `NotSetUp`, `NeedsDeveloperOptions`, `NeedsWirelessDebugging`, `NeedsWifi`,
   `NeedsPairing`, `Pairing`, `Starting`, `Running`, `Died` (auto-restart with back-off), `Unsupported`.
 * Failure reasons (`HelperFailure`), each with a plain sentence, why it matters and one action:
@@ -247,5 +252,7 @@ standby and "Put unused apps to sleep" can stop a background app; the en-GB stri
 * "Use the old Shizuku app instead": while on, the app never starts the embedded helper and binds
   through Shizuku exactly as before. While off, the app never touches Shizuku. Default: **on** for an
   install that was set up before this version (so Harsh's phone keeps working when the APK is
-  updated), **off** for a new install. The wizard turns it off when the embedded helper reaches
-  `Running`. The Shizuku app may stay installed; it is ignored.
+  updated), **off** for a new install. The wizard turns it off when the user taps "Start pairing"
+  (or "Already paired: skip"), because pairing and launching run inside the embedded mode. If setup
+  then fails, phone-to-laptop stays paused with a failure card until it is fixed or the switch is
+  turned back on. The Shizuku app may stay installed; it is ignored.

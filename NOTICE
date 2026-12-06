@@ -1,0 +1,30 @@
+clipsync
+Copyright 2026 The clipsync authors
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Android app's built-in helper and Wireless-debugging client were written for clipsync.
+No source file below is copied; ideas, protocol constants and published algorithm parameters
+are re-implemented and attributed here.
+
+Shizuku (https://github.com/RikkaApps/Shizuku)
+  Copyright (c) RikkaApps. Apache License 2.0.
+  Ideas reused: starting a privileged app_process server through adb, handing its binder to the
+  app through a content provider, and taking the pairing code in a notification reply.
+
+Shizuku-API (https://github.com/RikkaApps/Shizuku-API)
+  Copyright (c) RikkaApps. MIT License.
+  Still a dependency of the old ("Use the old Shizuku app instead") path. Idea reused for the
+  built-in helper: building a package context in an app_process via
+  ActivityThread.systemMain().getSystemContext().
+
+BoringSSL (https://boringssl.googlesource.com/boringssl)
+  crypto/curve25519/spake25519.cc. Copyright 2016 The BoringSSL Authors. Apache License 2.0.
+  Re-implemented in Kotlin: the SPAKE2 construction over edwards25519, the M and N point seeds
+  ("edwards25519 point generation seed (M)" / "(N)"), the password-scalar adjustment and the
+  transcript order, so that pairing matches the phone's adbd byte for byte.
+
+Android Open Source Project, packages/modules/adb (https://android.googlesource.com/platform/packages/modules/adb)
+  Copyright (c) The Android Open Source Project. Apache License 2.0.
+  Protocol constants and message layouts re-implemented: pairing packet header, PeerInfo, the
+  "adb-label" keying-material label, HKDF info string, CNXN/STLS/OPEN/OKAY/WRTE/CLSE, and the
+  RSAPublicKey encoding used for adb keys.
