@@ -8,6 +8,13 @@ record that changed them. Oldest history stays at the bottom.
 Last updated: 2026-12-06 by `2026-12-06-status-routing.md` (branch `feat/status-routing`
 `3393f11`, not merged; the TV box work is merged into local `main` `37d972f`). Nothing pushed.
 
+## DONE (2026-12-07, laptop unit and B41; record `2026-12-07-laptop-unit-b41.md`)
+
+* Laptop daemon is a persistent, enabled user unit (`clipsync-daemon.service`). B41 fixed.
+* Merged into local `main`. 3.12 636 passed x3; 3.13 630 passed, 6 skipped x3, with the daemon running.
+
+**To do:** reboot test; bring `main` into `feat/embedded-helper`. **Bugs:** none new.
+
 ## DONE (2026-12-06, status routing run)
 
 * **Box hub installed and verified** (`install.sh --apply`, `INSTALL OK`, `box_check.py` PASS). B36 found and

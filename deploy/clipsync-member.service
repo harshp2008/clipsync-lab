@@ -1,39 +1,35 @@
+# clipsync laptop member, a per-user unit. Replace @REPO_DIR@ (checkout path); the config
+# is %h/.config/clipsync/member-laptop.toml (mode 0600). Then install as ~/.config/systemd/user/clipsync-daemon.service.
+# Install and rollback: docs/project/11-operations-testing-and-deploy.md.
 [Unit]
 Description=clipsync clipboard daemon (per-user, laptop)
-Documentation=file:%h/clipsync-lab/README.md
+# Stop at logout and start again at the next login: XAUTHORITY changes per session.
 After=graphical-session.target
 PartOf=graphical-session.target
-# Give up after 10 starts in 10 minutes instead of restarting forever; clear with
-# 'systemctl reset-failed'.
+# Give up after 10 starts in 10 minutes; clear with 'systemctl --user reset-failed'.
 StartLimitIntervalSec=600
 StartLimitBurst=10
 
 [Service]
 Type=simple
-# Per-user unit: no User=, it runs as the logged-in desktop user so it can reach
-# the Wayland clipboard socket in /run/user/<uid>.  Install it as:
-#   mkdir -p ~/.config/systemd/user
-#   cp deploy/clipsync-member.service ~/.config/systemd/user/
-#   systemctl --user daemon-reload && systemctl --user enable --now clipsync-member
-# (The agent wrote this unit but did not install or start it.)
-WorkingDirectory=%h/clipsync-lab
-ExecStart=/usr/bin/python3 -m clipsync.daemon --config %h/.config/clipsync/member-laptop.toml
+WorkingDirectory=@REPO_DIR@
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
+# With lingering on, this starts at boot, before any display exists (the daemon would exit
+# 2 and stay down). Without DISPLAY, wait for the desktop session to publish it, then exit
+# 75: the restart gets the session's environment. The wait is inside ExecStart on purpose,
+# an ExecStartPre would hold back default.target.
+ExecStart=/bin/sh -c 'if [ -n "$$DISPLAY" ]; then exec "$$@"; fi; until systemctl --user show-environment | grep -q "^DISPLAY="; do sleep 2; done; exit 75' clipsync /usr/bin/python3 -m clipsync.daemon --config %h/.config/clipsync/member-laptop.toml
 Restart=on-failure
 RestartSec=10s
-# Exit 3 means a listen port is already taken: retrying cannot fix that.
-RestartPreventExitStatus=3
-
-# User-service hardening.  ProtectSystem=full keeps /usr, /boot and /etc read-only;
-# there is deliberately no ProtectHome= here because the config and the daemon need
-# ~/.config.  PrivateTmp hides /tmp, so this is Wayland-first: an X11-only session
-# would lose the X11 socket (Wayland sessions are unaffected).
-NoNewPrivileges=true
-ProtectSystem=full
+# 2 = configuration error, 3 = listen port taken: retrying cannot fix either.
+RestartPreventExitStatus=2 3
+# PrivateTmp is ignored by this laptop's user manager (observed 2026-12-07). Where it does
+# apply, xclip should still reach Xwayland through its abstract socket (not tested).
 PrivateTmp=true
+NoNewPrivileges=true
 RestrictSUIDSGID=true
 UMask=0077
 
 [Install]
-WantedBy=default.target
+WantedBy=default.target graphical-session.target

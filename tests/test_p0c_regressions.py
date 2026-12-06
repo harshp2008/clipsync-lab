@@ -82,7 +82,10 @@ def test_sigterm_during_startup_exits_cleanly(
 def test_units_bound_restarts_and_skip_a_taken_port(unit: str) -> None:
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.read(REPO_ROOT / "deploy" / unit, encoding="utf-8")
-    assert parser["Service"]["RestartPreventExitStatus"] == str(EXIT_PORT_IN_USE)
+    prevented = parser["Service"]["RestartPreventExitStatus"].split()
+    assert str(EXIT_PORT_IN_USE) in prevented
+    if unit == "clipsync-member.service":
+        assert "2" in prevented  # a configuration error cannot be retried away
     assert parser["Service"]["Restart"] == "on-failure"
     burst = parser["Unit"].getint("StartLimitBurst")
     interval = int(parser["Unit"]["StartLimitIntervalSec"])
