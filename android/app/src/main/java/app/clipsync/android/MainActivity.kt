@@ -13,7 +13,14 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
+import app.clipsync.android.embedded.HelperLink
+import app.clipsync.android.embedded.HelperMainScreen
+import app.clipsync.android.embedded.HelperManager
+import app.clipsync.android.embedded.HelperStore
+import app.clipsync.android.embedded.ui.DiagnosticsActivity
+import app.clipsync.android.embedded.ui.HelperSetupActivity
 import android.widget.Toast
 import rikka.shizuku.Shizuku
 
@@ -80,7 +87,43 @@ class MainActivity : Activity() {
             stopService(Intent(this, SyncService::class.java))
             showStatus()
         }
-        button("Allow Shizuku") { requestShizuku() }
+        // --- Phone-to-laptop helper (built-in helper, or the old Shizuku app as a fallback) ---
+        val helperStore = HelperStore(this)
+        column.addView(TextView(this).apply { text = "\nPhone-to-laptop helper"; textSize = 18f })
+        helperStatus = TextView(this).also { column.addView(it) }
+        // Everything set up and running: text only, no "set up" or "start" title or button here.
+        setupButton = Button(this).apply {
+            text = "Set up the built-in helper"
+            setOnClickListener(View.OnClickListener { startActivity(Intent(this@MainActivity, HelperSetupActivity::class.java)) })
+        }.also { column.addView(it) }
+        column.addView(TextView(this).apply { text = "\nSettings"; textSize = 16f })
+        button("Re-run setup") {
+            startActivity(Intent(this, HelperSetupActivity::class.java).putExtra(HelperSetupActivity.EXTRA_RESTART, true))
+        }
+        button("Restart helper") {
+            if (helperStore.useShizuku) toast("Using the Shizuku app: restart it there") else HelperManager.get(this).restartHelper()
+        }
+        button("Diagnostics") { startActivity(Intent(this, DiagnosticsActivity::class.java)) }
+        column.addView(
+            Switch(this).apply {
+                text = "Use the old Shizuku app instead"
+                isChecked = helperStore.useShizuku
+                setOnCheckedChangeListener { _, on ->
+                    helperStore.useShizuku = on
+                    // Never both: stop the built-in helper when going back to Shizuku.
+                    if (on) {
+                        HelperLink.stop()
+                        HelperManager.get(this@MainActivity).apply { stop(); start() } // B44: reset the stale state
+                    }
+                    if (store.serviceEnabled && store.load() != null) {
+                        stopService(Intent(this@MainActivity, SyncService::class.java))
+                        SyncService.start(this@MainActivity)
+                    }
+                    showHelperStatus()
+                }
+            },
+        )
+        button("Allow Shizuku (old app only)") { requestShizuku() }
         column.addView(
             TextView(this).apply {
                 text = "Add the \"Send clip\" and \"Get clip\" tiles from the Quick Settings edit screen."
@@ -97,6 +140,29 @@ class MainActivity : Activity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
+    }
+
+    private var helperStatus: TextView? = null
+    private var setupButton: Button? = null
+    private val helperChanged: () -> Unit = { showHelperStatus() }
+
+    override fun onResume() {
+        super.onResume()
+        HelperManager.get(this).addListener(helperChanged)
+        showHelperStatus()
+    }
+
+    override fun onPause() {
+        HelperManager.get(this).removeListener(helperChanged)
+        super.onPause()
+    }
+
+    private fun showHelperStatus() {
+        val m = HelperManager.get(this)
+        val store = HelperStore(this)
+        val ui = HelperMainScreen.ui(store.useShizuku, m.state, m.failure?.sentence, store.setupDone)
+        helperStatus?.text = ui.status
+        setupButton?.visibility = if (ui.showSetupButton) View.VISIBLE else View.GONE
     }
 
     private fun requestShizuku() {

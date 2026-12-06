@@ -87,6 +87,19 @@ If you cannot point to a record for a VERIFIED claim, downgrade it.
 * The colour palette names crimson and brown, the guessing of a device's kind, and the shape of the hub view are CC's choices, not Harsh's rulings.
 * B36 comes from the installer's first real run and a probe on the box (systemd 257), not from documentation.
 
+## 4c. 2026-12-06 embedded-helper run
+
+* Source: the pasted prompt "CC-clipsync-embedded-helper" (Harsh), run by Opus 5.5. Record `docs/experiments/2026-12-06-embedded-helper.md`; design `docs/design/embedded-helper.md`; attributions in `NOTICE`.
+* Protocol facts come from AOSP source read on 2026-12-06: `packages/modules/adb` (pairing, STLS, keys), `frameworks/base` `AdbService`, `AdbDebuggingManager`, `ClipboardService`; SPAKE2 from BoringSSL `crypto/curve25519/spake25519.cc` (Apache-2.0). Our pairing is proven against the laptop's real `adb pair` (platform-tools 34.0.4), not only against our own server.
+* Licences read from the GitHub repos on 2026-12-06: Shizuku Apache-2.0, Shizuku-API MIT, dadb Apache-2.0, libadb-android NOASSERTION with an LGPL-3.0 dependency (`spake2-java`), Kadb Apache-2.0, Conscrypt Apache-2.0.
+* Phone facts (A55, One UI 8.0.5): the option name "Disable adb authorisation timeout" comes from the en-GB strings in the phone's `SecSettings.apk`; the setting value from `settings get`. The "Never sleeping apps" path is from One UI documentation, **not** seen on this phone.
+* The Android 11 to 15 table is from source and documentation, not from devices.
+
+## 4d. 2026-12-06 launch-fix run
+
+* Source: the pasted prompt "CC-clipsync-helper-launch-fix" (Harsh, from chat Claude's live finding), run by Sonnet 5.5. Record `docs/experiments/2026-12-06-helper-launch-fix.md`.
+* B45 evidence (hang-up after 0.05 s / 0.12 s leaves no helper; logcat "WIFI TLS disconnect" 0.27 s after "adbd service requested") is chat Claude's, reported in the prompt. This run did not re-run the USB repro; it verified the fix with the app itself on the phone.
+
 ## 5. Known gaps in provenance
 
 * Test counts for older branches are quoted from their run records, not re-run for this handbook.

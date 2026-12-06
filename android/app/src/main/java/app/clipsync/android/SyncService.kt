@@ -18,6 +18,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import app.clipsync.android.embedded.HelperLink
+import app.clipsync.android.embedded.HelperManager
+import app.clipsync.android.embedded.HelperState
+import app.clipsync.android.embedded.HelperStore
 import app.clipsync.android.helper.ClipHelperService
 import app.clipsync.android.helper.IClipHelper
 import app.clipsync.android.helper.IClipSink
@@ -35,8 +39,13 @@ import java.util.concurrent.Executors
 /**
  * Foreground service: holds the hub connection, writes incoming clips, and receives
  * the clips the shell helper reports. Text both ways ran on the phone 2026-12-05.
+ *
+ * The helper comes from one of two places, never both: the built-in helper (HelperManager,
+ * started through our own adb session) or, while "Use the old Shizuku app instead" is on,
+ * Shizuku exactly as before.
  */
 class SyncService : Service() {
+    private var embedded = false
     private var client: HubClient? = null
     private var hubStatus = "connecting"
     private var helperUp = false
@@ -89,6 +98,11 @@ class SyncService : Service() {
             Log.i(TAG, "not sent: ${blob.mime}, ${blob.bytes.size} bytes is not a sendable kind or size")
             return
         }
+        if (BuildConfig.DEBUG && getSharedPreferences("debug", MODE_PRIVATE).getBoolean("dry_run", false)) {
+            // Debug builds only: lets an adb test prove the helper path without sending to the group.
+            Log.i(TAG, "dry run, not sent: ${payload.mime}, ${payload.body.size} bytes")
+            return
+        }
         // The client's SyncState drops the echo of a clip we just wrote.
         val taken = client?.publish(payload)
         Log.i(TAG, if (taken == true) "phone clip taken: ${payload.mime}, ${payload.body.size} bytes" else "not sent (echo, repeat or too large)")
@@ -101,7 +115,7 @@ class SyncService : Service() {
             .debuggable(BuildConfig.DEBUG)
             // Bump whenever the helper's code or interface changes: Shizuku keeps a running
             // helper of the same version alive across app updates.
-            .version(2)
+            .version(ClipHelperService.VERSION)
     }
 
     private val helperConnection = object : ServiceConnection {
@@ -128,6 +142,28 @@ class SyncService : Service() {
             bindHelperLater()
         }
     }
+
+    /** The built-in helper: attach the sink whenever its binder arrives. */
+    private val embeddedListener = object : HelperLink.Listener {
+        override fun onHelperAttached(helper: IClipHelper) {
+            try {
+                client?.setWatched(true)
+                helper.setSink(sink)
+                helperUp = true
+            } catch (e: Exception) {
+                helperUp = false
+                client?.setWatched(false)
+            }
+            notifyState()
+        }
+
+        override fun onHelperDetached() {
+            helperUp = false
+            client?.setWatched(false)
+            notifyState()
+        }
+    }
+    private val managerChanged: () -> Unit = { notifyState() }
 
     private val shizukuStarted = Shizuku.OnBinderReceivedListener { bindHelper() }
     private val shizukuDied = Shizuku.OnBinderDeadListener {
@@ -170,29 +206,47 @@ class SyncService : Service() {
             },
         ).also { it.start() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
-        Shizuku.addBinderReceivedListenerSticky(shizukuStarted)
-        Shizuku.addBinderDeadListener(shizukuDied)
+        embedded = !HelperStore(this).useShizuku
+        if (embedded) {
+            HelperLink.addListener(embeddedListener)
+            HelperManager.get(this).addListener(managerChanged)
+            HelperManager.get(this).start()
+        } else {
+            Shizuku.addBinderReceivedListenerSticky(shizukuStarted)
+            Shizuku.addBinderDeadListener(shizukuDied)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        bindHelper() // again, in case the permission was granted after we started
+        if (embedded) {
+            HelperManager.get(this).start()
+        } else {
+            bindHelper() // again, in case the permission was granted after we started
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
         destroyed = true
         main.removeCallbacks(rebind)
-        Shizuku.removeBinderReceivedListener(shizukuStarted)
-        Shizuku.removeBinderDeadListener(shizukuDied)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
-        runCatching { Shizuku.unbindUserService(helperArgs, helperConnection, true) }
+        if (embedded) {
+            HelperLink.removeListener(embeddedListener)
+            HelperManager.get(this).removeListener(managerChanged)
+            HelperManager.get(this).stop()
+            // The helper process keeps running (cheap, idle) so sync resumes at once next time.
+        } else {
+            Shizuku.removeBinderReceivedListener(shizukuStarted)
+            Shizuku.removeBinderDeadListener(shizukuDied)
+            runCatching { Shizuku.unbindUserService(helperArgs, helperConnection, true) }
+        }
         client?.close()
         reader.shutdown()
         super.onDestroy()
     }
 
     private fun bindHelper() {
-        if (helperUp || destroyed || client == null) return
+        if (embedded || helperUp || destroyed || client == null) return
         try {
             if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 Shizuku.bindUserService(helperArgs, helperConnection)
@@ -215,7 +269,11 @@ class SyncService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val title = if (helperUp) "clipsync running" else "Phone→laptop paused: start Shizuku"
+        val title = when {
+            helperUp -> "clipsync running"
+            !embedded -> "Phone→laptop paused: start Shizuku"
+            else -> "Phone→laptop paused: " + pausedReason(HelperManager.get(this).state)
+        }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_clip)
             .setContentTitle(title)
@@ -223,6 +281,18 @@ class SyncService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
+    }
+
+    private fun pausedReason(state: HelperState): String = when (state) {
+        HelperState.NotSetUp -> "set up the helper"
+        HelperState.NeedsDeveloperOptions -> "turn on developer options"
+        HelperState.NeedsWirelessDebugging -> "turn on Wireless debugging"
+        HelperState.NeedsWifi -> "waiting for Wi-Fi"
+        HelperState.NeedsPairing, HelperState.Pairing -> "pair the helper"
+        HelperState.Starting -> "starting the helper"
+        HelperState.Died -> "helper restarting"
+        HelperState.Running -> "connecting the helper"
+        HelperState.Unsupported -> "needs Android 11+"
     }
 
     private fun notifyState() {

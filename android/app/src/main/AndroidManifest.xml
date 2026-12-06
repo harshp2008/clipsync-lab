@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -9,6 +10,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Built-in helper: the battery prompt, and the secure-settings permission that our own adb
+         session grants once (pm grant) so the app can switch Wireless debugging back on. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Cleartext ws:// on purpose: content is end-to-end encrypted. The token is not (bug B4). -->
     <application
@@ -75,6 +82,30 @@
             android:authorities="${applicationId}.clips"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- Built-in helper (docs/design/embedded-helper.md). -->
+        <activity
+            android:name=".embedded.ui.HelperSetupActivity"
+            android:exported="false"
+            android:label="Set up the helper"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <activity
+            android:name=".embedded.ui.DiagnosticsActivity"
+            android:exported="false"
+            android:label="Diagnostics"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+        <service
+            android:name=".embedded.PairingService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <!-- The helper (shell uid) hands its binder over here. call() also checks the uid;
+             apps cannot hold this permission, the shell can. -->
+        <provider
+            android:name=".embedded.HelperProvider"
+            android:authorities="${applicationId}.helper"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

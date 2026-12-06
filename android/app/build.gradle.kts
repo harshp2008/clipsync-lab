@@ -1,6 +1,8 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    // Compose is used only for the helper set-up wizard and diagnostics (embedded helper).
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -31,6 +33,7 @@ android {
     buildFeatures {
         aidl = true
         buildConfig = true
+        compose = true
     }
 
     compileOptions {
@@ -48,6 +51,8 @@ android {
 
     testOptions {
         unitTests.all {
+            // Conscrypt's server socket (pairing tests) reflects into java.net on JDK 17+.
+            it.jvmArgs("--add-opens", "java.base/java.net=ALL-UNNAMED")
             it.testLogging { events("passed", "skipped", "failed") }
         }
     }
@@ -59,5 +64,12 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.activity:activity-compose:1.10.1")
     testImplementation("junit:junit:4.13.2")
+    // Test-only: TLS keying-material export on the laptop JVM for the pairing tests.
+    // On the phone the public android.net.ssl.SSLSockets API does it (no Conscrypt in the APK).
+    testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")
 }

@@ -106,6 +106,11 @@ A reboot test is pending (2026-12-07).
 
 ### Phone
 
+Built-in helper (`feat/embedded-helper`): no Shizuku needed. Open clipsync > "Set up the built-in
+helper" once (pairing code typed into clipsync's notification). Debug checks over USB without the
+screen: `DebugHelperActivity` (see `android/README.md`). The helper process is named
+`clipsync-helper` (`adb shell pidof clipsync-helper`; logcat tags `clipsync` and `clipsync-helper`).
+
 * Build: `./android/gradlew -p android clean assembleDebug testDebugUnitTest` (Gradle 8.11.1, normal `~/.gradle` cache).
 * Install: `adb install -r` over USB (serial `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
 * Configure the phone with `scripts/phone_configure.py`; start Shizuku first (see `05-android.md`).
@@ -122,7 +127,8 @@ One relay serves several groups; each has its own id, token and key (your group 
 | Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 636 passed x3 (2026-12-07, daemon running) |
 | Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 630 passed, 6 skipped (B17, no Pillow) x3 (2026-12-07, daemon running) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
-| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 52 tests: 51 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
+| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 107 tests: 105 passed, 2 skipped (2026-12-06 launch-fix run, `feat/embedded-helper`; was 94/92/2 before it; skips: InteropTest needs its script, PairingTest's real-adb case needs `scripts/adb_pair_check.sh`). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties`. On `main`: 52 tests, 51 passed, 1 skipped |
+| Real `adb pair` vs our pairing code | `scripts/adb_pair_check.sh` | Paired; wrong code refused (2026-12-06, platform-tools 34.0.4). Sandbox adb server on port 5299, nothing touches the phone |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
 | LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
