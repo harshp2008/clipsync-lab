@@ -28,6 +28,8 @@ and say why. Never delete history silently.
 | 19 | A file-manager copy is ignored even though it also offers the paths as text (2026-12-05, CC: simplest reading that keeps decision 13; Harsh to confirm) | Nautilus 46.4 offers both; syncing the text would send full paths | 06 |
 | D3 | apt-install `python3-websockets` and `python3-cryptography` and add a `clipsync` system user on the box (approved by Harsh, 2026-12-06) | The hub needs them | 11 |
 | 18 | CC records every run as an experiment under `docs/experiments/` | Traceability | 13 |
+| 20 | The hub assigns each device an identity colour (palette index 0 to 5: purple, teal, coral, pink, crimson, brown) on first sight, forever; never blue, green, yellow or grey (2026-12-06, from the status-routing prompt; the names crimson and brown are CC's picks) | The UI reserves those four for the current device, the two lanes and the hub banner | `docs/design/status-protocol.md` |
+| 21 | Routing rules and pause live in a state file, not in `config.toml`; a rule is on by default; the sender sets an optional `to` list and the receiver also drops what it switched off (2026-12-06) | A UI changes them at run time; the hub is not trusted for this | `docs/design/status-protocol.md` |
 
 ## 2. Open (waiting on Harsh or on evidence)
 
@@ -60,7 +62,7 @@ and say why. Never delete history silently.
 1. **Re-copy dedupe: DONE on `feat/recopy-dedupe`; real-phone check a to f passed 2026-12-05.** Win11Clip calls `ignore-next` (built 2026-12-05; install owed).
 2. Harsh finishes his checks: four real-app image checks, the Gboard test, remaining device tests, and removes CC's test entries from Win11Clip history.
 3. Merge: DONE 2026-12-06 into local `main` (`d3a5160`), not pushed.
-4. TV-box install: PREPARED 2026-12-06; Harsh runs `deploy/box/README.md`, then the migration below.
+4. TV-box install: DONE and checked 2026-12-06. Laptop is on it; **the phone is not moved yet** (migration below).
 5. Mom's Quick Settings tile.
 6. Win11Clip: right-click "Send to devices" and Ctrl+Enter (`ignore-next` before paste is built).
 7. Files and contacts (Quick Share).
@@ -69,13 +71,11 @@ and say why. Never delete history silently.
 10. Cleanup P7 (B6) and the auth fix (B4).
 11. Cross-OS later.
 
-Ideas, not designed or scheduled (2026-12-05):
-* A per-device send/receive toggle (routing preferences, see `04`).
-* A pause switch that stops syncing until turned back on.
+Built 2026-12-06 on `feat/status-routing` (not merged): the per-device send/receive switches and the pause switch (daemon side only), and the status feed for the device-graph UI. Still to do: the Android side (`kind`, `status_sub`, `to`, the switches), the graph UI, a forget-device command. Decide whether to merge `feat/status-routing`.
 
 Gateway (MCP) items are tracked separately in `~/Documents/project-tracker.md`.
 
-### Moving to the box hub (planned 2026-12-06, not applied)
+### Moving to the box hub (laptop done 2026-12-06; phone not yet)
 
 After `scripts/box_check.py` passes: the laptop and phone get the new group's token and e2e key, hub
 `100.102.147.28:48765`, group `family-a`. Laptop binds its tailnet address 100.78.225.111; templates

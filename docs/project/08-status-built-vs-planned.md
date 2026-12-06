@@ -4,7 +4,7 @@ Snapshot date: **2026-12-06** (box rows and note; the rest 2026-12-05), repo `~/
 `feat/overnight-fixes` (from `feat/recopy-dedupe` @ `6094ae6`). **Update this file after every run.**
 Run-by-run detail: `docs/experiments/STATUS.md` and the dated files in `docs/experiments/`.
 
-**2026-12-06:** the chain below is merged into local `main` (`d3a5160`, not pushed). `feat/tvbox-install` is on top of it, not merged. Python 3.12 suite: 563 passed, one run. Record: `docs/experiments/2026-12-06-tvbox-install-prep.md`.
+**2026-12-06:** the chain below is merged into local `main`, not pushed. The TV box install (`feat/tvbox-install`) is merged too (`37d972f`) and **installed and checked on the box** (B36 found and fixed on the way). `feat/status-routing` (`3393f11`: status feed, routing rules, pause, `--fallback-config`) is **not merged**. Python 3.12: 635 passed, three runs; 3.13 venv: 629 passed, 6 skipped, three runs. Records: `docs/experiments/2026-12-06-status-routing.md`, `2026-12-06-tvbox-install-prep.md`.
 
 ## 1. Branches (state on 2026-12-05, before the merge)
 
@@ -58,12 +58,15 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | LAN discovery / hotspot | done | TESTED loopback; real hotspot test owed |
 | State channel (no lost copy in handover) | done | TESTED (S1 to S14, smoke) |
 | Deploy units | written | `systemd-analyze verify` only |
-| TV box relay | **not installed**; install prepared 2026-12-06 (`deploy/box/`) | D3 approved; Harsh runs it |
-| Installer (`deploy/box/install.sh`) | built 2026-12-06 | dry run on laptop and box; **`--apply` never run** |
+| TV box relay | **installed and running** on 100.102.147.28:48765 (2026-12-06, `box_check.py` PASS) | VERIFIED: 24/24 live checks with a probe member (text, PNG, rules, pause, failover and hand-back, colours stable). Phone not checked |
+| Installer (`deploy/box/install.sh`) | done | VERIFIED 2026-12-06: dry run, `--apply` twice (first run failed its own check, B36), `INSTALL OK` |
+| Status feed: roster with stable colours, flow events, `status` / `subscribe` | built on `feat/status-routing` | TESTED; **VERIFIED live** against the box and the laptop daemon. The Android app does not use it yet. No UI |
+| Routing: per-device `send_to` / `receive_from`, `to` list in the frame, pause | built on `feat/status-routing` | TESTED; VERIFIED live on the laptop and the box hub. Legacy relay transport cannot address (B38) |
+| `phone_configure.py --fallback-config` | built on `feat/status-routing` | TESTED with a fake adb; **not run on the real phone** |
 | Android Quick Settings tiles, boot receiver, Keystore | built | **never run** |
 | Android: back to the preferred hub after a working link drops | done (B30) | VERIFIED 2026-12-05 |
 | Android: probing for the preferred hub while connected, discovery | **not built** | |
-| Per-device routing, panel, naming service, events | **designed only** | |
+| Panel (graph UI), naming service, hub view | **designed only** (`docs/design/status-protocol.md` has the spec) | |
 | Challenge-response auth (B4) | **not built** | |
 | Re-copy dedupe (`ignore-next`, `send`, exact/memory/off) | built (laptop daemon) | TESTED 2026-12-05; **VERIFIED 2026-12-05 on the real phone** (laptop to phone, checks a to f) |
 | File-copy format ignore | built (B22) | **VERIFIED 2026-12-05** in the real Files app on the real session (check f) |
@@ -81,7 +84,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | P0 | websockets API port, new ports, preflight | DONE on branch (B1, B2, B3); plus P0b (B7, B8), P0c (B9) |
 | P1 | Android v0 laptop to phone | DONE and VERIFIED on phone (text and images) |
 | P2 | Phone to laptop hands-free | text VERIFIED; reboot/re-arm and battery tests owed; images with debug clips |
-| P3 | Installer + relay on the TV box | PREPARED 2026-12-06, not applied (D3 approved) |
+| P3 | Installer + relay on the TV box | DONE and VERIFIED 2026-12-06 (box check, live probe). Laptop uses it; phone not yet moved |
 | P4 | Images both ways | verified with generated clips; real apps owed |
 | P5 | Offline/hotspot profile + challenge-response auth | NOT STARTED |
 | P6 | Mom's group install | NOT STARTED (needs her laptop + phone; tiles path) |
@@ -106,7 +109,7 @@ The run left the laptop daemon running as the transient user unit `clipsync-daem
 2. Gboard history re-copy test ("Test B").
 3. Rest of the device test plan (steps 10 to 13 and 15 to 17) and Android plan T0 to T8 (T2 first).
 4. Approve the Gortex MCP server on next `claude` start in the repo.
-5. Run the box install (`deploy/box/README.md`; D3 approved 2026-12-06).
+5. Move the phone to the box (`phone_configure.py ... --fallback-config`; needs adb and the phone on the tailnet).
 6. Delete the test entries CC left in his Win11Clip history.
 7. Install the Win11Clip build, link `scripts/clipsync-cli`, then paste an older item from the popup
    and check that it does not reach the phone.

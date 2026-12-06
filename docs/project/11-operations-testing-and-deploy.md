@@ -64,11 +64,12 @@ After 10 starts in 10 minutes a unit stays failed: fix the cause, then
 
 ### Hub on the TV box (rk3188-box, Debian trixie armv7, tailnet 100.102.147.28)
 
-Installed 2026-12-06 (by hand from `deploy/box/README.md`; `scripts/box_check.py` both PASS). To
+Installed 2026-12-06 (by hand first, then `install.sh --apply` twice at 11:48 IST with the status-routing code; the first run failed its own network-online check, B36, and the second printed `INSTALL OK`; `scripts/box_check.py` both PASS; backup `/root/clipsync-backup-20261206.tar.gz` on the box). To
 install or update: follow `deploy/box/README.md` (back up `/opt/clipsync`, bundle, dry run, `--apply`,
 `scripts/box_check.py`, rollback). The box has **no `sudo` and no `harsh` user**: log in as root by key.
-The installer adds a drop-in that waits for the tailnet address and no longer waits for
-`network-online.target` (B33, B35), and adds the firewall rule that opens the hub port to the tailnet
+The installer adds a drop-in that waits for the tailnet address (B33) and installs the unit **without** its
+`After=`/`Wants=network-online.target` lines (B35, B36; an empty `After=` in a drop-in does not remove them
+on systemd 257), and adds the firewall rule that opens the hub port to the tailnet
 (`iifname "tailscale0" ip saddr 100.64.0.0/10 tcp dport 48765 accept`, in `/etc/nftables.conf` after a
 backup, and in the running ruleset; B35). The dry run is still the default.
 
@@ -103,8 +104,8 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 563 passed, three consecutive runs (2026-12-05, `feat/overnight-fixes`) |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 557 passed, 6 skipped, three runs. The 6 skips are B17's real-pixel tests (need Pillow) |
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 635 passed, three consecutive runs (2026-12-06, `feat/status-routing` at `946ec9c`); one more on the merged tree `3393f11` with the daemon stopped. With the live daemon running the suite fails its state-isolation guard (B41) |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 629 passed, 6 skipped, three runs (2026-12-06, `946ec9c`). The 6 skips are B17's real-pixel tests (need Pillow) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
 | Kotlin | `./android/gradlew -p android testDebugUnitTest` | 52 tests: 51 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
@@ -151,6 +152,7 @@ python3 -m clipsync.cli send          # send the current clipboard now
 ```
 
 * `clipsync ignore-next` / `clipsync send` do the same once `scripts/clipsync-cli` is linked as `clipsync` on `PATH` (or the package is installed in a venv).
+* More commands (2026-12-06, `feat/status-routing`): `clipsync status` (one JSON line: this device, the hub, the known devices with colours, the rules), `clipsync subscribe` (a JSON line per event until you stop it), `clipsync rules get`, `clipsync rules set send|receive DEVICE-ID on|off`, `clipsync pause on|off|status`. Rules and pause live in `<state_dir>/clipsync-rules.json` (0600) and survive a restart. Schemas: `docs/design/status-protocol.md`.
 * Socket: `$XDG_RUNTIME_DIR/clipsync/control.sock`, mode 0600, directory 0700.
   `$CLIPSYNC_CONTROL_SOCKET` overrides it for the daemon and the commands (`--socket` for the
   commands). Without `XDG_RUNTIME_DIR` the daemon warns and runs without it.

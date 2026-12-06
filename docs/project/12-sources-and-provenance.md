@@ -81,9 +81,16 @@ and key classes), `scripts/`, `deploy/`, `tests/` (names and counts).
 
 If you cannot point to a record for a VERIFIED claim, downgrade it.
 
+## 4b. 2026-12-06 status-routing run
+
+* Source: the pasted prompt "CC-clipsync-status-routing" (Harsh), run by Sonnet 5.5. Record `docs/experiments/2026-12-06-status-routing.md`; design `docs/design/status-protocol.md`.
+* The colour palette names crimson and brown, the guessing of a device's kind, and the shape of the hub view are CC's choices, not Harsh's rulings.
+* B36 comes from the installer's first real run and a probe on the box (systemd 257), not from documentation.
+
 ## 5. Known gaps in provenance
 
 * Test counts for older branches are quoted from their run records, not re-run for this handbook.
 * The offline-rejoin and Quick Share thinking exists only in chat and in the 2026-12-05 tracker entry.
+* The status feed and routing rules were checked live only against a probe member on the laptop; the phone was not involved (B40).
 * Some Android internals (hidden-API calls, helper handshake) were summarised from the Kotlin tests and docs, not re-read line by line.
 * The DeepSeek chats' prompt-writing conventions overlap with Harsh's stored preferences; the chat is not the source of truth for those.

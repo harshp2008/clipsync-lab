@@ -5,14 +5,29 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-06 by `2026-12-06-tvbox-install-prep.md` (branch
-`feat/tvbox-install`, not merged).
+Last updated: 2026-12-06 by `2026-12-06-status-routing.md` (branch `feat/status-routing`
+`3393f11`, not merged; the TV box work is merged into local `main` `37d972f`). Nothing pushed.
 
-## DONE (on branch feat/tvbox-install, from main d3a5160, not merged)
+## DONE (2026-12-06, status routing run)
 
-* TV box hub install prepared (`deploy/box/`), dry-run on the box; **nothing installed**.
-* Real group secrets and hub config generated outside the repo.
-* 563 passed (3.12, one run). New: B33 (fix built, not run), B34 (open).
+* **Box hub installed and verified** (`install.sh --apply`, `INSTALL OK`, `box_check.py` PASS). B36 found and
+  fixed on the way (a drop-in cannot remove `network-online.target`). B31 and B35 fixed. Backup:
+  `/root/clipsync-backup-20261206.tar.gz` on the box.
+* On `feat/status-routing` (not merged): known-device roster with stable colours, status feed (`status`,
+  `subscribe`), per-device send/receive rules with an optional `to` list, global pause,
+  `phone_configure.py --fallback-config`. Protocol and graph spec in `docs/design/status-protocol.md`.
+* Tests: 3.12 635 passed x3; 3.13 venv 629 passed, 6 skipped x3. Live: 24 of 24 checks with a probe member
+  (text, PNG, rules, pause, relay down 62 s and back, colours stable).
+* New open: B37, B38, B40, B41 (the isolation guard fails next to a live daemon: stop it for the gate). B39 by design. B34 reduced.
+
+**To do:** phone check of `--fallback-config` and the feed (needs adb); Android `kind` / `status_sub` / `to` /
+switches; the graph UI; forget-device; decide the merge of `feat/status-routing`.
+
+## DONE (on branch feat/tvbox-install, from main d3a5160, merged into main)
+
+* TV box hub install prepared (`deploy/box/`), dry-run on the box. Real group secrets and hub config generated
+  outside the repo. Installed later the same day (see above).
+* 563 passed (3.12, one run). New: B33, B34 (open).
 * The branches below are now merged into local `main`.
 
 ## DONE (on branch feat/overnight-fixes, on top of recopy-dedupe, not merged)
