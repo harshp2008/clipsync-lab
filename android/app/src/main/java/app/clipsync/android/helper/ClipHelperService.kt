@@ -5,10 +5,13 @@ import android.content.AttributionSource
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Binder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcel
 import android.os.ParcelFileDescriptor
+import android.os.RemoteException
 import android.util.Log
 import androidx.annotation.Keep
 import android.net.Uri
@@ -21,15 +24,25 @@ import java.io.InputStream
 import java.util.concurrent.Executors
 
 /**
- * Shizuku UserService: runs in its own process as the shell user (uid 2000), which holds
+ * Runs in its own process as the shell user (uid 2000), which holds
  * READ_CLIPBOARD_IN_BACKGROUND. It only watches the clipboard and hands each new clip to
- * the app; it has no network and no keys.
+ * the app; it has no network and no keys. Two ways to start it: as a Shizuku UserService
+ * (old path) or by [HelperMain] through the app's own adb session (embedded helper).
+ *
+ * Only our app may call it: [allowCaller] checks the calling uid on every transaction (in the
+ * embedded mode also that our package was not replaced since the helper started).
  *
  * Text forwarding ran on the phone 2026-12-05. The image path (ClipExtractor +
  * ShellContent) ran on the phone 2026-12-05 with debug-tool clips.
  */
 @Keep
-class ClipHelperService(context: Context) : IClipHelper.Stub() {
+class ClipHelperService(
+    context: Context,
+    private val allowCaller: (Int) -> Boolean,
+) : IClipHelper.Stub() {
+    /** Shizuku's constructor. Shizuku's own server (shell) may call destroy() on unbind. */
+    constructor(context: Context) : this(context, shizukuCallers(context.applicationInfo.uid))
+
     private val shell = ShellContext(context)
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -41,6 +54,16 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
     @SuppressLint("DiscouragedPrivateApi")
     override fun setSink(sink: IClipSink?) {
         this.sink = sink
+        // Without a death link, isBinderAlive stays true after the app dies until a call to it
+        // fails, and a locked phone makes no calls; the embedded watcher would then never
+        // hand its binder to the restarted app.
+        sink?.asBinder()?.let { b ->
+            try {
+                b.linkToDeath({ if (this.sink?.asBinder() === b) this.sink = null }, 0)
+            } catch (e: RemoteException) {
+                if (this.sink?.asBinder() === b) this.sink = null
+            }
+        }
         main.post {
             if (clipboard != null) return@post
             try {
@@ -58,6 +81,22 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
             }
         }
     }
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code != INTERFACE_TRANSACTION) {
+            val uid = Binder.getCallingUid()
+            if (!allowCaller(uid)) {
+                Log.w(TAG, "refused a call from uid $uid")
+                throw SecurityException("not the clipsync app")
+            }
+        }
+        return super.onTransact(code, data, reply, flags)
+    }
+
+    override fun helperVersion(): Int = VERSION
+
+    /** True while the app's sink binder is alive (the embedded starter re-sends its binder when not). */
+    fun hasLiveSink(): Boolean = sink?.asBinder()?.let { it.isBinderAlive && it.pingBinder() } == true
 
     override fun destroy() {
         clipboard?.removePrimaryClipChangedListener(listener)
@@ -125,8 +164,13 @@ class ClipHelperService(context: Context) : IClipHelper.Stub() {
         }
     }
 
-    private companion object {
-        const val TAG = "clipsync-helper"
-        const val SHELL_PACKAGE = "com.android.shell"
+    companion object {
+        private const val TAG = "clipsync-helper"
+        private const val SHELL_PACKAGE = "com.android.shell"
+
+        /** Bump when the helper's code or interface changes (also Shizuku's UserServiceArgs version). */
+        const val VERSION = 3
+
+        private fun shizukuCallers(appUid: Int): (Int) -> Boolean = { uid -> uid == appUid || uid == 2000 || uid == 0 }
     }
 }
