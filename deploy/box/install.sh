@@ -246,15 +246,24 @@ for pkg in clipsync meshcore; do
 done
 run install -o root -g root -m 0644 "$SRC/wait_for_address.py" "$APP/"
 
-run install -o root -g root -m 0644 "$SRC/$UNIT" "$UNIT_PATH"
+# B36: the shipped unit says After=/Wants=network-online.target. An empty After= or Wants=
+# in a drop-in does NOT remove them (checked on the box, systemd 257: they stayed), so the
+# installed copy of the unit is made without those two lines. The hub binds a tailnet
+# address, which exists once tailscaled is up; network-online.target can hold the start
+# back or fail it (B35).
+unit_filter='/^\(After\|Wants\)=network-online\.target[[:space:]]*$/d'
+if [ "$APPLY" = 1 ]; then
+    echo "+ write $UNIT_PATH (the shipped unit without its network-online.target lines)"
+    unit_tmp=$(mktemp)
+    sed "$unit_filter" "$SRC/$UNIT" > "$unit_tmp"
+    install -o root -g root -m 0644 "$unit_tmp" "$UNIT_PATH"
+    rm -f "$unit_tmp"
+else
+    echo "DRY RUN: write $UNIT_PATH (the shipped unit without its network-online.target lines)"
+fi
 run install -d -o root -g root -m 0755 "$DROPIN_DIR"
 # B33: wait for the tailnet address before binding to it.
-# B35: do not wait for network-online.target. The hub binds a tailnet address, which exists
-# once tailscaled is up, and network-online.target can hold the start back or fail it. The
-# empty After= and Wants= lines reset the lists of the shipped unit.
 dropin_text="[Unit]
-After=
-Wants=
 After=tailscaled.service
 
 [Service]
