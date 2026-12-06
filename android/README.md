@@ -48,3 +48,15 @@ Without that script the interop test is skipped.
 
 Unit tests read `../tests/vectors/clipsync_wire_v1.json`, the same file the Python
 tests check.
+
+## Pairing check against the real adb (built-in helper)
+
+`scripts/adb_pair_check.sh` runs `PairingTest`'s real-adb case: a pairing server made of the app's
+own Kotlin code, and the laptop's real `adb pair` against it, on a spare adb server port with a
+throwaway `ANDROID_USER_HOME` in a `/tmp/w11c-sandbox.*` directory (removed afterwards). It needs
+`adb` on `PATH` and `ANDROID_HOME`. It does not touch the phone or your adb keys.
+
+Debug builds also have `DebugHelperActivity` (guarded by `DUMP`, so only `adb shell` can start it):
+`adb shell am start -n app.clipsync.android/.DebugHelperActivity --es do facts` (or `diag`,
+`mode --es value embedded|shizuku`, `dryrun --ez value true|false`); output goes to logcat tag
+`clipsync-debug`. Dry run stops the phone from sending clips to the group during a test.

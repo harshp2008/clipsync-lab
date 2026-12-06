@@ -114,3 +114,6 @@ The run left the laptop daemon running as the transient user unit `clipsync-daem
 7. Install the Win11Clip build, link `scripts/clipsync-cli`, then paste an older item from the popup
    and check that it does not reach the phone.
 8. Decide the merge (`merge-candidate/2026-12-05`).
+9. Built-in helper (`feat/embedded-helper`): the 6-step needs-Harsh list in
+   `docs/experiments/2026-12-06-embedded-helper.md` (wizard + pairing, check Running, one reboot,
+   "Always allow" on a new network, report or switch back to Shizuku). Then decide the merge.

@@ -5,8 +5,24 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-06 by `2026-12-06-status-routing.md` (branch `feat/status-routing`
-`3393f11`, not merged; the TV box work is merged into local `main` `37d972f`). Nothing pushed.
+Last updated: 2026-12-06 by `2026-12-06-embedded-helper.md` (branch `feat/embedded-helper` from
+`main` `453df41`, not merged). Before that: `2026-12-06-status-routing.md`. Nothing pushed.
+
+## DONE (2026-12-06, embedded helper run, branch feat/embedded-helper, not merged)
+
+* **One app, no Shizuku app:** own Wireless-debugging adb client (SPAKE2 pairing proven against the real
+  `adb pair`, STLS connect, shell stream), own `app_process` helper started as shell, binder handoff through
+  our provider, state machine with back-off, Compose setup wizard, redacted diagnostics, settings switch
+  "Use the old Shizuku app instead" (on for existing installs). Design: `docs/design/embedded-helper.md`; `NOTICE`.
+* On the A55 over USB adb: helper launch (uid 2000, PPID 1), handoff, relaunch over a live helper, death ->
+  `Died` -> `NotSetUp`, app crash -> re-handoff, APK replace -> helper exits. Phone restored to the Shizuku path.
+* Found and fixed on the phone: B42 (`pkill -x` never matched), B43 (no re-handoff after the app died). New open: B44 (cosmetic).
+* Kotlin 94 tests: 92 passed, 2 skipped. Python (no Python change): 3.12 635 passed + 1 error x3; 3.13 628 passed, 6 skipped, 1 failed, 1 error x3, all B41 (live daemon writes the real state dir; not stopped, as asked).
+* APK (no minify): debug 4.09 -> 26.99 MB, release 3.40 -> 21.64 MB (Compose).
+
+**To do (needs Harsh, 6 steps in the record):** wizard + pairing on the phone, check Running and a real copy
+(unlocked), one reboot, "Always allow" on a new network, report. **Untested:** the app's own pairing/connect
+against the phone's adbd, the wizard on screen, boot, Android 11 to 15. Then: R8 for release, B44, decide the merge.
 
 ## DONE (2026-12-06, status routing run)
 

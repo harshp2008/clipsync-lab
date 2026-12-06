@@ -91,6 +91,11 @@ It runs as the user (it needs the Wayland/X clipboard). The unit assumes `~/clip
 
 ### Phone
 
+Built-in helper (`feat/embedded-helper`): no Shizuku needed. Open clipsync > "Set up the built-in
+helper" once (pairing code typed into clipsync's notification). Debug checks over USB without the
+screen: `DebugHelperActivity` (see `android/README.md`). The helper process is named
+`clipsync-helper` (`adb shell pidof clipsync-helper`; logcat tags `clipsync` and `clipsync-helper`).
+
 * Build: `./android/gradlew -p android clean assembleDebug testDebugUnitTest` (Gradle 8.11.1, normal `~/.gradle` cache).
 * Install: `adb install -r` over USB (serial `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
 * Configure the phone with `scripts/phone_configure.py`; start Shizuku first (see `05-android.md`).
@@ -104,10 +109,11 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 635 passed, three consecutive runs (2026-12-06, `feat/status-routing` at `946ec9c`); one more on the merged tree `3393f11` with the daemon stopped. With the live daemon running the suite fails its state-isolation guard (B41) |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 629 passed, 6 skipped, three runs (2026-12-06, `946ec9c`). The 6 skips are B17's real-pixel tests (need Pillow) |
+| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 635 passed, three consecutive runs (2026-12-06, `feat/status-routing` at `946ec9c`); one more on the merged tree `3393f11` with the daemon stopped. With the live daemon running the suite fails its state-isolation guard (B41): 2026-12-06 `feat/embedded-helper` (no Python change) 635 passed + 1 error x3 |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 629 passed, 6 skipped, three runs (2026-12-06, `946ec9c`). The 6 skips are B17's real-pixel tests (need Pillow). 2026-12-06 `feat/embedded-helper` with the live daemon running: 628 passed, 6 skipped, 1 failed + 1 error x3, all B41 |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
-| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 52 tests: 51 passed, 1 skipped (InteropTest needs its script). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties` |
+| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 94 tests: 92 passed, 2 skipped (2026-12-06, `feat/embedded-helper`; skips: InteropTest needs its script, PairingTest's real-adb case needs `scripts/adb_pair_check.sh`). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties`. On `main`: 52 tests, 51 passed, 1 skipped |
+| Real `adb pair` vs our pairing code | `scripts/adb_pair_check.sh` | Paired; wrong code refused (2026-12-06, platform-tools 34.0.4). Sandbox adb server on port 5299, nothing touches the phone |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
 | LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
