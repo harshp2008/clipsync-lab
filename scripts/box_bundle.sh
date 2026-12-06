@@ -12,6 +12,6 @@ mkdir -p -- "$out/clipsync" "$out/meshcore"
 cp -- "$repo"/clipsync/*.py "$out/clipsync/"
 cp -- "$repo"/meshcore/*.py "$out/meshcore/"
 cp -- "$repo/deploy/clipsync-relay.service" "$repo/deploy/box/install.sh" \
-    "$repo/deploy/box/wait_for_address.py" "$out/"
+    "$repo/deploy/box/wait_for_address.py" "$repo/deploy/box/nft_rule.py" "$out/"
 if [ $# -ge 2 ]; then cp -- "$2" "$out/relay.toml"; fi
 echo "bundle ready: $out"

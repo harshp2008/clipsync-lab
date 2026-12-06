@@ -7,7 +7,9 @@
 #   bash install.sh --uninstall --yes   remove what this script created
 #
 # --config FILE picks the hub config (default: relay.toml beside this script).
-# It never touches mcpproxyd, Tailscale, the firewall or any disk image.
+# It never touches mcpproxyd, Tailscale or any disk image. Its one firewall change is a
+# single accept rule for the hub port from the tailnet (B35), after a backup of
+# /etc/nftables.conf; --uninstall leaves that rule in place.
 set -euo pipefail
 umask 022
 export LC_ALL=C
@@ -100,6 +102,8 @@ if [ "$UNINSTALL" = 1 ]; then
         echo "leaving user $SVC_USER: no note that this script created it (or it is gone)"
     fi
     echo "Kept on purpose: the apt packages and $STATE (the service's state directory)."
+    echo "Also kept: the firewall rule for the hub port in /etc/nftables.conf (remove it by hand;"
+    echo "the backups are /etc/nftables.conf.clipsync-bak.*)."
     exit 0
 fi
 
@@ -107,7 +111,7 @@ fi
 
 [ "$APPLY" = 1 ] || echo "== Dry run. Nothing is changed. Add --apply to install. =="
 
-for f in clipsync/daemon.py meshcore/node.py "$UNIT" wait_for_address.py; do
+for f in clipsync/daemon.py meshcore/node.py "$UNIT" wait_for_address.py nft_rule.py; do
     [ -f "$SRC/$f" ] || die "missing from the bundle: $SRC/$f"
 done
 [ -f "$CONFIG" ] || die "no hub config at $CONFIG (copy the filled relay.toml there)"
@@ -152,6 +156,60 @@ if [ -e "$UNIT_PATH" ] && [ ! -e "$APP/$MARK" ]; then
 fi
 echo "checks done (hub will listen on $BIND:$PORT)"
 
+# --- firewall (B35) ----------------------------------------------------------
+
+NFT_CONF=/etc/nftables.conf
+WORK=
+cleanup() {
+    if [ -n "$WORK" ] && [ -d "$WORK" ]; then
+        if findmnt -rn -o TARGET | grep -qE "^$WORK(/|\$)"; then
+            echo "not removing $WORK: something is mounted there" >&2
+        else
+            rm -rf --one-file-system -- "$WORK"
+        fi
+    fi
+}
+trap cleanup EXIT
+
+# The hub port is closed by a default-deny input chain unless a rule opens it for the tailnet.
+# Adds   iifname "tailscale0" ip saddr 100.64.0.0/10 tcp dport PORT accept   to the input
+# chain in /etc/nftables.conf (backup first, syntax-checked) and to the running ruleset with
+# `nft add rule`. The file is never reloaded: it starts with `flush ruleset`, which would
+# also remove the rules other programs added.
+ensure_firewall_rule() {
+    if ! command -v nft >/dev/null 2>&1 || [ ! -f "$NFT_CONF" ]; then
+        echo "no $NFT_CONF (or no nft) here: no firewall rule to add"
+        return 0
+    fi
+    WORK=$(mktemp -d /tmp/clipsync-install.XXXXXX)
+    local verdict word family table chain
+    verdict=$(python3 -B "$SRC/nft_rule.py" "$NFT_CONF" "$PORT" "$WORK/nftables.conf")
+    read -r word family table chain <<<"$verdict"
+    case $word in
+        NODROP) echo "the input chain in $NFT_CONF does not drop by default: no firewall rule needed"; return 0 ;;
+        NOCHAIN) require_failed "no input chain in $NFT_CONF: add an accept rule for tcp port $PORT by hand"; return 0 ;;
+        PRESENT) echo "$NFT_CONF already has the tailnet rule for port $PORT" ;;
+        ADD)
+            if ! nft -c -f "$WORK/nftables.conf" 2>"$WORK/nft.err"; then
+                require_failed "the edited firewall file does not pass 'nft -c': $(head -c 300 "$WORK/nft.err")"
+                return 0
+            fi
+            local backup
+            backup="$NFT_CONF.clipsync-bak.$(date +%Y%m%d-%H%M%S)"
+            run cp -p -- "$NFT_CONF" "$backup"
+            run install -m "$(stat -c %a "$NFT_CONF")" -o root -g root "$WORK/nftables.conf" "$NFT_CONF"
+            echo "firewall file: tailnet rule for port $PORT added (backup $backup)" ;;
+        *) die "unexpected answer from nft_rule.py: $verdict" ;;
+    esac
+    # The running ruleset: add the rule there too, without reloading anything else.
+    if nft list chain "$family" "$table" "$chain" 2>/dev/null \
+        | grep -Eq "iifname \"tailscale0\".*tcp dport (\{[^}]*\\b$PORT\\b|$PORT\\b)"; then
+        echo "running ruleset already has the rule for port $PORT"
+    else
+        run nft add rule "$family" "$table" "$chain" iifname '"tailscale0"' ip saddr 100.64.0.0/10 tcp dport "$PORT" accept
+    fi
+}
+
 # --- install -----------------------------------------------------------------
 
 missing=()
@@ -191,7 +249,12 @@ run install -o root -g root -m 0644 "$SRC/wait_for_address.py" "$APP/"
 run install -o root -g root -m 0644 "$SRC/$UNIT" "$UNIT_PATH"
 run install -d -o root -g root -m 0755 "$DROPIN_DIR"
 # B33: wait for the tailnet address before binding to it.
+# B35: do not wait for network-online.target. The hub binds a tailnet address, which exists
+# once tailscaled is up, and network-online.target can hold the start back or fail it. The
+# empty After= and Wants= lines reset the lists of the shipped unit.
 dropin_text="[Unit]
+After=
+Wants=
 After=tailscaled.service
 
 [Service]
@@ -204,6 +267,8 @@ else
     printf '%s\n' "$dropin_text" | sed 's/^/DRY RUN:     /'
 fi
 
+ensure_firewall_rule
+
 run systemctl daemon-reload
 # Clear an earlier start limit; fails harmlessly when there is nothing to clear.
 run systemctl reset-failed "$UNIT" || true
@@ -214,7 +279,8 @@ run systemctl restart "$UNIT"
 
 if [ "$APPLY" != 1 ]; then
     echo "DRY RUN: post-check: service active, $BIND:$PORT is the only listener on port $PORT,"
-    echo "DRY RUN:             no token in the journal, then the last 20 journal lines"
+    echo "DRY RUN:             no network-online.target in its ordering, no token in the journal,"
+    echo "DRY RUN:             then the last 20 journal lines"
     exit 0
 fi
 
@@ -230,6 +296,12 @@ if [ "$listeners" = "$BIND:$PORT" ]; then
     echo "PASS listening on $BIND:$PORT only"
 else
     echo "FAIL listeners on port $PORT: ${listeners:-none}"; fail=1
+fi
+ordering=$(systemctl show -p After -p Wants "$UNIT")
+if [[ $ordering == *network-online.target* ]]; then
+    echo "FAIL the unit still depends on network-online.target"; fail=1
+else
+    echo "PASS the unit does not wait for network-online.target"
 fi
 tokens() {  # the group tokens, handed to grep through a pipe, never as arguments
     sed -n '/^\[\[serve_groups\]\]/,$ s/^token *= *"\([^"]*\)".*/\1/p' "$ETC/relay.toml"

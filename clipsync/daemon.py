@@ -194,6 +194,9 @@ class ClipboardDaemon:
         self._clock = clock
         self._clipboard_failures = 0
         self._clipboard_warned: dict[str, float] = {}
+        # B31: the "no hub" warning is logged on a state change, then rate-limited.
+        self._down_since_warn: float | None = None
+        self._down_repeats = 0
         self._engine = SyncEngine(
             device_id=config.device_id,
             clipboard=clipboard,
@@ -368,7 +371,7 @@ class ClipboardDaemon:
             self._clipboard_failures = 0
 
             if not self._transport.connected:
-                logger.warning("Transport disconnected after poll")
+                self._note_disconnected()
                 delay = self.backoff.delay(consecutive_failures)
                 consecutive_failures += 1
                 count += 1
@@ -377,6 +380,7 @@ class ClipboardDaemon:
                 continue
 
             consecutive_failures = 0
+            self._note_connected()
             count += 1
 
             if stop_event is not None and stop_event.is_set():
@@ -390,6 +394,35 @@ class ClipboardDaemon:
         return count
 
     _CLIPBOARD_WARN_INTERVAL = 60.0
+    _DISCONNECT_WARN_INTERVAL = 30.0
+
+    def _note_disconnected(self) -> None:
+        """Log "no hub" once when it starts, then at most once per 30 s with a count (B31).
+
+        The poll loop runs about five times a second while a member has no hub, so a
+        line per pass flooded the journal.
+        """
+        now = self._clock()
+        if self._down_since_warn is None:
+            logger.warning("Transport disconnected after poll")
+            self._down_since_warn = now
+            self._down_repeats = 0
+            return
+        self._down_repeats += 1
+        if now - self._down_since_warn >= self._DISCONNECT_WARN_INTERVAL:
+            logger.warning(
+                "Transport still disconnected (%d more polls without a hub in the last %.0f s)",
+                self._down_repeats,
+                now - self._down_since_warn,
+            )
+            self._down_since_warn = now
+            self._down_repeats = 0
+
+    def _note_connected(self) -> None:
+        if self._down_since_warn is not None:
+            logger.info("Transport connected again")
+            self._down_since_warn = None
+            self._down_repeats = 0
 
     def _note_clipboard_failure(self, message: str) -> float:
         """Count a clipboard failure, log it rate-limited, return the retry delay.
