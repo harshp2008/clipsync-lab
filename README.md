@@ -193,17 +193,9 @@ The walkthrough is in
 
 ## TV box (later)
 
-**No TV box work was done in this run: its operating system is unknown.** Before
-writing a unit, package or OS-specific path for it, collect:
-
-- `uname -a` and `uname -m` (kernel + architecture);
-- `python3 --version` (or whether `python3` exists at all);
-- `ps -p 1 -o comm=` and `systemctl --version` (does it run systemd?);
-- how it installs/updates software (distro/package manager) and whether it is always on;
-- whether it can join the same private tailnet/LAN as the laptop.
-
-Until then the relay can run on the laptop (or any Linux box with Python 3.11+ and
-systemd) with `deploy/clipsync-relay.service`; no TV-specific file is shipped.
+The box is `rk3188-box`: Debian 13.8, armv7l, Python 3.13.5, systemd, on the tailnet
+(checked 2026-12-06). The hub install is **prepared, not applied**: follow
+[`deploy/box/README.md`](deploy/box/README.md). The box has no `sudo`; you log in as root.
 
 ## Testing without internet
 

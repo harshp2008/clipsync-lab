@@ -1,0 +1,19 @@
+# clipsync hub config for the TV box (rk3188-box). Installed as /etc/clipsync/relay.toml.
+# Replace CHANGE-ME with the group TOKEN only. The hub never gets the e2e key.
+# The filled copy lives outside the repo: ~/.config/clipsync/box/relay.toml (0600).
+
+# Required by the config schema; a relay ignores it.
+token = "not-used-by-the-relay"
+device_id = "relay"
+name = "TV box hub"
+role = "relay"
+
+# The tailnet address only, never 0.0.0.0: the token crosses ws:// in cleartext (B4).
+bind = "100.102.147.28"
+port = 48765
+discovery = false
+state_dir = "/var/lib/clipsync"
+
+[[serve_groups]]
+id = "family-a"
+token = "CHANGE-ME-token-family-a"

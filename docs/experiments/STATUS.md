@@ -5,8 +5,15 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-05 by `2026-12-05-overnight-run.md` (branch
-`feat/overnight-fixes`, not merged).
+Last updated: 2026-12-06 by `2026-12-06-tvbox-install-prep.md` (branch
+`feat/tvbox-install`, not merged).
+
+## DONE (on branch feat/tvbox-install, from main d3a5160, not merged)
+
+* TV box hub install prepared (`deploy/box/`), dry-run on the box; **nothing installed**.
+* Real group secrets and hub config generated outside the repo.
+* 563 passed (3.12, one run). New: B33 (fix built, not run), B34 (open).
+* The branches below are now merged into local `main`.
 
 ## DONE (on branch feat/overnight-fixes, on top of recopy-dedupe, not merged)
 
@@ -134,7 +141,7 @@ Last updated: 2026-12-05 by `2026-12-05-overnight-run.md` (branch
 - [ ] Harsh: approve the Gortex MCP server on next `claude` start in this repo
 - [ ] P1 Android v0 laptop→phone (text passed on the phone 2026-12-05)
 - [ ] P2 phone→laptop hands-free (text passed on the phone 2026-12-05, other app in front)
-- [ ] P3 installer + relay on TV box (needs decision D3)
+- [ ] P3 installer + relay on TV box (prepared 2026-12-06; Harsh runs `deploy/box/README.md`)
 - [ ] P4 images both ways (verified on the phone 2026-12-05 with generated clips;
       real apps still to be checked by hand)
 - [ ] P5 hotspot/offline profile + challenge-response auth (B4)
@@ -158,6 +165,8 @@ Last updated: 2026-12-05 by `2026-12-05-overnight-run.md` (branch
 | B23 | 2026-12-05 | Setting the clipboard to what it already holds is invisible to polling: an armed `ignore-next` is left for the next real copy; re-copying an ignored paste is not sent | `clipsync/engine.py` (limit of polling) |
 | B28 | 2026-12-05 | A local file list with plain text but no GNOME marker is sent as text | `clipsync/clipboard.py` |
 | B31 | 2026-12-05 | Disconnect warning repeats several times a second while there is no hub | `clipsync/daemon.py` |
+| B33 | 2026-12-06 | Hub can start before the tailnet address exists (fix built, not run) | `deploy/clipsync-relay.service` |
+| B34 | 2026-12-06 | `phone_configure.py` takes the hub URL from `bind` | `scripts/phone_configure.py` |
 
 Fixed on `feat/overnight-fixes` 2026-12-05: B10, B20, B25, B26, B27, B29, B30, B32 (see
 `2026-12-05-overnight-run.md`).
@@ -175,8 +184,7 @@ as B11).
 
 ## Decisions pending (Harsh)
 
-* D3 OK to apt-install `python3-websockets` + `python3-cryptography` and add a `clipsync`
-  system user on the TV box in a later run — recommended: yes.
+* None for the box: D3 approved 2026-12-06.
 
 ## Decided (2026-12-04)
 

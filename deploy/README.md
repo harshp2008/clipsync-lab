@@ -56,8 +56,7 @@ cause, run `systemctl reset-failed <unit>` (add `--user` for the member), then s
 it. A taken LAN discovery port (UDP) is not an error: the daemon logs a warning and
 runs without discovery.
 
-## What is not covered
+## TV box
 
-The TV box is deliberately out of scope: its OS is unknown, so no unit, package or
-OS-specific path is written for it. See the README's "TV box (later)" section for
-the information needed before that work can start.
+Use [`box/README.md`](box/README.md): an installer with a dry run, for Debian 13 on the
+box. The box has no `sudo`, so the manual commands above are run there as root, without it.
