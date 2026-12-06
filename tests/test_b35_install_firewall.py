@@ -107,8 +107,26 @@ def test_command_line_writes_only_when_it_adds(tmp_path: Path) -> None:
     assert not out2.exists()
 
 
-def test_the_installer_resets_the_network_online_ordering() -> None:
+def test_the_installer_drops_the_network_online_lines_from_the_installed_unit() -> None:
+    """B36: an empty After=/Wants= in a drop-in did not remove them on systemd 257."""
+    import re
+    import subprocess
+
     script = (ROOT / "deploy" / "box" / "install.sh").read_text()
-    assert "[Unit]\nAfter=\nWants=\nAfter=tailscaled.service\n" in script
+    assert "[Unit]\nAfter=\nWants=\n" not in script, "the drop-in reset does not work"
+    assert "[Unit]\nAfter=tailscaled.service\n" in script
     assert "ExecStartPre=/usr/bin/python3 -B $APP/wait_for_address.py $BIND 60" in script
+    expression = re.search(r"^unit_filter='(.*)'$", script, re.M).group(1)
+    unit = (ROOT / "deploy" / "clipsync-relay.service").read_text()
+    assert "After=network-online.target" in unit and "Wants=network-online.target" in unit
+    filtered = subprocess.run(
+        ["sed", expression], input=unit, capture_output=True, text=True, check=True
+    ).stdout
+    assert "network-online" not in filtered
+    # Only those two lines are gone.
+    assert filtered.splitlines() == [
+        line
+        for line in unit.splitlines()
+        if line not in ("After=network-online.target", "Wants=network-online.target")
+    ]
     assert "nft_rule.py" in (ROOT / "scripts" / "box_bundle.sh").read_text()
