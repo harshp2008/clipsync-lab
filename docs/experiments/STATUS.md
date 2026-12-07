@@ -8,6 +8,14 @@ record that changed them. Oldest history stays at the bottom.
 Last updated: 2026-12-07 by `2026-12-07-merge-helper-to-main.md` (`feat/embedded-helper` merged
 into local `main`, `789ce76`). Nothing pushed.
 
+## DONE (2026-12-07, B48 investigation; `2026-12-07-helper-died-b48.md`)
+
+* 19 helper deaths: 1 explained (unlock switched USB to tethering, adbd restarted), 18 unexplained.
+* Death line now records phone state. Kotlin 111 passed, 2 skipped. Not installed on the phone.
+
+**To do:** install, compare new death lines, try Default USB configuration = no data transfer.
+**Bugs:** B47, B48, B49 open.
+
 ## DONE (2026-12-07, TLS close and phone check; `2026-12-07-tls-close-and-phone-check.md`)
 
 * A bare TLS close is now retried; pair again only after 3 in a row over a minute, or on a TLS alert.

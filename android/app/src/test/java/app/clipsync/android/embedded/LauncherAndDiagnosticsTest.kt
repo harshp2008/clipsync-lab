@@ -95,4 +95,13 @@ class LauncherAndDiagnosticsTest {
         assertTrue(r.contains("WRONG_CODE"))
         assertFalse(r.contains("123456"))
     }
+
+    @Test
+    fun helperDeathLineKeepsItsFactsThroughTheReport() {
+        val line = Diagnostics.helperDeath(upSeconds = 640, screenOn = true, locked = false, usb = "rndis+adb", wirelessDebugging = true)
+        assertEquals("helper died: exit reason unavailable; up=640s screen=on locked=false usb=rndis+adb wdbg=true", line)
+        val r = Diagnostics.report(emptyList(), emptyList(), listOf(Diagnostics.Event("12-07 10:21:46", line)))
+        assertTrue(r, r.contains("12-07 10:21:46  $line"))
+        assertTrue(Diagnostics.helperDeath(null, false, true, "?", null).endsWith("up=? screen=off locked=true usb=? wdbg=?"))
+    }
 }

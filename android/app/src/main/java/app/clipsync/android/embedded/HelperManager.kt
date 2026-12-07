@@ -2,7 +2,9 @@ package app.clipsync.android.embedded
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -13,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import app.clipsync.android.BuildConfig
@@ -56,6 +59,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
     @Volatile private var startedAt = 0L
     /** When an attached helper was last seen, or our start / last launch, whichever is later. */
     @Volatile private var lastAttachProgressAt = 0L
+    @Volatile private var attachedAt: Long? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     fun addListener(l: () -> Unit) { listeners += l }
@@ -144,6 +148,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
     // --- HelperLink.Listener ---
 
     override fun onHelperAttached(helper: IClipHelper) {
+        attachedAt = SystemClock.elapsedRealtime()
         lastAttachProgressAt = System.currentTimeMillis()
         evaluate("helper attached")
         notifyListeners()
@@ -152,14 +157,28 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
     override fun onHelperDetached() {
         if (!enabled) return
         lastAttachProgressAt = System.currentTimeMillis()
+        // Read now, before the retry changes anything.
+        val death = describeDeath()
         worker.execute {
             if (state == HelperState.Running) {
-                store.addError("helper died")
+                store.addError(death)
                 apply(machine.helperDied())
             } else {
                 step("helper detached")
             }
         }
+    }
+
+    private fun describeDeath(): String {
+        val usb = app.registerReceiver(null, IntentFilter("android.hardware.usb.action.USB_STATE"))
+        val functions = listOf("rndis", "mtp", "ptp", "adb").filter { usb?.getBooleanExtra(it, false) == true }
+        return Diagnostics.helperDeath(
+            upSeconds = attachedAt?.let { (SystemClock.elapsedRealtime() - it) / 1000 },
+            screenOn = app.getSystemService(PowerManager::class.java).isInteractive,
+            locked = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+            usb = if (usb == null) "?" else functions.joinToString("+").ifEmpty { "none" },
+            wirelessDebugging = readWirelessDebugging(),
+        )
     }
 
     // --- the work, on the worker thread ---

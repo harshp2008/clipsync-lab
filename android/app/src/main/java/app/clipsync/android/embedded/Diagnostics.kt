@@ -8,6 +8,14 @@ package app.clipsync.android.embedded
 object Diagnostics {
     data class Event(val time: String, val text: String)
 
+    /**
+     * The error line for a dead helper. The app is not its parent, so Android gives it no exit
+     * status or signal; record what the phone was doing instead. The time is added by the store.
+     */
+    fun helperDeath(upSeconds: Long?, screenOn: Boolean, locked: Boolean, usb: String, wirelessDebugging: Boolean?): String =
+        "helper died: exit reason unavailable; up=${upSeconds?.let { "${it}s" } ?: "?"} screen=${if (screenOn) "on" else "off"} " +
+            "locked=$locked usb=$usb wdbg=${wirelessDebugging ?: "?"}"
+
     fun report(sections: List<Pair<String, List<Pair<String, String>>>>, history: List<Event>, errors: List<Event>): String {
         val out = StringBuilder()
         out.append("clipsync diagnostics (no tokens, keys, codes or clip text)\n")
