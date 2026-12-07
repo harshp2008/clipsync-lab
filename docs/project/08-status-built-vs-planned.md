@@ -121,3 +121,5 @@ it is now a persistent, enabled user unit (see `11`); a reboot test is pending.
    2026-12-06 launch-fix run (`2026-12-06-helper-launch-fix.md`): the app's own Wireless-debugging launch,
    auto-restart after a kill and force-stop resume are now **seen on the phone** (already paired); the
    wizard UI, a fresh pairing, reboot and a new network are still not.
+
+**VERIFIED 2026-12-07 (merged build on the A55):** built-in helper, text both ways and PNG to the phone through the box, force-stop recovery; Shizuku fallback read path (dry run). See `docs/experiments/2026-12-07-tls-close-and-phone-check.md`.

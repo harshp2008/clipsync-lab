@@ -146,4 +146,50 @@ class HelperMachineTest {
         seen += m.helperDied().failure
         assert(seen.all { it != null })
     }
+
+    @Test
+    fun oneBareCloseThenSuccessKeepsThePairing() {
+        var now = 0L
+        val m = HelperMachine(clock = { now })
+        val d = m.launchFailed(LaunchError.CLOSED_AFTER_TLS)
+        assertEquals(HelperState.Starting, d.state)
+        assertEquals(HelperAction.RetryIn(15_000), d.action)
+        m.connected()
+        // The count starts again: two later closes, even far apart, do not ask to pair.
+        now = 600_000
+        assertEquals(HelperState.Starting, m.launchFailed(LaunchError.CLOSED_AFTER_TLS).state)
+        now += 120_000
+        assertEquals(HelperState.Starting, m.launchFailed(LaunchError.CLOSED_AFTER_TLS).state)
+    }
+
+    @Test
+    fun threeBareClosesOverAMinuteAskToPairAgain() {
+        var now = 0L
+        val m = HelperMachine(clock = { now })
+        assertEquals(HelperAction.RetryIn(15_000), m.launchFailed(LaunchError.CLOSED_AFTER_TLS).action)
+        now = 15_000
+        assertEquals(HelperAction.RetryIn(45_000), m.launchFailed(LaunchError.CLOSED_AFTER_TLS).action)
+        now = 60_000
+        assertEquals(
+            HelperDecision(HelperState.NeedsPairing, HelperAction.None, HelperFailure.AUTH_REVOKED),
+            m.launchFailed(LaunchError.CLOSED_AFTER_TLS),
+        )
+    }
+
+    @Test
+    fun quickRepeatedClosesWaitForTheMinute() {
+        var now = 0L
+        val m = HelperMachine(clock = { now })
+        repeat(5) {
+            assertEquals(HelperState.Starting, m.launchFailed(LaunchError.CLOSED_AFTER_TLS).state)
+            now += 1_000
+        }
+    }
+
+    @Test
+    fun anAuthFailureStillAsksToPairAtOnce() {
+        val m = HelperMachine()
+        m.launchFailed(LaunchError.CLOSED_AFTER_TLS)
+        assertEquals(HelperState.NeedsPairing, m.launchFailed(LaunchError.NOT_AUTHORIZED).state)
+    }
 }

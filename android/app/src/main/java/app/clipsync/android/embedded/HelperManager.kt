@@ -133,6 +133,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
             store.setupDone = true
             store.addHistory("paired")
             machine.resetBackoff()
+            machine.connected()
         } else if (failure != null) {
             store.addError("pairing: ${failure.name}")
             setState(HelperState.NeedsPairing, failure, "pairing failed")
@@ -223,6 +224,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
             // never one that is still starting or attached, and never the one the last attempt launched.
             val killOld = !HelperLink.alive && System.currentTimeMillis() - lastAttachProgressAt > ATTACH_WAIT_MS
             val report = AdbConnection.connect("127.0.0.1", port, key, AdbTls.context(key)).use { adb ->
+                machine.connected()
                 store.lastAdbConnect = System.currentTimeMillis()
                 lastAttachProgressAt = System.currentTimeMillis()
                 // Keeps the connection open until the shell ends: adbd kills the shell (and the
@@ -252,11 +254,14 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
             launchInProgress = false
             store.addError("adb: ${e.reason}")
             val error = when (e.reason) {
-                AdbException.Reason.NOT_AUTHORIZED -> LaunchError.NOT_AUTHORIZED.also { store.paired = false }
+                AdbException.Reason.NOT_AUTHORIZED -> LaunchError.NOT_AUTHORIZED
+                AdbException.Reason.CLOSED_AFTER_TLS -> LaunchError.CLOSED_AFTER_TLS
                 AdbException.Reason.NOT_LISTENING -> LaunchError.NOT_LISTENING
                 else -> LaunchError.REFUSED
             }
-            apply(machine.launchFailed(error), "adb ${e.reason}")
+            val decision = machine.launchFailed(error)
+            if (decision.state == HelperState.NeedsPairing) store.paired = false
+            apply(decision, "adb ${e.reason}")
         } catch (e: Exception) {
             launchInProgress = false
             store.addError("launch: ${e.javaClass.simpleName}")

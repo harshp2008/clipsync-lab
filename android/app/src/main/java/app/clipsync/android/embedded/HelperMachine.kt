@@ -44,14 +44,20 @@ data class HelperFacts(
 data class HelperDecision(val state: HelperState, val action: HelperAction, val failure: HelperFailure? = null)
 
 /** Why a launch attempt failed (from the adb client and the manager). */
-enum class LaunchError { PORT_NOT_FOUND, NOT_LISTENING, NOT_AUTHORIZED, REFUSED, HELPER_DID_NOT_ATTACH, LAUNCH_NOT_CONFIRMED, WIRELESS_DEBUGGING_SWITCHED_OFF }
+enum class LaunchError { PORT_NOT_FOUND, NOT_LISTENING, NOT_AUTHORIZED, CLOSED_AFTER_TLS, REFUSED, HELPER_DID_NOT_ATTACH, LAUNCH_NOT_CONFIRMED, WIRELESS_DEBUGGING_SWITCHED_OFF }
 
 /**
  * The pure decision logic. The Android side ([HelperManager]) gathers [HelperFacts], asks here
  * what to do, does it, and reports the outcome. Unit-tested without a phone.
  */
-class HelperMachine(private val backoffSeconds: List<Int> = listOf(2, 4, 8, 15, 30, 60)) {
+class HelperMachine(
+    private val backoffSeconds: List<Int> = listOf(2, 4, 8, 15, 30, 60),
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     private var failures = 0
+    /** Bare closes in a row, and when the first of them happened. */
+    private var closes = 0
+    private var firstCloseAt = 0L
 
     val attempts: Int get() = failures
 
@@ -95,7 +101,31 @@ class HelperMachine(private val backoffSeconds: List<Int> = listOf(2, 4, 8, 15, 
      */
     fun helperDied(): HelperDecision = HelperDecision(HelperState.Starting, HelperAction.RetryIn(nextDelayMs()), HelperFailure.HELPER_DIED)
 
-    fun launchFailed(error: LaunchError): HelperDecision = when (error) {
+    /** adbd accepted us, or the phone was paired again: earlier bare closes no longer count. */
+    fun connected() {
+        closes = 0
+    }
+
+    /** A bare close is retried; [CLOSES_TO_REPAIR] in a row spanning [CLOSE_WINDOW_MS] mean pair again. */
+    private fun closedAfterTls(): HelperDecision {
+        val now = clock()
+        if (closes++ == 0) firstCloseAt = now
+        val left = CLOSE_WINDOW_MS - (now - firstCloseAt)
+        if (closes >= CLOSES_TO_REPAIR && left <= 0) {
+            closes = 0
+            return HelperDecision(HelperState.NeedsPairing, HelperAction.None, HelperFailure.AUTH_REVOKED)
+        }
+        val delay = if (closes == 1) FIRST_CLOSE_RETRY_MS else maxOf(left, FIRST_CLOSE_RETRY_MS)
+        return HelperDecision(HelperState.Starting, HelperAction.RetryIn(delay), HelperFailure.ADBD_REFUSED)
+    }
+
+    fun launchFailed(error: LaunchError): HelperDecision {
+        if (error != LaunchError.CLOSED_AFTER_TLS) closes = 0 // no longer "in a row"
+        return decide(error)
+    }
+
+    private fun decide(error: LaunchError): HelperDecision = when (error) {
+        LaunchError.CLOSED_AFTER_TLS -> closedAfterTls()
         LaunchError.NOT_AUTHORIZED ->
             HelperDecision(HelperState.NeedsPairing, HelperAction.None, HelperFailure.AUTH_REVOKED)
         LaunchError.WIRELESS_DEBUGGING_SWITCHED_OFF ->
@@ -119,5 +149,8 @@ class HelperMachine(private val backoffSeconds: List<Int> = listOf(2, 4, 8, 15, 
     companion object {
         /** Wireless debugging exists from Android 11. */
         const val MIN_SDK = 30
+        const val CLOSES_TO_REPAIR = 3
+        const val CLOSE_WINDOW_MS = 60_000L
+        private const val FIRST_CLOSE_RETRY_MS = 15_000L
     }
 }

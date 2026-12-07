@@ -7,14 +7,20 @@ import org.junit.Test
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.security.KeyStore
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
+import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
 /** Our client against a fake adbd that follows adb.cpp's TLS order (CNXN, STLS, STLS, TLS, CNXN). */
 class AdbConnectionTest {
     private val deviceKey = AdbKey.generate()
 
-    private enum class Mode { OK, REJECT_KEY, NO_STLS }
+    private enum class Mode { OK, BARE_CLOSE, ALERT, NO_STLS }
 
     private fun fakeAdbd(mode: Mode, allowed: AdbKey?, commands: MutableList<String>): Pair<ServerSocket, Thread> {
         val server = ServerSocket(0, 2, InetAddress.getLoopbackAddress())
@@ -32,14 +38,14 @@ class AdbConnectionTest {
                     }
                     plain.getOutputStream().write(AdbMessage(AdbMessage.STLS, AdbMessage.STLS_VERSION, 0).encode())
                     check(AdbMessage.read(pin).command == AdbMessage.STLS)
-                    val tls = AdbTls.context(deviceKey, TestTls.provider)
+                    val tls = if (mode == Mode.ALERT) rejectingContext() else AdbTls.context(deviceKey, TestTls.provider)
                     val s = tls.socketFactory.createSocket(plain, "127.0.0.1", plain.port, true) as SSLSocket
                     s.useClientMode = false
                     s.needClientAuth = true
                     s.startHandshake()
                     val peerKey = s.session.peerCertificates[0].publicKey
-                    if (mode == Mode.REJECT_KEY || peerKey != allowed?.publicKey) {
-                        s.close() // adbd closes when the key is not one it paired with
+                    if (mode == Mode.BARE_CLOSE || peerKey != allowed?.publicKey) {
+                        s.close() // closes without a TLS alert
                         return@use
                     }
                     val input = DataInputStream(s.inputStream)
@@ -67,6 +73,21 @@ class AdbConnectionTest {
         return server to t
     }
 
+    /** A server that refuses the client certificate, so the client gets a TLS alert. */
+    private fun rejectingContext(): SSLContext {
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null)
+            setKeyEntry("adb", deviceKey.privateKey, CharArray(0), arrayOf(deviceKey.certificate))
+        }
+        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }
+        val refuse = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = throw CertificateException("not paired")
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        return SSLContext.getInstance("TLSv1.3", TestTls.provider).apply { init(keys.keyManagers, arrayOf(refuse), null) }
+    }
+
     @Test
     fun connectsOverStlsAndRunsAShellCommand() {
         val key = AdbKey.generate()
@@ -80,17 +101,27 @@ class AdbConnectionTest {
         assertEquals(listOf("shell:echo hi"), commands)
     }
 
-    @Test
-    fun anUnpairedKeyIsNotAuthorized() {
+    private fun refusal(mode: Mode): AdbException.Reason {
         val key = AdbKey.generate()
-        val (server, t) = fakeAdbd(Mode.REJECT_KEY, key, mutableListOf())
+        val (server, t) = fakeAdbd(mode, key, mutableListOf())
         try {
-            AdbConnection.connect("127.0.0.1", server.localPort, key, AdbTls.context(key, TestTls.provider))
-            fail("expected a refusal")
+            AdbConnection.connect("127.0.0.1", server.localPort, key, AdbTls.context(key, TestTls.provider)).close()
+            throw AssertionError("expected a refusal")
         } catch (e: AdbException) {
-            assertEquals(AdbException.Reason.NOT_AUTHORIZED, e.reason)
+            return e.reason
+        } finally {
+            t.join(10_000)
         }
-        t.join(10_000)
+    }
+
+    @Test
+    fun aBareCloseAfterTlsIsNotAnAuthFailure() {
+        assertEquals(AdbException.Reason.CLOSED_AFTER_TLS, refusal(Mode.BARE_CLOSE))
+    }
+
+    @Test
+    fun aTlsAlertIsNotAuthorized() {
+        assertEquals(AdbException.Reason.NOT_AUTHORIZED, refusal(Mode.ALERT))
     }
 
     @Test

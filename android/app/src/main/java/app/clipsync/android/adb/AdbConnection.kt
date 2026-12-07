@@ -72,6 +72,8 @@ class AdbException(val reason: Reason, message: String) : IOException(message) {
         NOT_LISTENING,
         /** adbd answered but did not accept our key over TLS (not paired, or revoked). */
         NOT_AUTHORIZED,
+        /** The link closed around TLS without a TLS alert. Transient until it keeps happening. */
+        CLOSED_AFTER_TLS,
         /** The other side is not a Wireless-debugging adbd (no STLS). */
         PROTOCOL,
         TIMEOUT,
@@ -184,16 +186,16 @@ class AdbConnection private constructor(
                 val secure = try {
                     AdbTls.client(tls, plain, host, port)
                 } catch (e: SSLException) {
-                    throw AdbException(AdbException.Reason.NOT_AUTHORIZED, "TLS handshake failed: ${e.javaClass.simpleName}")
+                    throw tlsFailure("TLS handshake failed", e)
                 }
                 val input = DataInputStream(secure.inputStream)
                 // TLS 1.3: a rejected client certificate shows up on the first read, not in the handshake.
                 val cnxn = try {
                     AdbMessage.read(input)
                 } catch (e: SSLException) {
-                    throw AdbException(AdbException.Reason.NOT_AUTHORIZED, "adbd refused our key: ${e.javaClass.simpleName}")
+                    throw tlsFailure("no CNXN after TLS", e)
                 } catch (e: EOFException) {
-                    throw AdbException(AdbException.Reason.NOT_AUTHORIZED, "adbd closed the link after TLS")
+                    throw AdbException(AdbException.Reason.CLOSED_AFTER_TLS, "adbd closed the link after TLS")
                 } catch (e: SocketTimeoutException) {
                     throw AdbException(AdbException.Reason.TIMEOUT, "no CNXN after TLS")
                 }
@@ -209,6 +211,13 @@ class AdbConnection private constructor(
                 runCatching { plain.close() }
                 throw AdbException(AdbException.Reason.IO, e.javaClass.simpleName)
             }
+        }
+
+        /** Only a TLS alert says adbd rejected us; anything else is just a lost link. */
+        private fun tlsFailure(what: String, e: SSLException): AdbException {
+            val alert = generateSequence<Throwable>(e) { it.cause }.any { it.message?.contains("alert", ignoreCase = true) == true }
+            val reason = if (alert) AdbException.Reason.NOT_AUTHORIZED else AdbException.Reason.CLOSED_AFTER_TLS
+            return AdbException(reason, "$what: ${e.javaClass.simpleName}")
         }
 
         private fun readOrFail(input: InputStream, what: String): AdbMessage = try {

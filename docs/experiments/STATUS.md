@@ -8,6 +8,14 @@ record that changed them. Oldest history stays at the bottom.
 Last updated: 2026-12-07 by `2026-12-07-merge-helper-to-main.md` (`feat/embedded-helper` merged
 into local `main`, `789ce76`). Nothing pushed.
 
+## DONE (2026-12-07, TLS close and phone check; `2026-12-07-tls-close-and-phone-check.md`)
+
+* A bare TLS close is now retried; pair again only after 3 in a row over a minute, or on a TLS alert.
+* Merged build on the A55: helper Running, text both ways and PNG to the phone through the box, Shizuku fallback
+  reads copies, one helper after force-stop. Kotlin 110 passed, 2 skipped.
+
+**To do:** real-app copy, phone reboot, laptop reboot. **Bugs:** B47, B48 (helper dies often), B49 (low), all open.
+
 ## DONE (2026-12-07, merge of feat/embedded-helper into main, `789ce76`)
 
 * Embedded helper (with the Shizuku fallback switch) is on `main`; older "not merged" notes below are history.
