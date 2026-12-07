@@ -8,6 +8,13 @@ record that changed them. Oldest history stays at the bottom.
 Last updated: 2026-12-07 by `2026-12-07-merge-helper-to-main.md` (`feat/embedded-helper` merged
 into local `main`, `789ce76`). Nothing pushed.
 
+## DONE (2026-12-07, B48 USB test; `2026-12-07-b48-usb-test.md`)
+
+* 1 death since the 11:00 install (11:00:56), none in the next 12 h 26 min with 13 unlocks.
+* Phone was mostly unplugged during the earlier 19 deaths too, so the USB setting is the likelier change.
+
+**B48:** open, watching. **To do:** recheck after another day, including plugged into the laptop.
+
 ## DONE (2026-12-07, B48 investigation; `2026-12-07-helper-died-b48.md`)
 
 * 19 helper deaths: 1 explained (unlock switched USB to tethering, adbd restarted), 18 unexplained.
