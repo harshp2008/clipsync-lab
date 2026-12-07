@@ -67,11 +67,23 @@ class HubClient(
 
     /** Send our newest copy now if connected; otherwise it goes out on reconnect. */
     @Synchronized
-    fun publish(payload: ClipPayload): Boolean {
-        val frame = state.onLocalCopy(payload) ?: return false
+    fun publish(payload: ClipPayload): Boolean = sendFrame(state.onLocalCopy(payload))
+
+    /** The read after the helper (re)attached; see [SyncState.onCatchUp]. */
+    @Synchronized
+    fun publishCatchUp(payload: ClipPayload, mark: Long): Boolean = sendFrame(state.onCatchUp(payload, mark))
+
+    private fun sendFrame(frame: ByteArray?): Boolean {
+        if (frame == null) return false
         if (connected) socket?.send(frame.toByteString())
         return true
     }
+
+    /** See [SyncState.catchUpMark]. */
+    fun catchUpMark() = state.catchUpMark()
+
+    /** See [SyncState.isKnownImage]. */
+    fun isKnownImage(mime: String, bytes: ByteArray) = state.isKnownImage(mime, bytes)
 
     /** See [SyncState.setWatched]. */
     fun setWatched(watched: Boolean) = state.setWatched(watched)

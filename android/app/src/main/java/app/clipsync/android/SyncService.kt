@@ -1,5 +1,6 @@
 package app.clipsync.android
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,10 +10,12 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -50,12 +53,17 @@ class SyncService : Service() {
     private var hubStatus = "connecting"
     private var helperUp = false
     private var destroyed = false
+    private var attached: IClipHelper? = null
+    private val catchUpGate = CatchUpGate()
     private val main = Handler(Looper.getMainLooper())
     private val helperRetry = Retry()
     private val rebind = Runnable { bindHelper() }
     private val reader = Executors.newSingleThreadExecutor()
 
-    private val sink = object : IClipSink.Stub() {
+    private val sink = clipSink(catchUpMark = null)
+
+    /** The live sink, or with [catchUpMark] the one-off sink for the read after an attach. */
+    private fun clipSink(catchUpMark: Long?) = object : IClipSink.Stub() {
         override fun onClip(mime: String, name: String?, data: ParcelFileDescriptor) {
             reader.execute {
                 try {
@@ -67,7 +75,7 @@ class SyncService : Service() {
                         Log.i(TAG, "not sent: $mime over $limit bytes")
                         return@execute
                     }
-                    publishLocal(ClipBlob(mime, bytes, name))
+                    publishLocal(ClipBlob(mime, bytes, name), catchUpMark)
                 } catch (e: Exception) {
                     Log.w(TAG, "bad clip from helper: ${e.javaClass.simpleName}")
                 }
@@ -76,10 +84,11 @@ class SyncService : Service() {
     }
 
     /** A clip copied on the phone. Logs type and size only, never the content. */
-    private fun publishLocal(raw: ClipBlob) {
+    private fun publishLocal(raw: ClipBlob, catchUpMark: Long?) {
         var blob = raw
         if (BlobTypes.isImage(blob.mime)) {
-            if (client?.isSameImage(blob.mime, blob.bytes) == true) {
+            val unchanged = if (catchUpMark == null) client?.isSameImage(blob.mime, blob.bytes) else client?.isKnownImage(blob.mime, blob.bytes)
+            if (unchanged == true) {
                 Log.i(TAG, "not sent (echo): ${blob.mime}, ${blob.bytes.size} bytes")
                 return
             }
@@ -104,8 +113,44 @@ class SyncService : Service() {
             return
         }
         // The client's SyncState drops the echo of a clip we just wrote.
-        val taken = client?.publish(payload)
-        Log.i(TAG, if (taken == true) "phone clip taken: ${payload.mime}, ${payload.body.size} bytes" else "not sent (echo, repeat or too large)")
+        val taken = if (catchUpMark == null) client?.publish(payload) else client?.publishCatchUp(payload, catchUpMark)
+        val how = if (catchUpMark == null) "phone clip" else "catch-up: phone clip"
+        Log.i(
+            TAG,
+            if (taken == true) "$how taken: ${payload.mime}, ${payload.body.size} bytes"
+            else if (catchUpMark == null) "not sent (echo, repeat or too large)" else "catch-up: nothing new",
+        )
+    }
+
+    /**
+     * Attach our sink to a new or returning helper, then read the clipboard once, so a copy made
+     * while there was no helper is still synced. If the phone is locked, at the unlock.
+     */
+    private fun attachSink(helper: IClipHelper) {
+        // Before setSink: nothing is reported until the helper has the sink.
+        client?.setWatched(true)
+        helper.setSink(sink)
+        attached = helper
+        if (catchUpGate.attached(getSystemService(KeyguardManager::class.java).isDeviceLocked)) catchUp(helper)
+    }
+
+    private fun catchUp(helper: IClipHelper) {
+        val mark = client?.catchUpMark() ?: return
+        helper.readCurrent(clipSink(mark))
+    }
+
+    private fun detachSink() {
+        attached = null
+        catchUpGate.detached()
+        client?.setWatched(false)
+    }
+
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!catchUpGate.onBroadcast(intent.action)) return
+            val helper = attached ?: return
+            runCatching { catchUp(helper) }.onFailure { Log.w(TAG, "catch-up failed: ${it.javaClass.simpleName}") }
+        }
     }
 
     private val helperArgs by lazy {
@@ -121,22 +166,20 @@ class SyncService : Service() {
     private val helperConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             try {
-                // Before setSink: nothing is reported until the helper has the sink.
-                client?.setWatched(true)
-                IClipHelper.Stub.asInterface(binder).setSink(sink)
+                attachSink(IClipHelper.Stub.asInterface(binder))
                 helperUp = true
                 helperRetry.reset()
                 main.removeCallbacks(rebind)
             } catch (e: Exception) {
                 helperUp = false
-                client?.setWatched(false)
+                detachSink()
             }
             notifyState()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
             helperUp = false
-            client?.setWatched(false)
+            detachSink()
             notifyState()
             helperRetry.reset()
             bindHelperLater()
@@ -147,19 +190,18 @@ class SyncService : Service() {
     private val embeddedListener = object : HelperLink.Listener {
         override fun onHelperAttached(helper: IClipHelper) {
             try {
-                client?.setWatched(true)
-                helper.setSink(sink)
+                attachSink(helper)
                 helperUp = true
             } catch (e: Exception) {
                 helperUp = false
-                client?.setWatched(false)
+                detachSink()
             }
             notifyState()
         }
 
         override fun onHelperDetached() {
             helperUp = false
-            client?.setWatched(false)
+            detachSink()
             notifyState()
         }
     }
@@ -168,7 +210,7 @@ class SyncService : Service() {
     private val shizukuStarted = Shizuku.OnBinderReceivedListener { bindHelper() }
     private val shizukuDied = Shizuku.OnBinderDeadListener {
         helperUp = false
-        client?.setWatched(false)
+        detachSink()
         notifyState()
     }
 
@@ -206,6 +248,11 @@ class SyncService : Service() {
             },
         ).also { it.start() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        // Exported on purpose: SystemUI sends this one under its own uid, and a "not exported"
+        // receiver never got it on the A55. Only the system may send it (protected broadcast).
+        val unlockFilter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlocked, unlockFilter, Context.RECEIVER_EXPORTED)
+        else registerReceiver(unlocked, unlockFilter)
         embedded = !HelperStore(this).useShizuku
         if (embedded) {
             HelperLink.addListener(embeddedListener)
@@ -230,6 +277,7 @@ class SyncService : Service() {
         destroyed = true
         main.removeCallbacks(rebind)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+        runCatching { unregisterReceiver(unlocked) }
         if (embedded) {
             HelperLink.removeListener(embeddedListener)
             HelperManager.get(this).removeListener(managerChanged)

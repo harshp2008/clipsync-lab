@@ -52,6 +52,12 @@ class SyncState(
     private var version: StateVersion? = null
     private var ownFrame: ByteArray? = null
     private var lastLocalHash: String? = null
+    /**
+     * The last value seen on, or written to, the phone clipboard. Unlike [lastLocalHash] it is
+     * kept when watching stops, so the read after a gap can tell whether something was copied.
+     */
+    private var lastKnownHash: String? = null
+    private var knownChanges = 0L
     private var sentSeq = 0L
     private val lastSeq = HashMap<String, Long>()
     private val seenIds = LinkedHashSet<String>()
@@ -73,6 +79,43 @@ class SyncState(
     @Synchronized
     fun onUnsentChange() {
         lastLocalHash = null
+        know(UNSENT)
+    }
+
+    /** Take this before asking the helper for the current clip, and hand it to [onCatchUp]. */
+    @Synchronized
+    fun catchUpMark(): Long = knownChanges
+
+    /**
+     * The clipboard as read once, right after the helper (re)attached. Returns the frame to send
+     * if it was copied while nobody was watching, or null. Nothing is sent when:
+     *  * a newer value was seen or written since [mark], so this read is stale;
+     *  * nothing is known from before (app start): a clip of unknown age must not replace the
+     *    other devices' clipboards, so it only becomes the known value;
+     *  * it is the value we already knew.
+     */
+    @Synchronized
+    fun onCatchUp(payload: ClipPayload, mark: Long): ByteArray? {
+        if (mark != knownChanges) return null
+        val hash = payload.contentHash()
+        if (lastKnownHash == null || hash == lastKnownHash) {
+            lastLocalHash = hash
+            know(hash)
+            return null
+        }
+        return onLocalCopy(payload)
+    }
+
+    /**
+     * [isSameImage] for the catch-up read, against the value known before the gap. A match means
+     * the clipboard still holds it.
+     */
+    @Synchronized
+    fun isKnownImage(mime: String, bytes: ByteArray): Boolean {
+        val hash = runCatching { ClipPayload.image(bytes, mime).contentHash() }.getOrNull() ?: return false
+        if (hash != lastKnownHash) return false
+        lastLocalHash = hash
+        return true
     }
 
     /**
@@ -107,6 +150,7 @@ class SyncState(
         version = next
         ownFrame = frame
         lastLocalHash = hash
+        know(hash)
         remember(message.msgId)
         return frame
     }
@@ -138,7 +182,13 @@ class SyncState(
         val hash = readBackHash(message.payload)
         if (watched && hash == lastLocalHash) return null
         lastLocalHash = hash
+        know(hash)
         return message.payload
+    }
+
+    private fun know(hash: String) {
+        lastKnownHash = hash
+        knownChanges++
     }
 
     /** Our latest copy, to send again after a reconnect (the hub rejects other authors). */
@@ -158,5 +208,7 @@ class SyncState(
 
     companion object {
         const val KEY = "clipboard"
+        /** The clipboard holds something we do not sync; never equal to a content hash. */
+        private const val UNSENT = "unsent"
     }
 }

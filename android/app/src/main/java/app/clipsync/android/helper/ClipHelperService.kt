@@ -82,6 +82,12 @@ class ClipHelperService(
         }
     }
 
+    /** One read of what is on the clipboard now, after [setSink] (its posted setup runs first). */
+    override fun readCurrent(once: IClipSink?) {
+        once ?: return
+        main.post { worker.execute { forwardTo(once, "current clip") } }
+    }
+
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code != INTERFACE_TRANSACTION) {
             val uid = Binder.getCallingUid()
@@ -103,17 +109,21 @@ class ClipHelperService(
         System.exit(0)
     }
 
-    /** Never logs clip content: only types, counts, sizes and provider authorities. */
     private fun forward() {
         val target = sink ?: return Unit.also { Log.i(TAG, "clipboard changed, but the app is not connected") }
+        forwardTo(target, "clipboard changed")
+    }
+
+    /** Never logs clip content: only types, counts, sizes and provider authorities. */
+    private fun forwardTo(target: IClipSink, why: String) {
         try {
             val clip = clipboard?.primaryClip
             if (clip == null || clip.itemCount == 0) {
-                Log.i(TAG, "clipboard changed: empty or cleared")
+                Log.i(TAG, "$why: empty or cleared")
                 return
             }
             val blob = extractor.extract(clip) ?: return
-            Log.i(TAG, "clipboard changed: ${blob.mime}, ${blob.bytes.size} bytes")
+            Log.i(TAG, "$why: ${blob.mime}, ${blob.bytes.size} bytes")
             send(target, blob)
         } catch (e: Exception) {
             Log.w(TAG, "could not forward a clip: ${ClipPick.describeError(e)}")
@@ -169,7 +179,7 @@ class ClipHelperService(
         private const val SHELL_PACKAGE = "com.android.shell"
 
         /** Bump when the helper's code or interface changes (also Shizuku's UserServiceArgs version). */
-        const val VERSION = 3
+        const val VERSION = 4
 
         private fun shizukuCallers(appUid: Int): (Int) -> Boolean = { uid -> uid == appUid || uid == 2000 || uid == 0 }
     }
