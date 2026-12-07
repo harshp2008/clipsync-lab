@@ -1,5 +1,7 @@
 package app.clipsync.android
 
+import android.content.Intent
+
 /**
  * When to do the one clipboard read after the helper (re)attaches. Android gives nobody the
  * clipboard while the phone is locked, not even the shell-uid helper (seen on the A55,
@@ -14,8 +16,15 @@ class CatchUpGate {
         return !deviceLocked
     }
 
-    /** The phone was unlocked. True: read now (once per attach). */
-    fun unlocked(): Boolean = waiting.also { waiting = false }
+    /**
+     * A broadcast reached the unlock receiver. True: read now (once per attach). The receiver is
+     * exported, so only the system's unlock action counts; anything else is ignored and leaves
+     * the pending read in place.
+     */
+    fun onBroadcast(action: String?): Boolean {
+        if (action != Intent.ACTION_USER_PRESENT) return false
+        return waiting.also { waiting = false }
+    }
 
     fun detached() {
         waiting = false

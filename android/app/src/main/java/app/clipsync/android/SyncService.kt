@@ -147,7 +147,7 @@ class SyncService : Service() {
 
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!catchUpGate.unlocked()) return
+            if (!catchUpGate.onBroadcast(intent.action)) return
             val helper = attached ?: return
             runCatching { catchUp(helper) }.onFailure { Log.w(TAG, "catch-up failed: ${it.javaClass.simpleName}") }
         }
