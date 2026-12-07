@@ -11,9 +11,9 @@ into local `main`, `789ce76`). Nothing pushed.
 ## DONE (2026-12-07, B48 investigation; `2026-12-07-helper-died-b48.md`)
 
 * 19 helper deaths: 1 explained (unlock switched USB to tethering, adbd restarted), 18 unexplained.
-* Death line now records phone state. Kotlin 111 passed, 2 skipped. Not installed on the phone.
+* Death line now records phone state. Kotlin 111 passed, 2 skipped. Installed on the phone 11:00, Running.
 
-**To do:** install, compare new death lines, try Default USB configuration = no data transfer.
+**To do:** compare new death lines, try Default USB configuration = no data transfer.
 **Bugs:** B47, B48, B49 open.
 
 ## DONE (2026-12-07, TLS close and phone check; `2026-12-07-tls-close-and-phone-check.md`)

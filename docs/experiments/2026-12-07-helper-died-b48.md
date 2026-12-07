@@ -33,12 +33,13 @@ The `helper died` line now records: exit reason unavailable, helper uptime, scre
 Wireless debugging. The store adds the time. The app is not the helper's parent, so it cannot get a signal or
 exit status. No fix for the cause.
 
-Android `clean assembleDebug testDebugUnitTest`: 113 tests, 111 passed, 2 skipped, 0 failed. **Not installed on
-the phone**, so the new line has not been seen on a device.
+Android `clean assembleDebug testDebugUnitTest`: 113 tests, 111 passed, 2 skipped, 0 failed. Installed afterwards
+at the user's request (see below); no death yet, so the new line has not been seen on a device.
 
 ## Done / to do / bugs
 
 * Done: classification, diagnostics line, test.
-* To do: install the build; after more deaths compare the `usb=` and `locked=` values. A check for the user:
+* Done later: `adb install -r` at 11:00:19; helper Running 11:00:26, one `clipsync-helper`, pairing and mode kept.
+* To do: after more deaths compare the `usb=` and `locked=` values. A check for the user:
   set Developer options "Default USB configuration" to no data transfer and see whether the deaths stop.
 * Bugs: B48 open (likely cause shown for 1 of 19), B47 and B49 open.
