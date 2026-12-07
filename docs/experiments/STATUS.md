@@ -5,8 +5,19 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-07 by `2026-12-07-merge-helper-to-main.md` (`feat/embedded-helper` merged
-into local `main`, `789ce76`). Nothing pushed.
+Last updated: 2026-12-08 by `2026-12-07-helper-survives-adbd.md` (branch `fix/helper-survives-adbd`,
+not merged). Nothing pushed.
+
+## DONE (2026-12-07/08, helper vs adbd restart; `2026-12-07-helper-survives-adbd.md`, branch `fix/helper-survives-adbd`)
+
+* **No launch method survives an adbd restart** (7 detached methods, each 5/5 died): all stay in adbd's cgroup, which
+  shell cannot leave. Launch unchanged. Helper died on 10/10 restarts; relaunched in about 3 s (once 7 s).
+* **Shizuku has the same weakness:** its server died 5/5 and did not come back by itself. Stopped again afterwards.
+* USB mode changes, `adb tcpip`, `adb usb` restart adbd. Wireless debugging off/on, Wi-Fi off/on, screen off do not.
+* Catch-up read on (re)attach, or at the next unlock if locked; checked on the A55. Kotlin 122 passed, 2 skipped.
+
+**To do:** merge decision; hint in the app for Default USB configuration "Charging phone only"; Wi-Fi network switch
+(untested). **Bugs:** B48 cause confirmed, mitigated (not preventable); B47, B49 open.
 
 ## DONE (2026-12-07, B48 USB test; `2026-12-07-b48-usb-test.md`)
 
