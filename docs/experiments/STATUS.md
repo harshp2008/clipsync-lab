@@ -5,8 +5,17 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-08 by `2026-12-07-helper-survives-adbd.md` (branch `fix/helper-survives-adbd`,
-not merged). Nothing pushed.
+Last updated: 2026-12-08 by `2026-12-08-merge-helper-survives-and-triggers.md` (merged into local `main`,
+`2740fa3`). Nothing pushed.
+
+## DONE (2026-12-08, merge and remaining triggers; `2026-12-08-merge-helper-survives-and-triggers.md`)
+
+* Unlock receiver now checks the action. `fix/helper-survives-adbd` merged into `main` (`2740fa3`).
+* 3.12 636 passed x3; 3.13 630 passed, 6 skipped x3; Kotlin 123 passed, 2 skipped.
+* Cable replug: no adbd restart. Tethering on/off: restart, helper back in about 3 s, catch-up correct.
+
+**To do:** Wi-Fi network switch (untested), USB-setting hint, real-app copy, phone and laptop reboot.
+**Bugs:** B48 closed (cause known, mitigated, not preventable); B47, B49 open.
 
 ## DONE (2026-12-07/08, helper vs adbd restart; `2026-12-07-helper-survives-adbd.md`, branch `fix/helper-survives-adbd`)
 
