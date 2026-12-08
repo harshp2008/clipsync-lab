@@ -48,6 +48,15 @@ class ConfigStore(context: Context) {
 
     fun field(name: String): String = prefs.getString(name, "") ?: ""
 
+    /** Another secret, wrapped like the token; null deletes it. */
+    fun secret(name: String): String? = unwrap(name)
+
+    fun setSecret(name: String, value: String?) {
+        val edit = prefs.edit()
+        if (value == null) edit.remove(name) else edit.putString(name, wrap(value))
+        edit.apply()
+    }
+
     private fun wrappingKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }

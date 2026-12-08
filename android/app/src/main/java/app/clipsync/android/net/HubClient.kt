@@ -51,7 +51,12 @@ class HubClient(
      * own clips are sent again until confirmed. Off for the one-shot tile connections.
      */
     private val acks: Boolean = false,
+    /** The addresses to try, asked at every attempt (the built-in Tailscale adds loopback ones). */
+    private val urls: () -> List<String> = { config.urls },
 ) {
+    /** The address of the current or last attempt. */
+    @Volatile var url = ""
+        private set
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
@@ -80,7 +85,8 @@ class HubClient(
     @Synchronized
     fun start() {
         if (closed || socket != null) return
-        val url = config.urls[attempt % config.urls.size]
+        val candidates = urls()
+        url = candidates[attempt % candidates.size]
         val request = Request.Builder().url(url).header("Authorization", "Bearer ${config.token}").build()
         socket = http.newWebSocket(request, Listener())
     }
@@ -181,6 +187,19 @@ class HubClient(
             attempt = 0
             start()
         }
+    }
+
+    /** Leave the current address and start again from the preferred one. */
+    @Synchronized
+    fun reconnect() {
+        if (closed) return
+        retry?.cancel(false)
+        socket?.send(Control.LEAVING)
+        socket?.close(1000, null)
+        socket = null
+        connected = false
+        attempt = 0
+        start()
     }
 
     @Synchronized

@@ -32,6 +32,11 @@ import app.clipsync.android.helper.ClipHelperService
 import app.clipsync.android.helper.IClipHelper
 import app.clipsync.android.helper.IClipSink
 import app.clipsync.android.net.HubClient
+import app.clipsync.android.tailnet.AndroidTailnetPrefs
+import app.clipsync.android.tailnet.Tailnet
+import app.clipsync.android.tailnet.TailnetController
+import app.clipsync.android.tailnet.TailnetPhase
+import app.clipsync.android.tailnet.isLoopbackUrl
 import app.clipsync.android.clip.BlobTypes
 import app.clipsync.android.clip.ClipBlob
 import app.clipsync.android.clip.ImageCodec
@@ -50,10 +55,64 @@ import java.util.concurrent.Executors
  * The helper comes from one of two places, never both: the built-in helper (HelperManager,
  * started through our own adb session) or, while "Use the old Shizuku app instead" is on,
  * Shizuku exactly as before.
+ *
+ * With "Tailscale in this app" on, the service also runs that node; the hub client then tries its
+ * loopback port first and the configured addresses (the Tailscale app) after it.
  */
 class SyncService : Service() {
     private var embedded = false
     private var client: HubClient? = null
+    private var tailnet: TailnetController? = null
+    private var hubStarted = false
+    private val startHub = Runnable {
+        if (!hubStarted && !destroyed) {
+            hubStarted = true
+            client?.start()
+        }
+    }
+    private var tailnetUp = false
+    private var hubUrls: List<String> = emptyList()
+    private val tailnetChanged: () -> Unit = { main.post { onTailnet() } }
+
+    private fun onTailnet() {
+        if (destroyed) return
+        val phase = tailnet?.phase
+        val up = phase == TailnetPhase.CONNECTED
+        // A node that is waiting for a person will not carry anything soon: use the other path now.
+        // (A joined node may say "needs login" for a moment while starting, so only a notified one.)
+        val stuck = phase == TailnetPhase.NEEDS_SIGN_IN || phase == TailnetPhase.NEEDS_APPROVAL ||
+            phase == TailnetPhase.FAILED ||
+            (phase == TailnetPhase.SIGN_IN_AGAIN && AndroidTailnetPrefs(this).signInNotified)
+        if (stuck && !hubStarted) startHub.run()
+        if (up == tailnetUp) return
+        tailnetUp = up
+        if (!up) return
+        // Only on the change to connected, so a hub it cannot reach does not make us flap.
+        when {
+            !hubStarted -> startHub.run()
+            !isLoopbackUrl(client?.url.orEmpty()) -> client?.reconnect()
+            else -> client?.retryNow()
+        }
+    }
+
+    /** Follow the "Tailscale in this app" setting: at start, and whenever the service is started again. */
+    private fun followTailnetSetting() {
+        if (client == null) return
+        val wanted = AndroidTailnetPrefs(this).enabled
+        val current = tailnet
+        if (wanted && current == null) {
+            tailnet = Tailnet.get(this).also {
+                it.addListener(tailnetChanged)
+                it.start(hubUrls)
+            }
+        } else if (!wanted && current != null) {
+            current.removeListener(tailnetChanged)
+            current.stop()
+            tailnet = null
+            tailnetUp = false
+            if (hubStarted) client?.reconnect()
+        }
+    }
     private var hubStatus = "connecting"
     private var helperUp = false
     private var destroyed = false
@@ -246,7 +305,7 @@ class SyncService : Service() {
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            client?.retryNow()
+            if (hubStarted) client?.retryNow()
         }
     }
 
@@ -277,6 +336,7 @@ class SyncService : Service() {
             pause = { Thread.sleep(300) },
             log = { Log.i(TAG, it) },
         )
+        hubUrls = config.urls
         client = HubClient(
             config,
             state,
@@ -286,10 +346,18 @@ class SyncService : Service() {
             },
             onStatus = {
                 hubStatus = it
+                if (it == "connected") {
+                    val how = if (isLoopbackUrl(client?.url.orEmpty())) "built-in Tailscale" else "direct"
+                    Log.i(TAG, "hub connected ($how)")
+                }
                 notifyState()
             },
             acks = true,
-        ).also { it.start() }
+            urls = { tailnet?.route(config.urls) ?: config.urls },
+        )
+        followTailnetSetting()
+        // With the built-in node, wait a little for it, so the Tailscale app is only the fallback.
+        if (tailnet == null) startHub.run() else main.postDelayed(startHub, TAILNET_WAIT_MS)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         // Exported on purpose: SystemUI sends this one under its own uid, and a "not exported"
         // receiver never got it on the A55. Only the system may send it (protected broadcast).
@@ -308,6 +376,7 @@ class SyncService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        followTailnetSetting()
         if (embedded) {
             HelperManager.get(this).start()
         } else {
@@ -321,6 +390,11 @@ class SyncService : Service() {
         main.removeCallbacks(rebind)
         main.removeCallbacks(pauseDue)
         main.removeCallbacks(holdExpired)
+        main.removeCallbacks(startHub)
+        tailnet?.let {
+            it.removeListener(tailnetChanged)
+            it.stop()
+        }
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         runCatching { unregisterReceiver(unlocked) }
         if (embedded) {
@@ -411,6 +485,7 @@ class SyncService : Service() {
         private const val TAG = "clipsync"
         private const val CHANNEL = "status"
         private const val NOTIFICATION = 1
+        private const val TAILNET_WAIT_MS = 10_000L
 
         fun start(context: Context) = context.startForegroundService(Intent(context, SyncService::class.java))
     }

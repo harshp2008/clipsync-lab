@@ -28,3 +28,41 @@ Android Open Source Project, packages/modules/adb (https://android.googlesource.
   Protocol constants and message layouts re-implemented: pairing packet header, PeerInfo, the
   "adb-label" keying-material label, HKDF info string, CNXN/STLS/OPEN/OKAY/WRTE/CLSE, and the
   RSAPublicKey encoding used for adb keys.
+
+Tailscale (https://github.com/tailscale/tailscale), module tailscale.com v1.106.4
+  Linked into the Android app's libgojni.so for the built-in Tailscale (tsnet), built from
+  android/tsbridge. The licences of everything else inside that library (Go and the other Go
+  modules) ship in the app as assets/third_party_licenses.txt
+  (scripts/gen_tsbridge_licenses.py).
+  Idea reused from tailscale-android (https://github.com/tailscale/tailscale-android),
+  Copyright (c) Tailscale Inc & contributors, BSD-3-Clause: handing the interface list and the
+  default route from Java to the Go side, because Android denies Go's own listing to apps.
+
+  BSD 3-Clause License
+
+  Copyright (c) 2020 Tailscale Inc & contributors.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this
+     list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its
+     contributors may be used to endorse or promote products derived from
+     this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+  FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+  CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+  OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
