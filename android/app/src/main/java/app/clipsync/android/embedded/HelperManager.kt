@@ -232,8 +232,9 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
         launchInProgress = true
         setState(HelperState.Starting, null, "launching")
         try {
-            val port = AdbMdns(app).findPort(AdbMdns.CONNECT, waitForPortMs)
-            if (port == null) {
+            val ports = AdbMdns(app).findPorts(AdbMdns.CONNECT, waitForPortMs)
+            Log.i(TAG, "adb connect ports announced: $ports")
+            if (ports.isEmpty()) {
                 launchInProgress = false
                 apply(machine.launchFailed(LaunchError.PORT_NOT_FOUND), "no connect port")
                 return
@@ -242,7 +243,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
             // Only an old helper that has not attached for longer than the attach timeout is killed;
             // never one that is still starting or attached, and never the one the last attempt launched.
             val killOld = !HelperLink.alive && System.currentTimeMillis() - lastAttachProgressAt > ATTACH_WAIT_MS
-            val report = AdbConnection.connect("127.0.0.1", port, key, AdbTls.context(key)).use { adb ->
+            val report = firstListening(ports) { AdbConnection.connect("127.0.0.1", it, key, AdbTls.context(key)) }.use { adb ->
                 machine.connected()
                 store.lastAdbConnect = System.currentTimeMillis()
                 lastAttachProgressAt = System.currentTimeMillis()

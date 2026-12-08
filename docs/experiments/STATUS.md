@@ -5,9 +5,17 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-08 by `2026-12-08-tablet-setup.md`. Nothing pushed.
+Last updated: 2026-12-08 by `2026-12-08-helper-offline-fallback.md`. Nothing pushed.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-08, helper offline fallback; `2026-12-08-helper-offline-fallback.md`, branch `feat/helper-offline-fallback`, not merged)
+
+* "Send clipboard now" on the notification; "Paused: <reason>" after 15 s without a helper; device name "Tablet".
+* B50 found and fixed (no relaunch after Wi-Fi returned). Kotlin 133 tests, 2 skipped, 0 failed. Checked on the tablet.
+
+**To do:** merge decision; send over mobile data (untested, no SIM); adbd restart triggers, reboot, real-app copy.
+**Bugs:** B50 fixed; B47, B49, B51 open.
 
 ## DONE (2026-12-08, tablet setup; `2026-12-08-tablet-setup.md`)
 

@@ -160,7 +160,7 @@ class MainActivity : Activity() {
     private fun showHelperStatus() {
         val m = HelperManager.get(this)
         val store = HelperStore(this)
-        val ui = HelperMainScreen.ui(store.useShizuku, m.state, m.failure?.sentence, store.setupDone)
+        val ui = HelperMainScreen.ui(store.useShizuku, m.state, m.failure, store.setupDone)
         helperStatus?.text = ui.status
         setupButton?.visibility = if (ui.showSetupButton) View.VISIBLE else View.GONE
     }

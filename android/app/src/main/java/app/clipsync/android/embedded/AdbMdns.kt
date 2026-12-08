@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.util.Log
+import app.clipsync.android.adb.AdbException
 import java.net.InetAddress
 import java.net.NetworkInterface
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Finds this phone's own adbd services over mDNS: `_adb-tls-pairing._tcp` (only while the
@@ -20,8 +22,16 @@ class AdbMdns(context: Context) {
     private val nsd = context.getSystemService(NsdManager::class.java)
 
     /** Blocks up to [timeoutMs]; returns the port or null. Call off the main thread. */
-    fun findPort(serviceType: String, timeoutMs: Long): Int? {
-        val found = AtomicInteger(-1)
+    fun findPort(serviceType: String, timeoutMs: Long): Int? = findPorts(serviceType, timeoutMs).firstOrNull()
+
+    /**
+     * Every port announced for us, newest answer first. After Wi-Fi has been off, the first answer
+     * can be a port nothing listens on any more (tablet, 2026-12-08), so after it we wait
+     * [SETTLE_MS] for more.
+     */
+    fun findPorts(serviceType: String, timeoutMs: Long): List<Int> {
+        val found = CopyOnWriteArrayList<Int>()
+        val finished = AtomicBoolean(false)
         val done = CountDownLatch(1)
         val queue = ArrayDeque<NsdServiceInfo>()
         var resolving = false
@@ -36,7 +46,7 @@ class AdbMdns(context: Context) {
                 @Suppress("DEPRECATION")
                 val host = serviceInfo.host
                 if (host != null && isOwnAddress(host) && serviceInfo.port > 0) {
-                    found.set(serviceInfo.port)
+                    found.addIfAbsent(serviceInfo.port)
                     done.countDown()
                 }
                 synchronized(queue) { resolving = false }
@@ -46,7 +56,7 @@ class AdbMdns(context: Context) {
         // One resolve at a time (older NsdManager refuses parallel resolves), the rest wait.
         resolveNext = {
             val next = synchronized(queue) {
-                if (resolving || done.count == 0L) null else queue.removeFirstOrNull()?.also { resolving = true }
+                if (resolving || finished.get()) null else queue.removeFirstOrNull()?.also { resolving = true }
             }
             @Suppress("DEPRECATION")
             if (next != null) runCatching { nsd.resolveService(next, resolveListener) }.onFailure {
@@ -69,17 +79,19 @@ class AdbMdns(context: Context) {
         }
         try {
             nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
-            done.await(timeoutMs, TimeUnit.MILLISECONDS)
+            if (done.await(timeoutMs, TimeUnit.MILLISECONDS) && found.isNotEmpty()) Thread.sleep(SETTLE_MS)
         } catch (e: Exception) {
             Log.w(TAG, "mDNS: ${e.javaClass.simpleName}")
         } finally {
+            finished.set(true)
             runCatching { nsd.stopServiceDiscovery(listener) }
         }
-        return found.get().takeIf { it > 0 }
+        return found.reversed()
     }
 
     companion object {
         private const val TAG = "clipsync"
+        private const val SETTLE_MS = 1_500L
         const val PAIRING = "_adb-tls-pairing._tcp"
         const val CONNECT = "_adb-tls-connect._tcp"
 
@@ -89,4 +101,19 @@ class AdbMdns(context: Context) {
             }
         }.getOrDefault(false)
     }
+}
+
+/** [attempt] on each port in turn while nothing is listening there; any other failure ends it. */
+fun <T> firstListening(ports: List<Int>, attempt: (Int) -> T): T {
+    require(ports.isNotEmpty())
+    var last: AdbException? = null
+    for (port in ports) {
+        try {
+            return attempt(port)
+        } catch (e: AdbException) {
+            if (e.reason != AdbException.Reason.NOT_LISTENING) throw e
+            last = e
+        }
+    }
+    throw last!!
 }

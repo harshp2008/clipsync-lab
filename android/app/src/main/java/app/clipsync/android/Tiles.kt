@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import app.clipsync.android.net.OneShot
@@ -67,6 +68,7 @@ class TrampolineActivity : Activity() {
     }
 
     private fun done(message: String) {
+        Log.i("clipsync", "${if (intent.action == SEND) "send now" else "get"}: $message")
         Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
         finish()
     }
