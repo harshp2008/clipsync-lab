@@ -123,8 +123,14 @@ def main(argv: list[str]) -> int:
             if process.poll() is None:
                 process.kill()
             code = process.wait()
+            deadline = time.monotonic() + 3
+            while node.unconfirmed is not None and time.monotonic() < deadline:
+                daemon.poll_once()
+                time.sleep(0.05)
+            confirmed = node.unconfirmed is None
             print(f"command exit {code}; python received {seen} of {len(EXPECTED)}")
-            return code if code != 0 else (0 if seen == len(EXPECTED) else 1)
+            print(f"python's last clip confirmed by the phone: {'yes' if confirmed else 'no'}")
+            return code if code != 0 else (0 if seen == len(EXPECTED) and confirmed else 1)
         finally:
             daemon.close()
             hub.stop()

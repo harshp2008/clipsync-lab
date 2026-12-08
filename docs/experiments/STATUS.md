@@ -5,11 +5,22 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-08 by `2026-12-08-helper-offline-fallback.md`. Nothing pushed.
+Last updated: 2026-12-08 by `2026-12-08-ordering-and-delivery-acks.md`. Nothing pushed.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
-## DONE (2026-12-08, helper offline fallback; `2026-12-08-helper-offline-fallback.md`, branch `feat/helper-offline-fallback`, not merged)
+## DONE (2026-12-08, ordering and delivery acks; `2026-12-08-ordering-and-delivery-acks.md`, branch `feat/ordering-and-acks`, not merged)
+
+* `feat/helper-offline-fallback` merged into local `main` (`815f4b7`).
+* The app reads the clipboard before an incoming clip overwrites it; delivery acks (v1) in hub, laptop and app; kind
+  `tablet` (B51). Box hub updated; laptop daemon and tablet run the branch.
+* 3.12 659 passed x3; 3.13 653 passed, 6 skipped x3; Kotlin 146 passed, 2 skipped. Tablet checks passed.
+
+**To do:** merge decision; acks on a flaky real network; real adbd restart with a clip in flight; A55 app update;
+clear the `CLIPSYNC-TEST-` history entries (tablet and laptop).
+**Bugs:** B51 fixed; B47, B49 open.
+
+## DONE (2026-12-08, helper offline fallback; `2026-12-08-helper-offline-fallback.md`, branch `feat/helper-offline-fallback`, merged into `main` the same day)
 
 * "Send clipboard now" on the notification; "Paused: <reason>" after 15 s without a helper; device name "Tablet".
 * B50 found and fixed (no relaunch after Wi-Fi returned). Kotlin 133 tests, 2 skipped, 0 failed. Checked on the tablet.

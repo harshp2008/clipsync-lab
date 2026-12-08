@@ -7,9 +7,16 @@ import threading
 from typing import Any
 
 from clipsync.transport import FrameTooLarge, Transport, TransportError
+from meshcore.coordination import StateVersion
 from meshcore.node import Node, NodeError
 
 __all__ = ["MeshStateTransport"]
+
+
+class _Received(bytes):
+    """A received frame that remembers which clip it is, to confirm it once applied."""
+
+    version: StateVersion | None = None
 
 
 class MeshStateTransport:
@@ -20,12 +27,22 @@ class MeshStateTransport:
         self._key: str = key
         self._inbox: collections.deque[bytes] = collections.deque()
         self._inbox_lock = threading.Lock()
-        self._node.on_state(self._on_node_state)
+        self._node.on_clip(self._on_node_clip)
+        # The engine calls ack() for what it applies, and recv() every poll.
+        self._node.enable_acks()
 
-    def _on_node_state(self, key: str, sender_id: str, payload: bytes) -> None:
+    def _on_node_clip(self, key: str, version: StateVersion, payload: bytes) -> None:
         if key == self._key:
+            frame = _Received(payload)
+            frame.version = version
             with self._inbox_lock:
-                self._inbox.append(payload)
+                self._inbox.append(frame)
+
+    def ack(self, frame: bytes) -> None:
+        """The clip in ``frame`` (as returned by :meth:`recv`) is on the clipboard."""
+        version = getattr(frame, "version", None)
+        if version is not None:
+            self._node.ack_state(version)
 
     @property
     def node(self) -> Node:
@@ -80,7 +97,8 @@ class MeshStateTransport:
             raise TransportError(msg) from exc
 
     def recv(self) -> list[bytes]:
-        """Drain received payload frames in FIFO order."""
+        """Drain received payload frames in FIFO order (and resend what is unconfirmed)."""
+        self._node.tick_delivery()
         with self._inbox_lock:
             frames = list(self._inbox)
             self._inbox.clear()

@@ -288,6 +288,7 @@ class SyncEngine:
         if self._paused():
             stats.dropped_paused += 1
             return
+        received = frame
         if self._codec is not None:
             try:
                 frame = self._codec.decrypt(frame)
@@ -320,6 +321,7 @@ class SyncEngine:
         if msg.msg_id in self._seen_ids:
             self._advance_seq(msg.origin, msg.seq)
             stats.dropped_dup += 1
+            self._confirm(received)
             return
 
         # The group's current value now, even if writing it here fails.
@@ -331,6 +333,7 @@ class SyncEngine:
             self._advance_seq(msg.origin, msg.seq)
             self._mark_seen(msg.msg_id)
             stats.dropped_dup += 1
+            self._confirm(received)
             return
 
         try:
@@ -350,6 +353,13 @@ class SyncEngine:
         self._mark_seen(msg.msg_id)
         self._last_local_hash = msg.content_hash
         stats.applied += 1
+        self._confirm(received)
+
+    def _confirm(self, frame: bytes) -> None:
+        """The clip is on the clipboard: tell a transport that can tell its author."""
+        ack = getattr(self._transport, "ack", None)
+        if ack is not None:
+            ack(frame)
 
     # -- send path ------------------------------------------------------------
     def _read_local(self, stats: SyncStats) -> None:

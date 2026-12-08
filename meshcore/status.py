@@ -25,6 +25,8 @@ from meshcore.messages import (
     CONTROL_STATUS_ROSTER,
     CONTROL_STATUS_SUB,
     HELLO_KINDS,
+    read_kind,
+    wire_kind,
     MAX_DEVICE_ID_CHARS,
     STATUS_VERSION,
 )
@@ -52,7 +54,7 @@ __all__ = [
 # lane and the hub banner or no-hub state, so they are never identity colours.
 PALETTE: tuple[str, ...] = ("purple", "teal", "coral", "pink", "crimson", "brown")
 RESERVED_COLORS: tuple[str, ...] = ("blue", "green", "yellow", "amber", "grey", "gray")
-KINDS: tuple[str, ...] = HELLO_KINDS  # phone, laptop, relay, other
+KINDS: tuple[str, ...] = HELLO_KINDS  # phone, laptop, relay, other, tablet
 
 ROLE_RELAY = "relay"
 ROLE_DEVICE_HUB = "device-hub"
@@ -99,7 +101,7 @@ class KnownDevice:
         return {
             "id": self.id,
             "name": self.name,
-            "kind": self.kind,
+            **wire_kind(self.kind),
             "color": self.color,
             "last_seen": self.last_seen,
             "color_at": self.color_at,
@@ -110,7 +112,7 @@ class KnownDevice:
         """Validate one untrusted entry; ``None`` if it is not usable."""
         if not isinstance(data, Mapping):
             return None
-        device_id, name, kind = data.get("id"), data.get("name"), data.get("kind")
+        device_id, name, kind = data.get("id"), data.get("name"), read_kind(data)
         color, last_seen = data.get("color"), data.get("last_seen")
         color_at = data.get("color_at", last_seen)
         if not isinstance(device_id, str) or not (1 <= len(device_id) <= MAX_DEVICE_ID_CHARS):
@@ -118,7 +120,7 @@ class KnownDevice:
         if not isinstance(name, str) or not name.strip():
             name = device_id
         name = name.strip()[:_MAX_NAME_CHARS]
-        if kind not in KINDS:
+        if kind is None:
             kind = "other"
         for number in (color, last_seen, color_at):
             if isinstance(number, bool) or not isinstance(number, int):
@@ -354,7 +356,7 @@ def encode_status_roster(
             "time": now_ms,
             "you": you,
             "hub": dict(hub) if hub is not None else None,
-            "devices": devices,
+            "devices": [{**d, **wire_kind(d["kind"])} for d in devices],
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -368,8 +370,14 @@ def encode_status_flow(
     mime: str | None,
     nbytes: int,
     now_ms: int,
+    clip: list[Any] | None = None,
+    confirms: list[str] | None = None,
 ) -> str:
-    """A flow event for one device: ``out`` lists ``to``, ``in`` names ``from``."""
+    """A flow event for one device: ``out`` and ``arrived`` list ``to``, ``in`` names ``from``.
+
+    ``clip`` (the clip's ID) and ``confirms`` (who in ``to`` will confirm arrival) are
+    only for a member that opted in to delivery acks.
+    """
     data: dict[str, Any] = {
         "type": CONTROL_STATUS_FLOW,
         "v": STATUS_VERSION,
@@ -378,10 +386,14 @@ def encode_status_flow(
         "bytes": nbytes,
         "time": now_ms,
     }
-    if direction == "out":
-        data["to"] = peers
-    else:
+    if direction == "in":
         data["from"] = peers
+    else:
+        data["to"] = peers
+    if clip is not None:
+        data["clip"] = clip
+    if confirms is not None:
+        data["confirms"] = confirms
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
@@ -419,6 +431,7 @@ def decode_status(msg_type: str, data: Mapping[str, Any]) -> dict[str, Any] | No
                     "id": item.get("id"),
                     "name": item.get("name"),
                     "kind": item.get("kind"),
+                    "subkind": item.get("subkind"),
                     "color": item.get("color"),
                     "last_seen": item.get("last_seen"),
                 }
@@ -448,7 +461,7 @@ def decode_status(msg_type: str, data: Mapping[str, Any]) -> dict[str, Any] | No
         direction = data.get("dir")
         nbytes = data.get("bytes")
         mime = data.get("mime")
-        if direction not in ("out", "in"):
+        if direction not in ("out", "in", "arrived"):
             return None
         if isinstance(nbytes, bool) or not isinstance(nbytes, int) or nbytes < 0:
             return None
@@ -460,15 +473,21 @@ def decode_status(msg_type: str, data: Mapping[str, Any]) -> dict[str, Any] | No
             "bytes": nbytes,
             "time": now if isinstance(now, int) and not isinstance(now, bool) else _now_ms(),
         }
-        if direction == "out":
-            to = data.get("to")
-            if not isinstance(to, list) or not all(isinstance(x, str) for x in to):
-                return None
-            event["to"] = list(to)
-        else:
+        if direction == "in":
             sender = data.get("from")
             if not isinstance(sender, str) or not sender:
                 return None
             event["from"] = sender
+        else:
+            to = data.get("to")
+            if not isinstance(to, list) or not all(isinstance(x, str) for x in to):
+                return None
+            event["to"] = list(to)
+        clip = data.get("clip")
+        if isinstance(clip, list) and len(clip) == 3:
+            event["clip"] = list(clip)
+        confirms = data.get("confirms")
+        if isinstance(confirms, list) and all(isinstance(x, str) for x in confirms):
+            event["confirms"] = list(confirms)
         return event
     return None

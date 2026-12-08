@@ -36,7 +36,9 @@ object BlobStore {
     fun put(context: Context, blob: ClipBlob, hash: String): Uri {
         val extension = BlobTypes.extensionFor(blob.mime) ?: throw IllegalArgumentException("no extension for ${blob.mime}")
         val dir = dir(context)
-        dir.listFiles()?.forEach { it.delete() } // keep only the latest
+        // Keep the one before too: an incoming image can be replaced at once by our newer copy and
+        // must still be readable from the clipboard history.
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(1)?.forEach { it.delete() }
         val name = "$hash.$extension"
         File(dir, name).writeBytes(blob.bytes)
         return Uri.parse("content://${context.packageName}.clips/$name")

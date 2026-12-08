@@ -48,12 +48,19 @@ KEY = "A" * 43 + "="
 class Group:
     """A relay hub and three devices with fake clipboards, all in this process."""
 
-    def __init__(self, tmp_path: Path, names=("laptop", "phone", "third")) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        names=("laptop", "phone", "third"),
+        via: dict[str, int] | None = None,
+        hub_port: int = 0,
+    ) -> None:
+        """``via`` gives a device another port to reach the hub through (a test proxy)."""
         self.tmp = tmp_path
         self.hub = HubServer(
             groups=(GroupConfig("g", TOKEN),),
             host="127.0.0.1",
-            port=0,
+            port=hub_port,
             known_by_group={"g": KnownDevices(tmp_path / "hub-known.json")},
             hub_role="relay",
             status_id="relay",
@@ -76,7 +83,7 @@ class Group:
                     token=TOKEN,
                     e2e_key=KEY,
                     kind=kinds.get(name),
-                    relay=RelayConfig(address=f"127.0.0.1:{self.hub.port}"),
+                    relay=RelayConfig(address=f"127.0.0.1:{(via or {}).get(name, self.hub.port)}"),
                     bind="127.0.0.1",
                     port=free_port(),
                     heartbeat=0.2,
@@ -351,10 +358,12 @@ def test_each_device_sees_only_its_own_flows_and_never_content(group: Group) -> 
     events = {name: _drain(sub) for name, sub in subs.items()}
     flows = {name: [e for e in evs if e["event"] == "flow"] for name, evs in events.items()}
 
-    assert len(flows["laptop"]) == 1
-    out = flows["laptop"][0]
+    # Both devices confirm what they apply, so the sender also hears when it arrived.
+    assert len(flows["laptop"]) == 2
+    out, arrived = flows["laptop"]
     assert (out["dir"], out["to"], out["mime"]) == ("out", ["phone"], "text/plain")
-    assert out["bytes"] > 0 and out["time"] > 0
+    assert out["bytes"] > 0 and out["time"] > 0 and out["confirms"] == ["phone"]
+    assert (arrived["dir"], arrived["to"], arrived["clip"]) == ("arrived", ["phone"], out["clip"])
 
     assert len(flows["phone"]) == 1
     inn = flows["phone"][0]

@@ -18,6 +18,7 @@ import tomllib
 from meshcore.addressing import ADDRESS_KINDS, Address
 from meshcore.config import GroupConfig, MeshConfig, PeerConfig, RelayConfig
 from meshcore.discovery import DEFAULT_DISCOVERY_PORT
+from meshcore.messages import HELLO_KINDS
 from .crypto import CryptoError, FernetCodec
 
 __all__ = ["ConfigError", "DaemonConfig", "ensure_no_placeholders", "load_config"]
@@ -279,8 +280,8 @@ def load_config(path: str | Path) -> DaemonConfig:
     kind: str | None = None
     if "kind" in data and data["kind"] is not None:
         val = data["kind"]
-        if not isinstance(val, str) or val not in ("phone", "laptop", "relay", "other"):
-            raise ConfigError(f"'kind' must be one of phone, laptop, relay, other, got {val!r}")
+        if not isinstance(val, str) or val not in HELLO_KINDS:
+            raise ConfigError(f"'kind' must be one of {', '.join(HELLO_KINDS)}, got {val!r}")
         kind = val
 
     # group_id

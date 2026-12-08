@@ -85,7 +85,12 @@ class ClipHelperService(
     /** One read of what is on the clipboard now, after [setSink] (its posted setup runs first). */
     override fun readCurrent(once: IClipSink?) {
         once ?: return
-        main.post { worker.execute { forwardTo(once, "current clip") } }
+        main.post {
+            worker.execute {
+                // The app holds incoming clips until this read answers, so it must always answer.
+                if (!forwardTo(once, "current clip")) runCatching { once.onNothing() }
+            }
+        }
     }
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
@@ -115,18 +120,20 @@ class ClipHelperService(
     }
 
     /** Never logs clip content: only types, counts, sizes and provider authorities. */
-    private fun forwardTo(target: IClipSink, why: String) {
+    private fun forwardTo(target: IClipSink, why: String): Boolean {
         try {
             val clip = clipboard?.primaryClip
             if (clip == null || clip.itemCount == 0) {
                 Log.i(TAG, "$why: empty or cleared")
-                return
+                return false
             }
-            val blob = extractor.extract(clip) ?: return
+            val blob = extractor.extract(clip) ?: return false
             Log.i(TAG, "$why: ${blob.mime}, ${blob.bytes.size} bytes")
             send(target, blob)
+            return true
         } catch (e: Exception) {
             Log.w(TAG, "could not forward a clip: ${ClipPick.describeError(e)}")
+            return false
         }
     }
 
@@ -179,7 +186,7 @@ class ClipHelperService(
         private const val SHELL_PACKAGE = "com.android.shell"
 
         /** Bump when the helper's code or interface changes (also Shizuku's UserServiceArgs version). */
-        const val VERSION = 4
+        const val VERSION = 5
 
         private fun shizukuCallers(appUid: Int): (Int) -> Boolean = { uid -> uid == appUid || uid == 2000 || uid == 0 }
     }

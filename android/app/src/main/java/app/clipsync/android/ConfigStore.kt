@@ -14,6 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
 /** Settings; the token and the E2E key are wrapped with an Android Keystore key. */
 class ConfigStore(context: Context) {
     private val defaultName = DeviceName.forWidth(context.resources.configuration.smallestScreenWidthDp)
+    private val kind = DeviceName.kindForWidth(context.resources.configuration.smallestScreenWidthDp)
     private val prefs = context.getSharedPreferences("clipsync", Context.MODE_PRIVATE)
 
     var serviceEnabled: Boolean
@@ -30,6 +31,7 @@ class ConfigStore(context: Context) {
             deviceId = prefs.getString("device_id", "phone")!!,
             name = prefs.getString("name", defaultName)!!,
             groupId = prefs.getString("group_id", "default")!!,
+            kind = kind,
         )
     }
 

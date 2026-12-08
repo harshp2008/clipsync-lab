@@ -189,11 +189,14 @@ class StateFrame(val key: String, val version: StateVersion, val body: ByteArray
 
 /** Text control frames sent by a member that never volunteers as hub. */
 object Control {
-    fun hello(deviceId: String, name: String, groupId: String): String {
+    /** A tablet is sent as a phone with a subkind, so a hub that predates tablets shows a phone. */
+    fun hello(deviceId: String, name: String, groupId: String, kind: String? = null): String {
         val root = JsonObject()
         root.addProperty("device_id", deviceId)
         if (groupId != "default") root.addProperty("group_id", groupId)
+        if (kind != null) root.addProperty("kind", if (kind == "tablet") "phone" else kind)
         root.addProperty("name", name)
+        if (kind == "tablet") root.addProperty("subkind", "tablet")
         root.addProperty("type", "hello")
         root.addProperty("will_hub", false)
         return gson.toJson(root)

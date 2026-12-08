@@ -178,7 +178,7 @@ def test_kind_comes_from_the_hello_else_from_a_guess() -> None:
     assert known.get("tab").kind == "laptop"  # said so
     known.observe("tab", "My tablet", None)
     assert known.get("tab").kind == "laptop"  # a guess never overrides what it said
-    assert set(KINDS) == {"phone", "laptop", "relay", "other"}
+    assert set(KINDS) == {"phone", "tablet", "laptop", "relay", "other"}
 
 
 # -- messages ------------------------------------------------------------------
