@@ -39,7 +39,7 @@ class InteropTest {
 
         // Long-lived connection, as the foreground service uses it.
         val received = LinkedBlockingQueue<ClipPayload>()
-        val client = HubClient(config, SyncState("phone", Fernet(config.e2eKey)), { received.offer(it) })
+        val client = HubClient(config, SyncState("phone", Fernet(config.e2eKey)), { clip -> clip.payload?.let { received.offer(it) } })
         try {
             client.start()
             awaitText(received, "ack tile")

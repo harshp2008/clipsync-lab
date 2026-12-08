@@ -39,6 +39,9 @@ class Hlc(private val deviceId: String, private val nowMs: () -> Long) {
         wall > thanWall || (wall == thanWall && counter > thanCounter)
 }
 
+/** A clip from the hub that won. [payload] is null when there is nothing to write. */
+class Incoming(val version: StateVersion, val payload: ClipPayload?)
+
 /**
  * The phone's half of the clipboard register: loop prevention, last-writer-wins and a
  * one-slot offline queue. No Android types, so it is unit tested on the JVM.
@@ -51,6 +54,9 @@ class SyncState(
     private val hlc = Hlc(deviceId, nowMs)
     private var version: StateVersion? = null
     private var ownFrame: ByteArray? = null
+    private var ownPayload: ClipPayload? = null
+    private var briefHash: String? = null
+    private var briefUntil = 0L
     private var lastLocalHash: String? = null
     /**
      * The last value seen on, or written to, the phone clipboard. Unlike [lastLocalHash] it is
@@ -123,15 +129,17 @@ class SyncState(
      * any conversion: a GIF or WebP we wrote would otherwise go back as a PNG (B20).
      */
     @Synchronized
-    fun isSameImage(mime: String, bytes: ByteArray): Boolean =
-        runCatching { ClipPayload.image(bytes, mime).contentHash() }.getOrNull() == lastLocalHash &&
-            lastLocalHash != null
+    fun isSameImage(mime: String, bytes: ByteArray): Boolean {
+        val hash = runCatching { ClipPayload.image(bytes, mime).contentHash() }.getOrNull() ?: return false
+        return hash == lastLocalHash || wasBrief(hash)
+    }
 
     /** A clip copied on the phone. Returns the frame to send, or null if nothing is new. */
     @Synchronized
     fun onLocalCopy(payload: ClipPayload): ByteArray? {
         val hash = payload.contentHash()
         if (hash == lastLocalHash) return null // unchanged, or the echo of what we just set
+        if (wasBrief(hash)) return null
         if (payload.kind == "image" && payload.body.size > Limits.MAX_IMAGE_BYTES) return null
         // Receivers drop a seq that is not higher than the last one from this device,
         // and the tiles and the service count separately: follow the clock.
@@ -149,15 +157,50 @@ class SyncState(
         val frame = StateFrame(KEY, next, cipher.encrypt(plain)).encode()
         version = next
         ownFrame = frame
+        ownPayload = payload
         lastLocalHash = hash
         know(hash)
         remember(message.msgId)
         return frame
     }
 
-    /** A frame from the hub. Returns the payload to put on the phone clipboard, or null. */
+    /** [receive] for a caller that writes the clip at once. */
     @Synchronized
-    fun onFrame(raw: ByteArray): ClipPayload? {
+    fun onFrame(raw: ByteArray): ClipPayload? = receive(raw)?.payload?.also { wrote(it) }
+
+    /** [payload] from the hub (or our own copy put back) is on the phone clipboard now. */
+    @Synchronized
+    fun wrote(payload: ClipPayload) {
+        val hash = readBackHash(payload)
+        lastLocalHash = hash
+        know(hash)
+    }
+
+    /** Our own copy, if it is newer than [version]: then it, not that clip, is the clipboard's value. */
+    @Synchronized
+    fun localCopyAfter(version: StateVersion): ClipPayload? {
+        val current = this.version ?: return null
+        return if (current.author == deviceId && current > version) ownPayload else null
+    }
+
+    /**
+     * [payload] is about to be on the clipboard only for a moment (our newer copy goes back over
+     * it). The helper may still report it; that report must not be sent as a new copy.
+     */
+    @Synchronized
+    fun writingBriefly(payload: ClipPayload) {
+        briefHash = readBackHash(payload)
+        briefUntil = nowMs() + BRIEF_MS
+    }
+
+    private fun wasBrief(hash: String) = hash == briefHash && nowMs() < briefUntil
+
+    /**
+     * A frame from the hub, judged by last-writer-wins but not yet on the clipboard ([wrote]
+     * says when it is). Null: not for the clipboard (older, our own, a duplicate, or invalid).
+     */
+    @Synchronized
+    fun receive(raw: ByteArray): Incoming? {
         val frame: StateFrame
         val message: ClipMessage
         try {
@@ -174,16 +217,15 @@ class SyncState(
         if (current != null && frame.version <= current) return null
         version = frame.version
         ownFrame = null // somebody newer than our queued copy: drop it
+        ownPayload = null
         if (message.origin == deviceId) return null
         val previous = lastSeq[message.origin]
         if (previous != null && message.seq <= previous) return null
         lastSeq[message.origin] = message.seq
         if (!remember(message.msgId)) return null
         val hash = readBackHash(message.payload)
-        if (watched && hash == lastLocalHash) return null
-        lastLocalHash = hash
-        know(hash)
-        return message.payload
+        if (watched && hash == lastLocalHash) return Incoming(frame.version, null)
+        return Incoming(frame.version, message.payload)
     }
 
     private fun know(hash: String) {
@@ -208,6 +250,7 @@ class SyncState(
 
     companion object {
         const val KEY = "clipboard"
+        private const val BRIEF_MS = 5_000L
         /** The clipboard holds something we do not sync; never equal to a content hash. */
         private const val UNSENT = "unsent"
     }

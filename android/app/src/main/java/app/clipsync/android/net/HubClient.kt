@@ -3,6 +3,7 @@ package app.clipsync.android.net
 import app.clipsync.android.wire.ClipPayload
 import app.clipsync.android.wire.Control
 import app.clipsync.android.wire.Fernet
+import app.clipsync.android.wire.Incoming
 import app.clipsync.android.wire.Limits
 import app.clipsync.android.wire.SyncState
 import okhttp3.OkHttpClient
@@ -36,7 +37,7 @@ data class HubConfig(
 class HubClient(
     private val config: HubConfig,
     private val state: SyncState,
-    private val onRemoteClip: (ClipPayload) -> Unit,
+    private val onRemoteClip: (Incoming) -> Unit,
     private val onStatus: (String) -> Unit = {},
 ) {
     private val http = OkHttpClient.Builder()
@@ -148,7 +149,7 @@ class HubClient(
         override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket)
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            state.onFrame(bytes.toByteArray())?.let(onRemoteClip)
+            state.receive(bytes.toByteArray())?.let(onRemoteClip)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -182,7 +183,7 @@ object OneShot {
 
     fun fetch(config: HubConfig, timeoutMs: Long = 5000): ClipPayload? {
         val received = LinkedBlockingQueue<ClipPayload>()
-        val client = HubClient(config, state(config), { received.offer(it) })
+        val client = HubClient(config, state(config), { clip -> clip.payload?.let { received.offer(it) } })
         return try {
             client.start()
             received.poll(timeoutMs, TimeUnit.MILLISECONDS)

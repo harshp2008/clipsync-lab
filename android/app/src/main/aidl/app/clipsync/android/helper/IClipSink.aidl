@@ -7,4 +7,6 @@ import android.os.ParcelFileDescriptor;
 // optional display name (null for text and images; files and contacts later), bytes.
 oneway interface IClipSink {
     void onClip(String mime, String name, in ParcelFileDescriptor data) = 1;
+    // readCurrent only: the clipboard is empty or holds nothing readable.
+    void onNothing() = 2;
 }

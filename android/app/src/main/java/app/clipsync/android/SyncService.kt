@@ -36,6 +36,7 @@ import app.clipsync.android.clip.BlobTypes
 import app.clipsync.android.clip.ClipBlob
 import app.clipsync.android.clip.ImageCodec
 import app.clipsync.android.clip.readAtMost
+import app.clipsync.android.wire.ClipPayload
 import app.clipsync.android.wire.Fernet
 import app.clipsync.android.wire.Limits
 import app.clipsync.android.wire.SyncState
@@ -65,13 +66,23 @@ class SyncService : Service() {
     private val pauseDue = Runnable { notifyState() }
     private var shown: StatusLines? = null
     private val reader = Executors.newSingleThreadExecutor()
+    private var inbound: InboundClips? = null
+    private var attachNumber = 0
+    private val holdExpired = Runnable { onReader { inbound?.expired() } }
 
     private val sink = clipSink(catchUpMark = null)
 
-    /** The live sink, or with [catchUpMark] the one-off sink for the read after an attach. */
-    private fun clipSink(catchUpMark: Long?) = object : IClipSink.Stub() {
+    /** Local copies and incoming clips are handled one at a time, in order. */
+    private fun onReader(work: () -> Unit) {
+        runCatching { reader.execute(work) } // refused only while the service is going away
+    }
+
+    /** The live sink, or with [catchUpMark] the one-off sink for the read after attach [attach]. */
+    private fun clipSink(catchUpMark: Long?, attach: Int = 0) = object : IClipSink.Stub() {
+        override fun onNothing() = onReader { inbound?.readDone(attach) }
+
         override fun onClip(mime: String, name: String?, data: ParcelFileDescriptor) {
-            reader.execute {
+            onReader {
                 try {
                     val image = BlobTypes.isImage(mime)
                     val limit = if (image) BlobTypes.MAX_RAW_IMAGE_READ else Limits.MAX_TEXT_BYTES
@@ -79,15 +90,24 @@ class SyncService : Service() {
                     if (bytes == null) {
                         client?.onUnsentChange()
                         Log.i(TAG, "not sent: $mime over $limit bytes")
-                        return@execute
+                    } else {
+                        publishLocal(ClipBlob(mime, bytes, name), catchUpMark)
                     }
-                    publishLocal(ClipBlob(mime, bytes, name), catchUpMark)
                 } catch (e: Exception) {
                     Log.w(TAG, "bad clip from helper: ${e.javaClass.simpleName}")
+                } finally {
+                    // Only now: the copy of the gap has been sent, so a held clip may be written.
+                    if (catchUpMark != null) inbound?.readDone(attach)
                 }
             }
         }
     }
+
+    private fun writeClip(clip: ClipPayload): Boolean =
+        runCatching { Clipboard.write(this, clip) }
+            .onSuccess { Log.i(TAG, "clipboard set: ${clip.mime}" + if (clip.kind == "text") "" else " as content://${packageName}.clips") }
+            .onFailure { Log.w(TAG, "clipboard write failed: ${it.javaClass.simpleName}") }
+            .isSuccess
 
     /** A clip copied on the phone. Logs type and size only, never the content. */
     private fun publishLocal(raw: ClipBlob, catchUpMark: Long?) {
@@ -135,18 +155,22 @@ class SyncService : Service() {
     private fun attachSink(helper: IClipHelper) {
         // Before setSink: nothing is reported until the helper has the sink.
         client?.setWatched(true)
+        attachNumber = inbound?.helperAttached() ?: 0
         helper.setSink(sink)
         attached = helper
-        if (catchUpGate.attached(getSystemService(KeyguardManager::class.java).isDeviceLocked)) catchUp(helper)
+        if (catchUpGate.attached(deviceLocked())) catchUp(helper)
     }
+
+    private fun deviceLocked() = getSystemService(KeyguardManager::class.java).isDeviceLocked
 
     private fun catchUp(helper: IClipHelper) {
         val mark = client?.catchUpMark() ?: return
-        helper.readCurrent(clipSink(mark))
+        helper.readCurrent(clipSink(mark, attachNumber))
     }
 
     private fun detachSink() {
         attached = null
+        inbound?.helperGone()
         catchUpGate.detached()
         client?.setWatched(false)
     }
@@ -239,14 +263,25 @@ class SyncService : Service() {
             stopSelf()
             return
         }
+        val state = SyncState(config.deviceId, Fernet(config.e2eKey))
+        inbound = InboundClips(
+            state,
+            write = ::writeClip,
+            locked = ::deviceLocked,
+            startTimer = {
+                main.removeCallbacks(holdExpired)
+                main.postDelayed(holdExpired, it)
+            },
+            // Long enough for the keyboard's clipboard history to take the clip we replace.
+            pause = { Thread.sleep(300) },
+            log = { Log.i(TAG, it) },
+        )
         client = HubClient(
             config,
-            SyncState(config.deviceId, Fernet(config.e2eKey)),
+            state,
             onRemoteClip = { clip ->
-                Log.i(TAG, "hub clip received: ${clip.mime}, ${clip.body.size} bytes")
-                runCatching { Clipboard.write(this, clip) }
-                    .onSuccess { Log.i(TAG, "clipboard set: ${clip.mime}" + if (clip.kind == "text") "" else " as content://${packageName}.clips") }
-                    .onFailure { Log.w(TAG, "clipboard write failed: ${it.javaClass.simpleName}") }
+                clip.payload?.let { Log.i(TAG, "hub clip received: ${it.mime}, ${it.body.size} bytes") }
+                onReader { inbound?.received(clip) }
             },
             onStatus = {
                 hubStatus = it
@@ -283,6 +318,7 @@ class SyncService : Service() {
         destroyed = true
         main.removeCallbacks(rebind)
         main.removeCallbacks(pauseDue)
+        main.removeCallbacks(holdExpired)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         runCatching { unregisterReceiver(unlocked) }
         if (embedded) {
