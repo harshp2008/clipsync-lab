@@ -77,5 +77,7 @@ class HelperStatusTest {
         assertEquals("Phone", DeviceName.forWidth(599))
         assertEquals("Tablet", DeviceName.forWidth(600))
         assertEquals("Tablet", DeviceName.forWidth(800))
+        assertEquals("phone", DeviceName.kindForWidth(599))
+        assertEquals("tablet", DeviceName.kindForWidth(600))
     }
 }

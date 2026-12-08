@@ -3,6 +3,7 @@ package app.clipsync.android
 import app.clipsync.android.wire.AckEvent
 import app.clipsync.android.wire.Acks
 import app.clipsync.android.wire.ClipPayload
+import app.clipsync.android.wire.Control
 import app.clipsync.android.wire.DeliveryTracker
 import app.clipsync.android.wire.DeliveryTracker.Action
 import app.clipsync.android.wire.Fernet
@@ -72,6 +73,19 @@ class DeliveryTest {
         tracker.sent(v2)
         assertNull(after(DeliveryTracker.TTL_MS))
         assertNull(tracker.pending)
+    }
+
+    @Test
+    fun aTabletSaysItIsAPhoneWithASubkind() {
+        // The same JSON as meshcore.messages.encode_hello_message; tests/test_tablet_kind.py has the other half.
+        assertEquals(
+            """{"device_id":"tab","group_id":"g","kind":"phone","name":"Tablet","subkind":"tablet","type":"hello","will_hub":false}""",
+            Control.hello("tab", "Tablet", "g", "tablet"),
+        )
+        assertEquals(
+            """{"device_id":"p","kind":"phone","name":"Phone","type":"hello","will_hub":false}""",
+            Control.hello("p", "Phone", "default", "phone"),
+        )
     }
 
     @Test

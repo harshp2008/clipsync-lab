@@ -200,10 +200,27 @@ class Hello:
     temp_rank: int | None = None
     will_hub: bool = True
     group_id: str = "default"
-    kind: str | None = None  # "phone" | "laptop" | "relay" | "other"; optional
+    kind: str | None = None  # one of HELLO_KINDS; optional
 
 
-HELLO_KINDS = ("phone", "laptop", "relay", "other")
+HELLO_KINDS = ("phone", "laptop", "relay", "other", "tablet")
+
+
+def wire_kind(kind: str) -> dict[str, str]:
+    """The JSON fields for a kind. A tablet travels as a phone with a ``subkind``, so a
+    peer that does not know tablets still shows a phone."""
+    if kind == "tablet":
+        return {"kind": "phone", "subkind": "tablet"}
+    return {"kind": kind}
+
+
+def read_kind(data: Mapping[str, Any]) -> str | None:
+    """The kind in a hello or a roster entry, or ``None``. An unknown kind is ignored, not
+    an error (a newer member may know more), and so is an unknown subkind."""
+    kind = data.get("kind")
+    if kind == "phone" and data.get("subkind") == "tablet":
+        return "tablet"
+    return kind if isinstance(kind, str) and kind in HELLO_KINDS else None
 
 
 def encode_hello(hello: Hello) -> dict[str, Any]:
@@ -226,7 +243,7 @@ def encode_hello(hello: Hello) -> dict[str, Any]:
     if hello.group_id != "default":
         data["group_id"] = hello.group_id
     if hello.kind is not None:
-        data["kind"] = hello.kind
+        data.update(wire_kind(hello.kind))
     return data
 
 
@@ -251,7 +268,6 @@ def decode_hello(data: Mapping[str, Any]) -> Hello:
     else:
         group_id_val = str(group_id).strip()
 
-    kind = data.get("kind")
     return Hello(
         device_id=str(data["device_id"]),
         name=str(data["name"]),
@@ -259,8 +275,7 @@ def decode_hello(data: Mapping[str, Any]) -> Hello:
         temp_rank=int(temp_rank) if temp_rank is not None else None,
         will_hub=will_hub_val,
         group_id=group_id_val,
-        # An unknown kind is ignored, not an error: a newer member may know more kinds.
-        kind=kind if isinstance(kind, str) and kind in HELLO_KINDS else None,
+        kind=read_kind(data),
     )
 
 

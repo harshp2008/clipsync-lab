@@ -16,13 +16,19 @@ The hub remembers every device it has seen in a group.
 |---|---|
 | `id` | the device id (1 to 128 characters) |
 | `name` | its display name, from its hello |
-| `kind` | `phone`, `laptop`, `relay` or `other` |
+| `kind` | `phone`, `tablet`, `laptop`, `relay` or `other` |
 | `color` | identity colour, a palette index 0 to 5 |
 | `online` | live; true while it has a connection to the hub (not stored) |
 | `last_seen` | ms since the epoch on the hub's clock; for an online device it is now |
 
+**Tablets.** On the wire (hello, `status_sub.known`, `status_roster`) and in the roster file a
+tablet is `"kind":"phone","subkind":"tablet"`. A peer that predates tablets ignores `subkind`
+and shows a phone; a peer that knows it reads `tablet`. `subkind` is only read next to
+`kind:"phone"`, and an unknown value is ignored. The daemon's local feed (part 5) says
+`"kind":"tablet"`. The Android app calls itself a tablet from 600 dp smallest width up.
+
 `kind` comes from an optional `kind` in the member's hello. A member that does not say
-(the Android app today) gets a guess from the words in its id and name (`phone`, `pixel`,
+(an older Android app) gets a guess from the words in its id and name (`phone`, `pixel`,
 `laptop`, `relay`, `tv box` ...), else `other`. A kind a member sends is never replaced by a guess.
 
 The hub keeps the roster in `known_devices.<group>.json` in its state directory (mode
@@ -94,7 +100,16 @@ never hears about other pairs' traffic.
 
 `mime` is the content type from the frame header (`null` if the sender did not say).
 `bytes` is the size of the encrypted body the hub saw, not the clip's own size. `to` lists
-who the hub actually delivered to.
+who the hub actually forwarded to.
+
+**Arrival.** With delivery acks (`delivery-acks.md`, opt-in, versions 1 to 1) the feed also says
+what really arrived. These are additions to flow v1 that older readers ignore:
+
+* `out` to an ack-capable author carries `clip` (the ID, `[wall_ms,counter,"author"]`) and
+  `confirms` (which of `to` will confirm). For the others in `to`, forwarding is all anyone knows.
+* `{"type":"status_flow","v":1,"dir":"arrived","to":["phone-1"],"clip":[...],...}` goes to the
+  author when one device has written the clip to its clipboard.
+* `in` goes to an ack-capable receiver only when it has confirmed; to others at forward time.
 
 ### What the hub learns (unchanged threat model, one more item)
 
@@ -188,7 +203,7 @@ Same commands from the shell: `clipsync status`, `clipsync subscribe`,
 | `event` | When | Fields |
 |---|---|---|
 | `roster` | the roster, the hub or colours changed | as the wire roster, with `self`, `send`, `receive` added to each device |
-| `flow` | one of this device's own clips moved | `dir`, `to` or `from`, `mime`, `bytes`, `time` |
+| `flow` | one of this device's own clips moved | `dir` (`out`, `in` or `arrived`), `to` or `from`, `mime`, `bytes`, `time`; with acks also `clip`, and `confirms` on `out` |
 | `hub` | the hub, its role or this device's connection changed | `connected`, `hub` (or `null`) |
 | `rules` | a rule or the pause changed | `paused`, `send_to`, `receive_from`, and `changed` (`direction`, `device_id`, `allowed`) for a rule change |
 | `lagged` | the reader was too slow | `dropped`: how many events were lost (the queue holds 256) |
@@ -202,7 +217,7 @@ At most 16 subscribers at once; a seventeenth gets `4 too many subscribers`.
 The Kotlin app today sends hello, ignores unknown text frames and unknown header keys, and
 sends and receives state frames. To join the graph it needs, in this order:
 
-1. Send `kind: "phone"` in its hello, and a `status_sub` after it (then parse `status_roster`
+1. (Done: the hello now says phone or tablet, part 1.) Send a `status_sub` after the hello (then parse `status_roster`
    and `status_flow` as in part 2; ignore any `v` above 1 and any unknown field).
 2. Remember the roster it was last given, and send it as `known` in `status_sub`, so a phone
    that becomes the hub keeps everyone's colours.

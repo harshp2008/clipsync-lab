@@ -32,6 +32,8 @@ data class HubConfig(
     val deviceId: String,
     val name: String,
     val groupId: String,
+    /** "phone" or "tablet" for the group's device list; null says nothing. */
+    val kind: String? = null,
 )
 
 /**
@@ -200,7 +202,7 @@ class HubClient(
         if (ws !== socket) return
         // The hub only accepts state from a device that said hello, and only
         // forwards state to one that announced state_sync.
-        ws.send(Control.hello(config.deviceId, config.name, config.groupId))
+        ws.send(Control.hello(config.deviceId, config.name, config.groupId, config.kind))
         hubAcks = false
         delivery.connected()
         // Before state_sync, so the answer comes before the hub's stored clip does.
