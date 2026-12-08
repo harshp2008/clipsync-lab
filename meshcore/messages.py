@@ -20,6 +20,12 @@ CONTROL_STATUS_SUB = "status_sub"
 CONTROL_STATUS_ROSTER = "status_roster"
 CONTROL_STATUS_FLOW = "status_flow"
 STATUS_VERSION = 1
+# Delivery acks (docs/design/delivery-acks.md), opt-in like the status feed.
+CONTROL_ACK_SUB = "ack_sub"
+CONTROL_ACK_READY = "ack_ready"
+CONTROL_CLIP_HELD = "clip_held"
+CONTROL_CLIP_ACK = "clip_ack"
+ACK_VERSION = 1  # the highest version spoken here; the range is 1 to this
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
 STATE_MAGIC = b"\x00mc2s\x00"
@@ -302,6 +308,8 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
     if msg_type in (CONTROL_STATUS_SUB, CONTROL_STATUS_ROSTER, CONTROL_STATUS_FLOW):
         # The payload is the message itself; meshcore.status validates the fields.
         return (msg_type, dict(data))
+    if msg_type in (CONTROL_ACK_SUB, CONTROL_ACK_READY, CONTROL_CLIP_HELD, CONTROL_CLIP_ACK):
+        return (msg_type, dict(data))  # meshcore.delivery validates the fields
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")
 

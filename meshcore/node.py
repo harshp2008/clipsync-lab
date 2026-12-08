@@ -31,6 +31,13 @@ from meshcore.coordination import (
     order,
 )
 from meshcore.crypto import GroupCipher, MeshCryptoError
+from meshcore.delivery import (
+    RECONNECT,
+    RETRANSMIT,
+    DeliveryTracker,
+    encode_ack_sub,
+    encode_clip_ack,
+)
 from meshcore.discovery import (
     Discovery,
     DiscoverySocket,
@@ -56,6 +63,9 @@ from meshcore.status import (
 __all__ = ["Node", "NodeError"]
 
 logger = logging.getLogger("meshcore.node")
+
+# Seconds between a member's pings to its hub (a dead link is noticed after three of these).
+LINK_KEEPALIVE_S = 20.0
 
 
 class NodeError(Exception):
@@ -155,6 +165,14 @@ class Node:
         self._state_stats_lock = threading.Lock()
         self._last_skew_warn_by_author: dict[str, float] = {}
         self._state_callbacks: list[Callable[[str, str, bytes], None]] = []
+        self._clip_callbacks: list[Callable[[str, StateVersion, bytes], None]] = []
+
+        # Delivery acks, off until the app says it will confirm what it applies.
+        self._acks: bool = False
+        self._hub_acks: bool = False  # the hub of the current link answered ack_sub
+        self._delivery = DeliveryTracker()
+        self._confirmed: dict[StateVersion, None] = {}
+        self.link_keepalive: float = LINK_KEEPALIVE_S
 
         self._hub: HubServer | None = None
         self._election: Election | None = None
@@ -437,6 +455,8 @@ class Node:
             known_by_group=self._known_by_group,
             hub_role=ROLE_DEVICE_HUB,
             on_status=self._emit_status,
+            local_acks=self._acks,
+            on_delivery=self._handle_ack,
         )
         self._hub.start()
 
@@ -674,10 +694,13 @@ class Node:
         self._state_register.merge(key, version, raw_bytes, frame_bytes=frame, force=corrected)
         with self._state_stats_lock:
             self._stat_published += 1
+        if self._acks:
+            self._delivery.published(version, len(frame), frame)
 
         # Best-effort send:
         if self.is_hub:
             if self._hub is not None and self._hub.running:
+                self._delivery.sent(version)
                 sent_count = self._hub.submit_local_state(
                     key, version, body, frame, group_id=self._config.group_id
                 )
@@ -687,12 +710,103 @@ class Node:
             with self._link_lock:
                 link = self._link
                 if link is not None and link.connected:
+                    self._delivery.sent(version)
                     try:
                         link.send(frame)
                         with self._state_stats_lock:
                             self._stat_sent += 1
                     except Exception:
                         pass
+
+    # -- delivery acks -----------------------------------------------------------
+
+    def enable_acks(self) -> None:
+        """Opt in: the app confirms with :meth:`ack_state` every clip it applies, and
+        calls :meth:`tick_delivery` often. Own clips are then resent when unconfirmed."""
+        self._acks = True
+        if self._hub is not None and not self.is_relay:
+            self._hub.set_local_acks(True)
+
+    @property
+    def unconfirmed(self) -> StateVersion | None:
+        """The own clip still waiting for a confirmation, or ``None``."""
+        return self._delivery.pending
+
+    def cancel_delivery(self) -> None:
+        """Stop resending (the app was paused)."""
+        self._delivery.cancel()
+
+    def on_clip(self, callback: Callable[[str, StateVersion, bytes], None]) -> None:
+        """Like :meth:`on_state`, with the whole version (its ID, for :meth:`ack_state`)."""
+        self._clip_callbacks.append(callback)
+
+    def _notify_state(self, key: str, version: StateVersion, payload: bytes) -> None:
+        for cb in list(self._state_callbacks):
+            try:
+                cb(key, version.author, payload)
+            except Exception:
+                pass
+        for clip_cb in list(self._clip_callbacks):
+            try:
+                clip_cb(key, version, payload)
+            except Exception:
+                pass
+
+    def ack_state(self, version: StateVersion) -> None:
+        """Tell the author that this device applied its clip. Never raises."""
+        if not self._acks or version.author == self.device_id:
+            return
+        self._confirmed[version] = None
+        while len(self._confirmed) > MAX_STATE_KEYS_PER_GROUP:
+            self._confirmed.pop(next(iter(self._confirmed)), None)
+        if self.is_hub:
+            if self._hub is not None:
+                self._hub.local_ack(version, self._config.group_id)
+            return
+        with self._link_lock:
+            link = self._link
+        if link is not None and link.connected and self._hub_acks:
+            try:
+                link.send_control(encode_clip_ack(version))
+            except LinkError:
+                pass  # the hub repeats the clip after the reconnect, and we confirm again
+
+    def tick_delivery(self) -> None:
+        """Resend the unconfirmed own clip, or give up on a silent link, when due."""
+        if not self._acks or not (self.is_hub or self._hub_acks):
+            return
+        due = self._delivery.tick()
+        if due is None:
+            return
+        action, version, frame = due
+        if self.is_hub:
+            if action == RETRANSMIT and self._hub is not None:
+                self._delivery.sent(version)
+                self._hub.retransmit_local(frame, self._config.group_id)
+            return
+        with self._link_lock:
+            link = self._link
+        if link is None or not link.connected:
+            return  # the reconnect resends it
+        if action == RETRANSMIT:
+            logger.info("clip not confirmed yet: sending it once more")
+            self._delivery.sent(version)
+            try:
+                link.send(frame)
+            except LinkError:
+                pass
+        elif action == RECONNECT:
+            logger.info("no answer from the hub: reconnecting")
+            link.drop()
+
+    def _handle_ack(self, event: dict[str, Any]) -> None:
+        """A delivery message from the hub (or from our own hub server)."""
+        if event["event"] == "ready":
+            self._hub_acks = True
+        elif event["event"] == "held":
+            self._delivery.held(event["id"], event["waiting"])
+        elif event["event"] == "ack":
+            self._delivery.acked(event["id"], event["from"])
 
     def roster(self) -> list[Hello]:
         """Return the current cluster roster sorted by coordination.order."""
@@ -857,6 +971,8 @@ class Node:
                     on_roster=self._handle_client_roster,
                     on_payload=self._handle_client_payload,
                     on_status=self._handle_client_status,
+                    on_ack=self._handle_ack,
+                    keepalive=self.link_keepalive,
                 )
                 # The callback runs on the link worker thread *inside* connect(),
                 # while Node still holds _link_lock, so it must be given the link
@@ -891,7 +1007,12 @@ class Node:
         if not link.connected:
             return
 
+        self._hub_acks = False
+        self._delivery.connected()
         try:
+            # Before state_sync, so the answer comes before the hub's stored clip does.
+            if self._acks:
+                link.send_control(encode_ack_sub())
             link.send_control(encode_state_sync())
         except Exception:
             return
@@ -914,6 +1035,7 @@ class Node:
                     frame = encode_state_frame(key, entry.version, body)
                 except Exception:
                     continue
+            self._delivery.sent(entry.version)
             try:
                 link.send(frame)
                 with self._state_stats_lock:
@@ -965,14 +1087,13 @@ class Node:
             if won:
                 with self._state_stats_lock:
                     self._stat_applied += 1
-                for cb in list(self._state_callbacks):
-                    try:
-                        cb(key, version.author, decrypted)
-                    except Exception:
-                        pass
+                self._delivery.superseded(version)
+                self._notify_state(key, version, decrypted)
             else:
                 with self._state_stats_lock:
                     self._stat_ignored += 1
+                if version in self._confirmed:
+                    self.ack_state(version)  # sent again: our confirmation was lost
             return
 
         if self._cipher is not None:
@@ -1029,11 +1150,8 @@ class Node:
         with self._state_stats_lock:
             self._stat_applied += 1
 
-        for cb in list(self._state_callbacks):
-            try:
-                cb(key, version.author, decrypted)
-            except Exception:
-                pass
+        self._delivery.superseded(version)
+        self._notify_state(key, version, decrypted)
 
     def _on_hub_data(self, sender_id: str | None, payload: bytes) -> None:
         if sender_id == self.device_id:

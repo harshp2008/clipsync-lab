@@ -405,6 +405,8 @@ class ClipboardDaemon:
             if changed and pausing:
                 with self._engine_lock:
                     dropped = self._engine.clear_outbox()
+                if self._node is not None:
+                    self._node.cancel_delivery()
                 logger.info(
                     "paused: nothing is sent, incoming is ignored (%d queued clip(s) dropped)", dropped
                 )

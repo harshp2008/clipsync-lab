@@ -13,7 +13,11 @@ from typing import Any, Callable
 import websockets
 
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES
+from meshcore.delivery import decode_ack
 from meshcore.messages import (
+    CONTROL_ACK_READY,
+    CONTROL_CLIP_ACK,
+    CONTROL_CLIP_HELD,
     CONTROL_LEAVING,
     CONTROL_ROSTER,
     CONTROL_STATUS_FLOW,
@@ -187,8 +191,13 @@ class Link:
         on_payload: Callable[[str | None, bytes], None] | None = None,
         on_connected: Callable[[], None] | None = None,
         on_status: Callable[[dict[str, Any]], None] | None = None,
+        on_ack: Callable[[dict[str, Any]], None] | None = None,
+        keepalive: float | None = None,
     ) -> None:
         self._url: str = url
+        # Seconds between pings, to notice a connection that is dead without a close.
+        self._keepalive: float | None = keepalive
+        self._on_ack: Callable[[dict[str, Any]], None] | None = on_ack
         self._token: str = token
         self._hello: Hello | None = hello
         self._max_frame_bytes: int = max_frame_bytes
@@ -356,6 +365,20 @@ class Link:
             self._loop = None
             self._ws = None
 
+    def drop(self) -> None:
+        """Abort the connection without a close handshake; the link then reconnects."""
+        loop, ws = self._loop, self._ws
+        if loop is None or ws is None or not loop.is_running():
+            return
+
+        def abort() -> None:
+            transport = getattr(ws, "transport", None)
+            if transport is not None:
+                transport.abort()
+
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(abort)
+
     @staticmethod
     def _cancel_tasks(loop: asyncio.AbstractEventLoop, ws: Any) -> None:
         if ws is not None:
@@ -475,7 +498,11 @@ class Link:
                     self._url,
                     self._token,
                     max_size=self._max_frame_bytes,
-                    ping_interval=None,
+                    ping_interval=self._keepalive,
+                    # Generous: a pong waits behind a large frame on a slow link.
+                    ping_timeout=None if self._keepalive is None else 2 * self._keepalive,
+                    # A dead link cannot answer the close either: do not wait long for it.
+                    close_timeout=10.0 if self._keepalive is None else min(10.0, 2 * self._keepalive),
                     open_timeout=self._connect_timeout,
                 )
                 self._ws = ws
@@ -517,6 +544,13 @@ class Link:
                             if event is not None and self._on_status is not None:
                                 try:
                                     self._on_status(event)
+                                except Exception:
+                                    pass
+                        elif msg_type in (CONTROL_ACK_READY, CONTROL_CLIP_HELD, CONTROL_CLIP_ACK):
+                            ack = decode_ack(msg_type, payload)
+                            if ack is not None and self._on_ack is not None:
+                                try:
+                                    self._on_ack(ack)
                                 except Exception:
                                     pass
                         elif msg_type == CONTROL_LEAVING:

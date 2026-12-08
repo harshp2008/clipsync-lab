@@ -368,8 +368,14 @@ def encode_status_flow(
     mime: str | None,
     nbytes: int,
     now_ms: int,
+    clip: list[Any] | None = None,
+    confirms: list[str] | None = None,
 ) -> str:
-    """A flow event for one device: ``out`` lists ``to``, ``in`` names ``from``."""
+    """A flow event for one device: ``out`` and ``arrived`` list ``to``, ``in`` names ``from``.
+
+    ``clip`` (the clip's ID) and ``confirms`` (who in ``to`` will confirm arrival) are
+    only for a member that opted in to delivery acks.
+    """
     data: dict[str, Any] = {
         "type": CONTROL_STATUS_FLOW,
         "v": STATUS_VERSION,
@@ -378,10 +384,14 @@ def encode_status_flow(
         "bytes": nbytes,
         "time": now_ms,
     }
-    if direction == "out":
-        data["to"] = peers
-    else:
+    if direction == "in":
         data["from"] = peers
+    else:
+        data["to"] = peers
+    if clip is not None:
+        data["clip"] = clip
+    if confirms is not None:
+        data["confirms"] = confirms
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
@@ -448,7 +458,7 @@ def decode_status(msg_type: str, data: Mapping[str, Any]) -> dict[str, Any] | No
         direction = data.get("dir")
         nbytes = data.get("bytes")
         mime = data.get("mime")
-        if direction not in ("out", "in"):
+        if direction not in ("out", "in", "arrived"):
             return None
         if isinstance(nbytes, bool) or not isinstance(nbytes, int) or nbytes < 0:
             return None
@@ -460,15 +470,21 @@ def decode_status(msg_type: str, data: Mapping[str, Any]) -> dict[str, Any] | No
             "bytes": nbytes,
             "time": now if isinstance(now, int) and not isinstance(now, bool) else _now_ms(),
         }
-        if direction == "out":
-            to = data.get("to")
-            if not isinstance(to, list) or not all(isinstance(x, str) for x in to):
-                return None
-            event["to"] = list(to)
-        else:
+        if direction == "in":
             sender = data.get("from")
             if not isinstance(sender, str) or not sender:
                 return None
             event["from"] = sender
+        else:
+            to = data.get("to")
+            if not isinstance(to, list) or not all(isinstance(x, str) for x in to):
+                return None
+            event["to"] = list(to)
+        clip = data.get("clip")
+        if isinstance(clip, list) and len(clip) == 3:
+            event["clip"] = list(clip)
+        confirms = data.get("confirms")
+        if isinstance(confirms, list) and all(isinstance(x, str) for x in confirms):
+            event["confirms"] = list(confirms)
         return event
     return None

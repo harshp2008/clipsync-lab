@@ -60,7 +60,7 @@ Only the **latest own** clip is tracked.
 * A resend of a clip already acked is acked again and **not** applied again. A resend of a clip received but not yet
   applied (the app's hold, section 3) does nothing; the ack follows the write.
 
-The Python member also pings the hub every 20 s (timeout 20 s), so a dead receiving link is noticed and the
+The Python member also pings the hub every 20 s (timeout 40 s), so a dead receiving link is noticed and the
 reconnect resync delivers what was missed.
 
 ### Status feed
