@@ -73,12 +73,12 @@ class WizardResumeTest {
 
     @Test
     fun mainScreenShowsPlainTextWhenRunningAndNoSetupButton() {
-        val u = HelperMainScreen.ui(useShizuku = false, state = HelperState.Running, failureSentence = null, setupDone = true)
+        val u = HelperMainScreen.ui(useShizuku = false, state = HelperState.Running, failure = null, setupDone = true)
         assertEquals("Helper running", u.status)
         assertEquals(false, u.showSetupButton)
         val notYet = HelperMainScreen.ui(false, HelperState.NotSetUp, null, setupDone = false)
         assertEquals(true, notYet.showSetupButton)
-        val restarting = HelperMainScreen.ui(false, HelperState.Starting, "x.", setupDone = true)
+        val restarting = HelperMainScreen.ui(false, HelperState.Starting, HelperFailure.HELPER_DIED, setupDone = true)
         assertEquals(false, restarting.showSetupButton)
         assertEquals(false, HelperMainScreen.ui(true, HelperState.Running, null, false).showSetupButton)
     }

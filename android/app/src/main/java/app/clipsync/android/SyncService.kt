@@ -20,11 +20,14 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
+import app.clipsync.android.embedded.DownReason
 import app.clipsync.android.embedded.HelperLink
 import app.clipsync.android.embedded.HelperManager
-import app.clipsync.android.embedded.HelperState
 import app.clipsync.android.embedded.HelperStore
+import app.clipsync.android.embedded.PauseGate
+import app.clipsync.android.embedded.StatusLines
 import app.clipsync.android.helper.ClipHelperService
 import app.clipsync.android.helper.IClipHelper
 import app.clipsync.android.helper.IClipSink
@@ -58,6 +61,9 @@ class SyncService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val helperRetry = Retry()
     private val rebind = Runnable { bindHelper() }
+    private val pauseGate = PauseGate { SystemClock.elapsedRealtime() }
+    private val pauseDue = Runnable { notifyState() }
+    private var shown: StatusLines? = null
     private val reader = Executors.newSingleThreadExecutor()
 
     private val sink = clipSink(catchUpMark = null)
@@ -227,7 +233,7 @@ class SyncService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Sync status", NotificationManager.IMPORTANCE_LOW),
         )
-        startForeground(NOTIFICATION, notification())
+        startForeground(NOTIFICATION, notification(statusLines()))
         val config = ConfigStore(this).load()
         if (config == null) {
             stopSelf()
@@ -276,6 +282,7 @@ class SyncService : Service() {
     override fun onDestroy() {
         destroyed = true
         main.removeCallbacks(rebind)
+        main.removeCallbacks(pauseDue)
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
         runCatching { unregisterReceiver(unlocked) }
         if (embedded) {
@@ -313,38 +320,53 @@ class SyncService : Service() {
         main.postDelayed(rebind, helperRetry.nextDelayMs())
     }
 
-    private fun notification(): Notification {
+    /** What the notification should say now; asks to be called again when "paused" becomes due. */
+    private fun statusLines(): StatusLines {
+        main.removeCallbacks(pauseDue)
+        val wait = pauseGate.update(helperUp)
+        if (wait != null && wait > 0 && !destroyed) main.postDelayed(pauseDue, wait)
+        val reason = when {
+            wait != 0L -> null
+            !embedded -> "start Shizuku"
+            else -> HelperManager.get(this).let { DownReason.of(it.state, it.failure).text }
+        }
+        return StatusLines.of(reason, hubStatus)
+    }
+
+    private fun notification(lines: StatusLines): Notification {
+        shown = lines
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val title = when {
-            helperUp -> "clipsync running"
-            !embedded -> "Phone→laptop paused: start Shizuku"
-            else -> "Phone→laptop paused: " + pausedReason(HelperManager.get(this).state)
-        }
+        // An activity, not a service: only a focused window may read the clipboard without the helper.
+        val send = PendingIntent.getActivity(
+            this, 1,
+            Intent(this, TrampolineActivity::class.java).setAction(TrampolineActivity.SEND)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_clip)
-            .setContentTitle(title)
-            .setContentText("Hub: $hubStatus")
+            .setContentTitle(lines.title)
+            .setContentText(lines.text)
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Send clipboard now", send).build())
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
     }
 
-    private fun pausedReason(state: HelperState): String = when (state) {
-        HelperState.NotSetUp -> "set up the helper"
-        HelperState.NeedsDeveloperOptions -> "turn on developer options"
-        HelperState.NeedsWirelessDebugging -> "turn on Wireless debugging"
-        HelperState.NeedsWifi -> "waiting for Wi-Fi"
-        HelperState.NeedsPairing, HelperState.Pairing -> "pair the helper"
-        HelperState.Starting -> "starting the helper"
-        HelperState.Died -> "helper restarting"
-        HelperState.Running -> "connecting the helper"
-        HelperState.Unsupported -> "needs Android 11+"
-    }
-
     private fun notifyState() {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
+        // Hub status and helper events arrive on other threads; the gate lives on the main one.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            main.post { notifyState() }
+            return
+        }
+        if (destroyed) return
+        val lines = statusLines()
+        if (lines == shown) return
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(lines))
+        Log.i(TAG, "notification: ${lines.title}")
     }
 
     companion object {

@@ -58,11 +58,11 @@ object HelperMainScreen {
      * [setupDone] only decides whether a first-time "Set up" button exists; "Re-run setup" always
      * lives under settings. Nothing about starting or setting up is shown while the helper runs.
      */
-    fun ui(useShizuku: Boolean, state: HelperState, failureSentence: String?, setupDone: Boolean): HelperMainUi = when {
+    fun ui(useShizuku: Boolean, state: HelperState, failure: HelperFailure?, setupDone: Boolean): HelperMainUi = when {
         useShizuku -> HelperMainUi("Using the old Shizuku app (start it after each reboot).", false)
         state == HelperState.Running -> HelperMainUi("Helper running", false)
         else -> HelperMainUi(
-            "Built-in helper: $state" + (failureSentence?.let { " - $it" } ?: ""),
+            "Built-in helper: ${DownReason.of(state, failure).text}" + (failure?.sentence?.let { " - $it" } ?: ""),
             !setupDone,
         )
     }
