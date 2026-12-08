@@ -5,8 +5,26 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-08 by `2026-12-08-merge-helper-survives-and-triggers.md` (merged into local `main`,
-`2740fa3`). Nothing pushed.
+Last updated: 2026-12-08 by `2026-12-08-tablet-setup.md`. Nothing pushed.
+
+**Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-08, tablet setup; `2026-12-08-tablet-setup.md`)
+
+* Debug build installed and configured (box, then laptop), permission and battery exemption set. Helper (started
+  over USB) Running, reads copies, one helper after force-stop. Kotlin 125 tests, 2 skipped, 0 failed.
+* Tailscale and pairing done. Through the box: text both ways, PNG to the tablet, force-stop and helper relaunch passed.
+
+**To do:** adbd restart triggers, reboot, real-app copy on the tablet.
+**Bugs:** no new one; B47, B49 open.
+
+## DONE (2026-12-08, clipboard access research; `2026-12-08-clipboard-access-research.md`)
+
+* No grant gives the app background reads (`signature|role`; app-op does not help). Focused window reads work with no helper.
+* Wireless debugging will not start without a Wi-Fi connection, own hotspot included: no relaunch off Wi-Fi that way.
+
+**To do:** decide on a "send now" notification action; whether to test `adb tcpip` loopback.
+**Bugs:** no new one; B47, B49 open.
 
 ## DONE (2026-12-08, merge and remaining triggers; `2026-12-08-merge-helper-survives-and-triggers.md`)
 

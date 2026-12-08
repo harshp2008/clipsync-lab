@@ -112,7 +112,7 @@ screen: `DebugHelperActivity` (see `android/README.md`). The helper process is n
 `clipsync-helper` (`adb shell pidof clipsync-helper`; logcat tags `clipsync` and `clipsync-helper`).
 
 * Build: `./android/gradlew -p android clean assembleDebug testDebugUnitTest` (Gradle 8.11.1, normal `~/.gradle` cache).
-* Install: `adb install -r` over USB (serial `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
+* Install: `adb install -r` over USB. Test device since 2026-12-08: the tablet `R52X708AEHK` (before: A55 `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
 * Configure the phone with `scripts/phone_configure.py`; start Shizuku first (see `05-android.md`).
 * Logs: `adb logcat -d` (no clip content is in the app's lines; `adbd` logs the commands given to `adb shell <command>`). Do not run `adb logcat -c` casually; it wipes the evidence.
 
