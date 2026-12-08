@@ -39,7 +39,17 @@ class InteropTest {
 
         // Long-lived connection, as the foreground service uses it.
         val received = LinkedBlockingQueue<ClipPayload>()
-        val client = HubClient(config, SyncState("phone", Fernet(config.e2eKey)), { clip -> clip.payload?.let { received.offer(it) } })
+        var service: HubClient? = null
+        val client = HubClient(
+            config,
+            SyncState("phone", Fernet(config.e2eKey)),
+            { clip ->
+                clip.payload?.let { received.offer(it) }
+                service?.ack(clip.version) // as the service does once it is on the clipboard
+            },
+            acks = true,
+        )
+        service = client
         try {
             client.start()
             awaitText(received, "ack tile")
@@ -55,6 +65,10 @@ class InteropTest {
             assertArrayEquals(laptopImage, back.body)
             assertTrue(client.publish(ClipPayload.text("got laptop image")))
             awaitText(received, "ack done")
+            // The laptop applied our last clip and the Python hub passed its confirmation on.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (client.unconfirmed != null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+            assertNull(client.unconfirmed)
         } finally {
             client.close()
         }

@@ -1,10 +1,15 @@
 package app.clipsync.android.net
 
+import app.clipsync.android.wire.AckEvent
+import app.clipsync.android.wire.Acks
 import app.clipsync.android.wire.ClipPayload
 import app.clipsync.android.wire.Control
+import app.clipsync.android.wire.DeliveryTracker
 import app.clipsync.android.wire.Fernet
 import app.clipsync.android.wire.Incoming
 import app.clipsync.android.wire.Limits
+import app.clipsync.android.wire.StateFrame
+import app.clipsync.android.wire.StateVersion
 import app.clipsync.android.wire.SyncState
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -39,6 +44,11 @@ class HubClient(
     private val state: SyncState,
     private val onRemoteClip: (Incoming) -> Unit,
     private val onStatus: (String) -> Unit = {},
+    /**
+     * Opt in to delivery acks: the caller confirms with [ack] every clip it applies, and our
+     * own clips are sent again until confirmed. Off for the one-shot tile connections.
+     */
+    private val acks: Boolean = false,
 ) {
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -50,6 +60,13 @@ class HubClient(
     private var retry: ScheduledFuture<*>? = null
     private var attempt = 0
     private var closed = false
+    private val delivery = DeliveryTracker({ System.nanoTime() / 1_000_000 })
+    private var deliveryTimer: ScheduledFuture<*>? = null
+    private var hubAcks = false
+
+    /** Our own clip still waiting for a confirmation, or null. */
+    val unconfirmed: StateVersion?
+        @Synchronized get() = delivery.pending
 
     @Volatile var connected = false
         private set
@@ -76,8 +93,67 @@ class HubClient(
 
     private fun sendFrame(frame: ByteArray?): Boolean {
         if (frame == null) return false
-        if (connected) socket?.send(frame.toByteString())
+        val version = StateFrame.decode(frame).version
+        if (acks) delivery.published(version, frame.size)
+        if (connected) {
+            delivery.sent(version)
+            socket?.send(frame.toByteString())
+            if (hubAcks) watchDelivery()
+        }
         return true
+    }
+
+    /** The clip of [version] is on the clipboard: tell its author. */
+    @Synchronized
+    fun ack(version: StateVersion) {
+        if (!acks || version.author == config.deviceId) return
+        state.confirmed(version)
+        if (connected && hubAcks) socket?.send(Acks.ack(version))
+    }
+
+    @Synchronized
+    private fun watchDelivery() {
+        deliveryTimer?.cancel(false)
+        val wait = delivery.dueInMs() ?: return
+        if (!closed) deliveryTimer = timer.schedule({ deliveryDue() }, wait, TimeUnit.MILLISECONDS)
+    }
+
+    @Synchronized
+    private fun deliveryDue() {
+        val ws = socket ?: return
+        if (closed || !connected || !hubAcks) return
+        when (delivery.tick()) {
+            DeliveryTracker.Action.RETRANSMIT -> state.pendingFrame()?.let {
+                delivery.sent(StateFrame.decode(it).version)
+                ws.send(it.toByteString())
+            }
+            // The hub said nothing at all: the connection is probably dead without knowing it.
+            DeliveryTracker.Action.RECONNECT -> {
+                ws.cancel()
+                dropped(ws, "no answer from the hub")
+                return
+            }
+            null -> {}
+        }
+        watchDelivery()
+    }
+
+    @Synchronized
+    private fun hubSaid(ws: WebSocket, event: AckEvent) {
+        if (ws !== socket || !acks) return
+        when (event) {
+            AckEvent.Ready -> {
+                hubAcks = true
+                watchDelivery()
+            }
+            is AckEvent.Held -> delivery.held(event.id, event.waiting)
+            is AckEvent.Ack -> delivery.acked(event.id, event.from)
+        }
+    }
+
+    @Synchronized
+    private fun superseded() {
+        state.currentVersion()?.let(delivery::superseded)
     }
 
     /** See [SyncState.catchUpMark]. */
@@ -111,6 +187,7 @@ class HubClient(
         closed = true
         connected = false
         retry?.cancel(false)
+        deliveryTimer?.cancel(false)
         socket?.send(Control.LEAVING)
         socket?.close(1000, null)
         socket = null
@@ -124,8 +201,15 @@ class HubClient(
         // The hub only accepts state from a device that said hello, and only
         // forwards state to one that announced state_sync.
         ws.send(Control.hello(config.deviceId, config.name, config.groupId))
+        hubAcks = false
+        delivery.connected()
+        // Before state_sync, so the answer comes before the hub's stored clip does.
+        if (acks) ws.send(Acks.SUB)
         ws.send(Control.STATE_SYNC)
-        state.pendingFrame()?.let { ws.send(it.toByteString()) }
+        state.pendingFrame()?.let {
+            delivery.sent(StateFrame.decode(it).version)
+            ws.send(it.toByteString())
+        }
         connected = true
         attempt = 0
         onStatus("connected")
@@ -149,7 +233,9 @@ class HubClient(
         override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket)
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            state.receive(bytes.toByteArray())?.let(onRemoteClip)
+            val clip = state.receive(bytes.toByteArray())
+            if (acks) superseded()
+            clip?.let(onRemoteClip)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -157,6 +243,8 @@ class HubClient(
             if (text == Control.LEAVING) {
                 webSocket.close(1000, null)
                 dropped(webSocket, "hub leaving")
+            } else {
+                Acks.parse(text)?.let { hubSaid(webSocket, it) }
             }
         }
 

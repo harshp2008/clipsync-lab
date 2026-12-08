@@ -272,6 +272,7 @@ class SyncService : Service() {
                 main.removeCallbacks(holdExpired)
                 main.postDelayed(holdExpired, it)
             },
+            applied = { client?.ack(it) },
             // Long enough for the keyboard's clipboard history to take the clip we replace.
             pause = { Thread.sleep(300) },
             log = { Log.i(TAG, it) },
@@ -287,6 +288,7 @@ class SyncService : Service() {
                 hubStatus = it
                 notifyState()
             },
+            acks = true,
         ).also { it.start() }
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         // Exported on purpose: SystemUI sends this one under its own uid, and a "not exported"

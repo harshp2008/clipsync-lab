@@ -1,0 +1,156 @@
+package app.clipsync.android.wire
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+
+/** What the hub says about delivery; see docs/design/delivery-acks.md. */
+sealed class AckEvent {
+    object Ready : AckEvent()
+    data class Held(val id: StateVersion, val waiting: Set<String>) : AckEvent()
+    data class Ack(val id: StateVersion, val from: String) : AckEvent()
+}
+
+/** Delivery acks, version 1. A message carries a clip's ID (its state version), never content. */
+object Acks {
+    const val VERSION = 1
+    const val SUB = """{"type":"ack_sub","v":1}"""
+
+    fun ack(version: StateVersion): String {
+        val root = JsonObject()
+        val id = JsonArray()
+        id.add(version.wallMs)
+        id.add(version.counter)
+        id.add(version.author)
+        root.add("id", id)
+        root.addProperty("type", "clip_ack")
+        root.addProperty("v", VERSION)
+        return root.toString()
+    }
+
+    /** A text frame from the hub, or null if it is not a delivery message we understand. */
+    fun parse(text: String): AckEvent? = runCatching { event(JsonParser.parseString(text).asJsonObject) }.getOrNull()
+
+    private fun event(root: JsonObject): AckEvent? {
+        val type = root.get("type").asString
+        if (type != "ack_ready" && type != "clip_held" && type != "clip_ack") return null
+        if (root.get("v").asInt !in 1..VERSION) return null
+        if (type == "ack_ready") return AckEvent.Ready
+        val raw = root.getAsJsonArray("id")
+        if (raw.size() != 3) return null
+        val id = StateVersion(raw[0].asLong, raw[1].asLong, raw[2].asString)
+        return if (type == "clip_held") {
+            AckEvent.Held(id, root.getAsJsonArray("waiting").map { it.asString }.toSet())
+        } else {
+            AckEvent.Ack(id, root.get("from").asString)
+        }
+    }
+}
+
+/**
+ * When to send the latest own clip again, and when to give the link up; port of
+ * meshcore.delivery.DeliveryTracker. Not thread safe: the hub client guards it.
+ */
+class DeliveryTracker(
+    private val nowMs: () -> Long,
+    private val retryAfterMs: Long = RETRY_AFTER_MS,
+    private val ttlMs: Long = TTL_MS,
+) {
+    enum class Action { RETRANSMIT, RECONNECT }
+
+    /** The clip not yet confirmed by everybody who should, or null. */
+    var pending: StateVersion? = null
+        private set
+    private var created = 0L
+    private var wait = retryAfterMs
+    private var deadline: Long? = null
+    private var retried = false
+    private var reconnected = false
+    private var heard = false
+    private val acked = HashSet<String>()
+    private var waiting: MutableSet<String>? = null
+
+    fun published(version: StateVersion, bytes: Int) {
+        cancel()
+        pending = version
+        created = nowMs()
+        // A large image must not be sent again while it is still uploading.
+        wait = retryAfterMs + bytes / SLOW_BYTES_PER_MS
+    }
+
+    /** The clip is being put on a live connection (call before sending: replies are quick). */
+    fun sent(version: StateVersion) {
+        if (version != pending) return
+        deadline = nowMs() + wait
+        heard = false
+    }
+
+    /** A new connection: nothing runs until the clip is sent on it. */
+    fun connected() {
+        deadline = null
+        heard = false
+    }
+
+    fun held(version: StateVersion, devices: Set<String>) {
+        if (version != pending) return
+        heard = true
+        val left = (devices - acked).toMutableSet()
+        waiting = left
+        if (left.isEmpty()) cancel()
+    }
+
+    fun acked(version: StateVersion, device: String) {
+        if (version != pending) return
+        heard = true
+        acked.add(device)
+        val left = waiting ?: return
+        left.remove(device)
+        if (left.isEmpty()) cancel()
+    }
+
+    /** A newer clip from somewhere else is the group's value now. */
+    fun superseded(version: StateVersion) {
+        val current = pending ?: return
+        if (version > current) cancel()
+    }
+
+    fun cancel() {
+        pending = null
+        deadline = null
+        retried = false
+        reconnected = false
+        heard = false
+        acked.clear()
+        waiting = null
+    }
+
+    /** Milliseconds until [tick] has something to say, or null while no timer runs. */
+    fun dueInMs(): Long? = deadline?.let { maxOf(0, it - nowMs()) }
+
+    fun tick(): Action? {
+        if (pending == null) return null
+        val now = nowMs()
+        if (now - created >= ttlMs) {
+            cancel()
+            return null
+        }
+        val due = deadline ?: return null
+        if (now < due) return null
+        deadline = null
+        if (!retried) {
+            retried = true
+            return Action.RETRANSMIT
+        }
+        if (!heard && !reconnected) {
+            reconnected = true
+            return Action.RECONNECT
+        }
+        return null
+    }
+
+    companion object {
+        const val RETRY_AFTER_MS = 2_000L
+        const val TTL_MS = 600_000L
+        private const val SLOW_BYTES_PER_MS = 1_000L
+    }
+}

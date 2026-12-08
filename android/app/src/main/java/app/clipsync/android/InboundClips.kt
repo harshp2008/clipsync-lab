@@ -48,6 +48,8 @@ class InboundClips(
     @Synchronized
     fun received(clip: Incoming) {
         if (clip.payload == null) {
+            // A newer value is there already: an older held clip must not replace it.
+            if (held?.let { it.version < clip.version } == true) held = null
             applied(clip.version) // the clipboard already holds it
             return
         }

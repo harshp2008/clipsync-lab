@@ -67,6 +67,7 @@ class SyncState(
     private var sentSeq = 0L
     private val lastSeq = HashMap<String, Long>()
     private val seenIds = LinkedHashSet<String>()
+    private val confirmedVersions = LinkedHashSet<StateVersion>()
     private var watched = false
 
     /**
@@ -195,9 +196,21 @@ class SyncState(
 
     private fun wasBrief(hash: String) = hash == briefHash && nowMs() < briefUntil
 
+    /** We told the author that [version] was applied; if it is sent again, we say so again. */
+    @Synchronized
+    fun confirmed(version: StateVersion) {
+        confirmedVersions.add(version)
+        if (confirmedVersions.size > 32) confirmedVersions.remove(confirmedVersions.first())
+    }
+
+    /** The newest version seen or published. */
+    @Synchronized
+    fun currentVersion(): StateVersion? = version
+
     /**
      * A frame from the hub, judged by last-writer-wins but not yet on the clipboard ([wrote]
      * says when it is). Null: not for the clipboard (older, our own, a duplicate, or invalid).
+     * A confirmed clip sent again comes back with no payload, to be confirmed again.
      */
     @Synchronized
     fun receive(raw: ByteArray): Incoming? {
@@ -214,7 +227,9 @@ class SyncState(
         }
         hlc.accept(frame.version)
         val current = version
-        if (current != null && frame.version <= current) return null
+        if (current != null && frame.version <= current) {
+            return if (frame.version in confirmedVersions) Incoming(frame.version, null) else null
+        }
         version = frame.version
         ownFrame = null // somebody newer than our queued copy: drop it
         ownPayload = null
