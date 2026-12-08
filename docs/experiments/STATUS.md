@@ -5,9 +5,22 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-08 by `2026-12-08-ordering-and-delivery-acks.md`. Nothing pushed.
+Last updated: 2026-12-08 by `2026-12-08-embedded-tailscale.md`. Nothing pushed.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-08, built-in Tailscale spike; `2026-12-08-embedded-tailscale.md`, branch `feat/embedded-tailscale`, not merged)
+
+* `feat/ordering-and-acks` merged into local `main` (`9150d03`).
+* The app can join a tailnet as its own node (tsnet, no VPN slot), by browser sign-in or auth key; off by default,
+  the Tailscale app path stays as the fallback. Tested on the tablet against a **fake** tailnet only.
+* Android 168 tests, 0 failed, 2 skipped; Go 5 passed; 3.12 and 3.13 pass apart from B52.
+
+**To do:** Harsh's live sign-in (steps at the top of the record); screen-off idle and battery (measured screen-on only: +0.38 mAh/h); mobile data; Wi-Fi
+network change; two machines of one tablet on the real tailnet; merge decision; clear the `CLIPSYNC-TEST-` entries.
+**Bugs:** B52 new (`test_a5_handback_after_debounce_and_flap_without_migration` fails sometimes on 3.12 and 3.13;
+seen before any change of this run's); B53 new (after a short Wi-Fi drop a clip waits about 10 s after the address
+returns; seen on the built-in path); B47, B49 open.
 
 ## DONE (2026-12-08, ordering and delivery acks; `2026-12-08-ordering-and-delivery-acks.md`, branch `feat/ordering-and-acks`, not merged)
 
