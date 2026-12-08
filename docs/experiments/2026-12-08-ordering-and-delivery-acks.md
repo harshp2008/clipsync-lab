@@ -90,9 +90,9 @@ late or missing confirmation. Still no content and no hash.
 
 ## Incidents
 
-* The command guard stopped three of my commands: a long heredoc it could not analyse, the README's `tar | ssh`
-  bundle copy, and an `rm -rf` on a variable path. Used the file tools, `scp -rp`, and a literal `/tmp` path
-  (after `findmnt`) instead. The README still shows the `tar | ssh` form.
+* The command guard stopped four of my commands: two long ones it could not analyse in time, the README's
+  `tar | ssh` bundle copy, and an `rm -rf` on a variable path. Used the file tools, `scp -rp`, and a literal `/tmp`
+  path (after `findmnt`) instead. The README still shows the `tar | ssh` form.
 * The suite script (written before that last block) removes its own `/tmp/w11c-sandbox.*` with a trap on a variable.
 
 ## Not verified
