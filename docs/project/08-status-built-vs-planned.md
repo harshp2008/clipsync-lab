@@ -6,6 +6,12 @@ Run-by-run detail: `docs/experiments/STATUS.md` and the dated files in `docs/exp
 
 **2026-12-06:** the chain below is merged into local `main`, not pushed. The TV box install (`feat/tvbox-install`) is merged too (`37d972f`) and **installed and checked on the box** (B36 found and fixed on the way). `feat/status-routing` (`3393f11`: status feed, routing rules, pause, `--fallback-config`) is **not merged**. Python 3.12: 635 passed, three runs; 3.13 venv: 629 passed, 6 skipped, three runs. Records: `docs/experiments/2026-12-06-status-routing.md`, `2026-12-06-tvbox-install-prep.md`.
 
+**2026-12-08:** `feat/helper-offline-fallback` is merged into local `main` (`815f4b7`). `feat/ordering-and-acks` (not
+merged) is **built and checked on the tablet**: read before overwrite, delivery acks v1 (hub, laptop, app), kind
+`tablet`. Box hub and laptop daemon run it. Python 3.12: 659 passed x3; 3.13: 653 passed, 6 skipped x3; Kotlin 146
+passed, 2 skipped. Not verified: acks on a flaky real network, tablet to laptop through the box. Record:
+`docs/experiments/2026-12-08-ordering-and-delivery-acks.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```

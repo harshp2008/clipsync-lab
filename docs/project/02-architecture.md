@@ -54,6 +54,7 @@ meshcore file is standard-library only.
 | `coordination.py` | Sort key, hub pick/probe, debounce tracker, HLC clock, `StateVersion`/`StateRegister`; pure logic |
 | `messages.py` | `Hello`, roster, leaving, state frame codec (`STATE_MAGIC`), data envelope |
 | `election.py` | Drives probing of the preferred relay and peers, debounce, `on_hub_changed` |
+| `delivery.py` | Delivery acks v1: messages and the retry state of the latest own clip; stdlib only (`docs/design/delivery-acks.md`) |
 | `hub.py` | `HubServer`: per-group forwarder, token to group mapping, state register per group, snapshots on `state_sync`, author check, skew check |
 | `link.py` | `Link`: client side, reconnect loop, hello after every connect, `on_connected`, `probe_hub` |
 | `node.py` | `Node` facade: roles member/relay, hub or client, publish/publish_state/on_state, security gate |
@@ -107,7 +108,7 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
 * Transport: WebSocket `ws://host:48765/`, header `Authorization: Bearer <group token>`.
   Unknown token gets HTTP 403. A hello with the wrong `group_id` is closed with 1008.
   Max message 11,193,004 bytes (1009 above that). No TLS (see B4).
-* **Text frames = control:** `hello`, `roster`, `leaving`, `state_sync`.
+* **Text frames = control:** `hello`, `roster`, `leaving`, `state_sync`; opt-in: `status_sub`/`status_roster`/`status_flow`, `ack_sub`/`ack_ready`/`clip_held`/`clip_ack`.
   Hello: `{device_id, group_id?, name, perm?, temp_rank?, will_hub}`.
 * **Binary frames = data.** State frame:
   `00 6D 63 32 73 00 | u32be header_len | header JSON {v:1,key,hlc:[wall_ms,counter],author} | Fernet token`.
