@@ -43,6 +43,46 @@ class DeliveryTest {
     }
 
     @Test
+    fun aHeldLargeClipIsNotResentWhileTheReceiversDownload() {
+        // 2026-12-18 (B61): an 8 MB image (14.4 MB frame) was resent after 17 s while two phones
+        // were still downloading it, and the hub forwarded it to both again.
+        tracker.published(v1, 14_400_000)
+        tracker.sent(v1)
+        now += 15_000
+        assertNull(tracker.tick(queuedBytes = 0)) // not due yet: 2 s + 14.4 s upload wait
+        now += 400
+        tracker.held(v1, setOf("phone", "laptop"))
+        assertNull(after(17_000))
+        tracker.acked(v1, "laptop")
+        assertNull(after(42_000)) // 59 s after the hub's answer; it waits 2 s + 57.6 s
+        assertEquals(Action.RETRANSMIT, after(1_000))
+    }
+
+    @Test
+    fun aHeldClipThatJustFinishedUploadingWaitsForTheReceivers() {
+        tracker.published(v1, 4_000_000)
+        tracker.sent(v1)
+        now += 6_000
+        assertNull(tracker.tick(queuedBytes = 500_000))
+        now += 500
+        tracker.held(v1, setOf("phone"))
+        now += DeliveryTracker.UPLOAD_POLL_MS
+        assertNull(tracker.tick(queuedBytes = 0)) // it has left; the hub already has it
+        assertNull(after(3_000)) // the old rule resent it here, 2 s after it left
+        assertNull(after(13_000))
+        assertEquals(Action.RETRANSMIT, after(1_000)) // 2 s + 16 s after the hub's answer
+    }
+
+    @Test
+    fun aHeldSmallClipKeepsTheUsualResend() {
+        tracker.published(v1, 200)
+        tracker.sent(v1)
+        now += 100
+        tracker.held(v1, setOf("phone"))
+        assertEquals(Action.RETRANSMIT, after(2_000))
+    }
+
+    @Test
     fun nothingIsResentWhileTheClipIsStillUploading() {
         // 2026-12-18: a 2.7 MB frame on a ~200 KB/s uplink, resent after 4.7 s and dropped after 9.4 s.
         tracker.published(v1, 2_700_000)

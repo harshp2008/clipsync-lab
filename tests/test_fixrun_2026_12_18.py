@@ -250,3 +250,50 @@ def test_the_hub_agrees_to_no_compression_even_when_a_client_offers_it() -> None
         assert "permessage-deflate" not in asyncio.run(probe())
     finally:
         hub.stop()
+
+
+# -- B61: no resend while the receivers are still downloading -----------------------
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_held_large_clip_is_not_resent_while_the_receivers_download() -> None:
+    from meshcore.delivery import RETRANSMIT, DeliveryTracker
+    from meshcore.coordination import StateVersion
+
+    clock = _Clock()
+    tracker = DeliveryTracker(clock=clock, retry_after=2.0, ttl=600.0)
+    v1 = StateVersion(1000, 0, "lap")
+    frame_bytes = 14_400_000  # an 8 MB image
+    tracker.published(v1, frame_bytes, "frame")
+    tracker.sent(v1)
+    clock.now += 1.0
+    tracker.held(v1, ["phone", "tablet"])  # the hub has it; two receivers still downloading
+    clock.now += 17.0  # past the upload wait (2 s + 14.4 s) that used to trigger the resend
+    assert tracker.tick() is None
+    tracker.acked(v1, "tablet")
+    clock.now += 41.0  # 59 s after the hub's answer; it waits 2 s + 14.4 MB at 250 KB/s = 59.6 s
+    assert tracker.tick() is None
+    clock.now += 2.0
+    assert tracker.tick() == (RETRANSMIT, v1, "frame"), "a receiver that never confirms still gets a resend"
+
+
+def test_a_held_small_clip_keeps_the_usual_resend() -> None:
+    from meshcore.delivery import RETRANSMIT, DeliveryTracker
+    from meshcore.coordination import StateVersion
+
+    clock = _Clock()
+    tracker = DeliveryTracker(clock=clock, retry_after=2.0, ttl=600.0)
+    v1 = StateVersion(1000, 0, "lap")
+    tracker.published(v1, 200, "frame")
+    tracker.sent(v1)
+    clock.now += 0.1
+    tracker.held(v1, ["phone"])
+    clock.now += 2.2  # 2 s from the hub's answer, as before
+    assert tracker.tick() == (RETRANSMIT, v1, "frame")
