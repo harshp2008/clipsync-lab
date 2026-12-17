@@ -665,9 +665,10 @@ class Node:
             raise NodeError(f"payload must be bytes-like, got {type(payload).__name__}")
 
         raw_bytes = bytes(payload)
-        if len(raw_bytes) > MAX_STATE_PAYLOAD_BYTES:
+        cap = getattr(self._config, "max_state_payload_bytes", MAX_STATE_PAYLOAD_BYTES)
+        if len(raw_bytes) > cap:
             raise NodeError(
-                f"state value too large: {len(raw_bytes)} bytes exceeds cap {MAX_STATE_PAYLOAD_BYTES}"
+                f"state value too large: {len(raw_bytes)} bytes exceeds cap {cap}"
             )
 
         version, corrected = self._hlc.publish()

@@ -18,8 +18,11 @@ from clipsync.config import DaemonConfig
 from clipsync.daemon import build_clipboard
 from clipsync.engine import SyncEngine
 from clipsync.imagefit import (
+    LEGACY_IMAGE_BYTES,
     MAX_SOURCE_IMAGE_BYTES,
     MESH_IMAGE_BYTES,
+    mesh_frame_bytes,
+    mesh_state_payload_bytes,
     Attempt,
     ImageShrinker,
     attempts,
@@ -65,7 +68,11 @@ def test_limit_leaves_room_for_the_clip_frame_in_a_mesh_state_value() -> None:
         seq=2**63,
         payload=image_payload(b"x" * MESH_IMAGE_BYTES, "image/jpeg"),
     )
-    assert len(encode_frame(message)) <= MAX_STATE_PAYLOAD_BYTES
+    # 2026-12-18: the mesh cap is sized for MESH_IMAGE_BYTES (meshcore's default
+    # stays 8 MiB, pinned by acceptance test S9).
+    assert len(encode_frame(message)) <= mesh_state_payload_bytes()
+    assert mesh_state_payload_bytes() > MAX_STATE_PAYLOAD_BYTES
+    assert mesh_frame_bytes() > mesh_state_payload_bytes() * 4 // 3
 
 
 def test_order_is_png_then_jpeg_quality_then_smaller_jpeg() -> None:
@@ -161,7 +168,7 @@ def test_build_clipboard_uses_the_mesh_limit_only_in_mesh_mode() -> None:
         clipboard_backend="xclip",
     )
     assert not legacy.uses_meshcore()
-    for config, limit in ((mesh, MESH_IMAGE_BYTES), (legacy, MAX_IMAGE_BYTES)):
+    for config, limit in ((mesh, MESH_IMAGE_BYTES), (legacy, LEGACY_IMAGE_BYTES)):
         for backend, kind in (("xclip", XclipClipboardBackend), ("wayland", WlClipboardBackend)):
             built = build_clipboard(dataclasses.replace(config, clipboard_backend=backend))
             assert isinstance(built, kind)
@@ -202,7 +209,7 @@ def opened(data: bytes):
 
 @pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
 def test_oversize_png_is_sent_once_as_a_smaller_image(backend) -> None:
-    source = noise_png(1600, 1400)  # noise does not compress: about 6.7 MB
+    source = noise_png(2400, 2400)  # noise does not compress: about 17.3 MB
     assert len(source) > MESH_IMAGE_BYTES
     clipboard = backend(ImageRunner(source, "image/png"), max_image_bytes=MESH_IMAGE_BYTES)
     ours, theirs = make_pair()
@@ -215,12 +222,12 @@ def test_oversize_png_is_sent_once_as_a_smaller_image(backend) -> None:
     payload = decode_frame(frame).payload
     assert payload.mime == "image/jpeg"
     assert len(payload.data) <= MESH_IMAGE_BYTES
-    assert opened(payload.data).size == (1600, 1400)  # quality drops before size
-    assert len(encode_frame(decode_frame(frame))) <= MAX_STATE_PAYLOAD_BYTES
+    assert opened(payload.data).size == (2400, 2400)  # quality drops before size
+    assert len(encode_frame(decode_frame(frame))) <= mesh_state_payload_bytes()
 
 
 def test_image_over_the_protocol_limit_is_shrunk_too() -> None:
-    source = noise_png(2000, 1600)  # about 9.6 MB, over the 8 MiB protocol limit
+    source = noise_png(2400, 2400)  # about 17.3 MB, over the 16 MiB protocol limit
     assert len(source) > MAX_IMAGE_BYTES
     payload = XclipClipboardBackend(ImageRunner(source, "image/png")).read()
     assert payload is not None and len(payload.data) <= MAX_IMAGE_BYTES

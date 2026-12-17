@@ -8,6 +8,7 @@ from typing import Any, Iterable
 import urllib.parse
 
 from meshcore.addressing import Address
+from meshcore.coordination import MAX_STATE_PAYLOAD_BYTES
 from meshcore.messages import HELLO_KINDS, Hello
 
 DEFAULT_MAX_FRAME_BYTES: int = 4 * ((8 * 1024 * 1024 + 2) // 3) + 8192
@@ -167,6 +168,10 @@ class MeshConfig:
     connect_timeout: float = 5.0
     address_timeout: float = 2.0
     max_frame_bytes: int = DEFAULT_MAX_FRAME_BYTES
+    # Largest state value publish_state accepts. The documented default stays
+    # MAX_STATE_PAYLOAD_BYTES (8 MiB, pinned by acceptance test S9); an app that
+    # needs more raises it here together with max_frame_bytes.
+    max_state_payload_bytes: int = MAX_STATE_PAYLOAD_BYTES
 
     def __post_init__(self) -> None:
         _validate_non_empty_str(self.device_id, "device_id")
@@ -268,6 +273,15 @@ class MeshConfig:
 
         if isinstance(self.max_frame_bytes, bool) or not isinstance(self.max_frame_bytes, int) or self.max_frame_bytes <= 0:
             raise ValueError(f"max_frame_bytes must be a positive int, got {self.max_frame_bytes!r}")
+        if (
+            isinstance(self.max_state_payload_bytes, bool)
+            or not isinstance(self.max_state_payload_bytes, int)
+            or self.max_state_payload_bytes <= 0
+        ):
+            raise ValueError(
+                "max_state_payload_bytes must be a positive int, "
+                f"got {self.max_state_payload_bytes!r}"
+            )
 
     def hello(self) -> Hello:
         """Construct the local Hello announcement for this node."""

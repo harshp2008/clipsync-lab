@@ -23,8 +23,11 @@ from typing import Any, Callable, Iterator
 from .protocol import PayloadTooLarge
 
 __all__ = [
+    "LEGACY_IMAGE_BYTES",
     "MAX_SOURCE_IMAGE_BYTES",
     "MESH_IMAGE_BYTES",
+    "mesh_frame_bytes",
+    "mesh_state_payload_bytes",
     "Attempt",
     "ImageShrinker",
     "attempts",
@@ -32,11 +35,30 @@ __all__ = [
 
 logger = logging.getLogger("clipsync.imagefit")
 
-# Raw image bytes that fit in one mesh state value: the JSON clip frame (image in
-# base64) is capped at 8 MiB, which would allow about 6.29 MB.  This is the phone's
-# lower ``Limits.MAX_IMAGE_BYTES`` on purpose: a bigger image would be re-encoded by
-# the phone when it reads its own clipboard back, and sent back over the original.
-MESH_IMAGE_BYTES = 6_000_000
+# Raw image bytes sent as they are on the mesh; a bigger image is re-encoded.
+# 2026-12-18 (images-and-ui): raised from 6_000_000 to 16_000_000 so photos keep
+# their own format.  The mesh state value and the frame cap are raised to match
+# (see mesh_state_payload_bytes / mesh_frame_bytes); meshcore's own defaults stay
+# 8 MiB.  Undo: set this back to 6_000_000.
+MESH_IMAGE_BYTES = 16_000_000
+# The legacy single-relay path keeps the old 8 MiB frame budget.
+LEGACY_IMAGE_BYTES = 8 * 1024 * 1024
+
+
+def mesh_state_payload_bytes(image_bytes: int = MESH_IMAGE_BYTES) -> int:
+    """State value cap that holds one clip frame with an image of ``image_bytes``.
+
+    The clip frame is JSON with the image in base64 (4/3) plus a small header.
+    """
+    return 4 * ((image_bytes + 2) // 3) + 64 * 1024
+
+
+def mesh_frame_bytes(image_bytes: int = MESH_IMAGE_BYTES) -> int:
+    """Websocket frame cap for that state value after node encryption (Fernet, base64)."""
+    state = mesh_state_payload_bytes(image_bytes)
+    return 4 * ((state + 73 + 16 + 2) // 3) + 8192
+
+
 # Bigger sources are refused without decoding them.
 MAX_SOURCE_IMAGE_BYTES = 64 * 1024 * 1024
 MAX_SOURCE_PIXELS = 100_000_000
