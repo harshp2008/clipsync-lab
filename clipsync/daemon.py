@@ -641,7 +641,10 @@ def build_clipboard(config: DaemonConfig) -> ClipboardBackend:
     limit = MESH_IMAGE_BYTES if config.uses_meshcore() else LEGACY_IMAGE_BYTES
     if backend == "xclip":
         return XclipClipboardBackend(
-            max_image_bytes=limit, image_paste_format=config.image_paste_format
+            max_image_bytes=limit,
+            image_paste_format=config.image_paste_format,
+            image_helper=config.image_helper,
+            png_copy_max_pixels=int(config.png_copy_max_megapixels * 1_000_000),
         )
     return WlClipboardBackend(max_image_bytes=limit)
 

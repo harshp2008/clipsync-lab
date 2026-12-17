@@ -280,10 +280,41 @@ class ImageNotices:
             )
             self._timer(READY_SHOWN_S + 0.5, lambda h=pending.handle: self._notifier.close(h))
 
-    def failed(self, summary: str, body: str = "") -> None:
-        """Something that would otherwise go unseen (too large, refused)."""
+    def failed(self, summary: str, body: str = "", content_hash: str | None = None) -> None:
+        """Something that would otherwise go unseen (too large, refused).
+
+        Review S1 (2026-12-18 fix run): the failure ends the wait for the announced
+        image, so it replaces the "Syncing image…" notice instead of leaving it to say
+        "didn't arrive" minutes later.  With ``content_hash`` only that image's wait
+        ends; without one (the frame could not be read) every wait ends, since the
+        failed frame is most likely the one being waited for.
+        """
         logger.warning("%s %s", summary, body)
-        self._notifier.show(summary, body, expire_ms=6000)
+        ended = self._end_waits(content_hash)
+        handle = next((p.handle for p in ended if p.handle is not None), None)
+        self._notifier.show(summary, body, handle=handle, expire_ms=6000)
+
+    def dropped(self, content_hash: str) -> None:
+        """An announced image was dropped on purpose (stale, a duplicate, receive off).
+
+        Ends its wait quietly and closes its "Syncing image…" notice if one shows.
+        """
+        for pending in self._end_waits(content_hash):
+            if pending.handle is not None:
+                self._notifier.close(pending.handle)
+
+    def _end_waits(self, content_hash: str | None) -> list[_Pending]:
+        with self._lock:
+            if content_hash is None:
+                ended = list(self._pending.values())
+                self._pending.clear()
+            else:
+                one = self._pending.pop(content_hash, None)
+                ended = [] if one is None else [one]
+        for pending in ended:
+            self._cancel(pending.timer)
+            self._cancel(pending.timeout)
+        return ended
 
     # -- timers ------------------------------------------------------------------
     def _still_waiting(self, cid: str) -> None:

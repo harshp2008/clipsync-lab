@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import logging
 import os
 from pathlib import Path
 import selectors
@@ -54,7 +55,9 @@ from .protocol import (
     text_payload,
 )
 from .xowner import FORMATS as IMAGE_PASTE_FORMATS
-from .xowner import MARKER_TARGET, ORIGINAL_TARGET, parse_marker
+from .xowner import MARKER_TARGET, ORIGINAL_TARGET, PNG_COPY_MAX_PIXELS, parse_marker
+
+logger = logging.getLogger(__name__)
 
 # Preferred order when several image types are offered by the source application.
 _IMAGE_PREFERENCE = (
@@ -544,7 +547,7 @@ def _xclip_write_target(mime: str) -> str:
 # xclip serves one type per process.  For a synced image the daemon starts
 # ``clipsync.xowner`` instead, which serves the original type plus a PNG copy (or
 # only PNG / only JPEG) as ONE clipboard item, and marks it as clipsync's own write.
-# Undo: construct XclipClipboardBackend(image_owner=None) (old xclip path).
+# Undo: ``image_helper = false`` in the daemon config (old one-type xclip path).
 _REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 _OWNER_READY_TIMEOUT = 3.0
 
@@ -564,8 +567,13 @@ class XOwnerLauncher:
     clipboard; finished helpers are reaped on the next launch.
     """
 
-    def __init__(self, timeout: float = _OWNER_READY_TIMEOUT) -> None:
+    def __init__(
+        self,
+        timeout: float = _OWNER_READY_TIMEOUT,
+        png_copy_max_pixels: int | None = PNG_COPY_MAX_PIXELS,
+    ) -> None:
         self._timeout = timeout
+        self._png_copy_max_pixels = png_copy_max_pixels
         self._helpers: list[subprocess.Popen] = []
 
     def __call__(self, data: bytes, mime: str, fmt: str) -> None:
@@ -575,6 +583,8 @@ class XOwnerLauncher:
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
         argv = [sys.executable, "-m", "clipsync.xowner", "--mime", mime, "--format", fmt]
+        if self._png_copy_max_pixels is not None:
+            argv += ["--png-copy-max-pixels", str(int(self._png_copy_max_pixels))]
         try:
             proc = subprocess.Popen(
                 argv,
@@ -658,13 +668,26 @@ class XclipClipboardBackend:
         which: Callable[[str], str | None] | None = None,
         image_owner: Callable[[bytes, str, str], None] | None | object = _DEFAULT_OWNER,
         image_paste_format: str = "native",
+        image_helper: bool = True,
+        png_copy_max_pixels: int | None = PNG_COPY_MAX_PIXELS,
     ) -> None:
         if image_paste_format not in IMAGE_PASTE_FORMATS:
             raise ValueError(f"unknown image_paste_format {image_paste_format!r}")
         # The multi-type helper is the default only with the real runner; a test
         # that injects a runner gets the plain xclip path unless it passes one.
         if image_owner is _DEFAULT_OWNER:
-            image_owner = XOwnerLauncher() if runner is None and xowner_available() else None
+            image_owner = None
+            if runner is None and image_helper:
+                if xowner_available():
+                    image_owner = XOwnerLauncher(png_copy_max_pixels=png_copy_max_pixels)
+                else:
+                    # Review S3: say so once, so a fresh install without python-xlib
+                    # does not silently lose the PNG copy and the own-write marker.
+                    logger.warning(
+                        "Image clipboard helper unavailable (python-xlib missing or no "
+                        "DISPLAY): synced images are offered in one type only"
+                    )
+        self._helper_failed_logged = False
         self._runner = runner or SubprocessRunner()
         self._shrinker = ImageShrinker(max_image_bytes)
         self._env = env
@@ -787,8 +810,12 @@ class XclipClipboardBackend:
         if payload.kind == "image" and self._image_owner is not None:
             try:
                 self._image_owner(data, target, self._image_paste_format)
-            except ClipboardError:
-                pass  # fall back to the one-type xclip / wl-copy path below
+            except ClipboardError as exc:
+                # Fall back to the one-type xclip / wl-copy path below; log the first
+                # failure only (review S3), never the image itself.
+                if not self._helper_failed_logged:
+                    self._helper_failed_logged = True
+                    logger.warning("Image clipboard helper failed, using xclip: %s", exc)
             else:
                 self._own_image = (hashlib.sha256(data).hexdigest(), payload)
                 return

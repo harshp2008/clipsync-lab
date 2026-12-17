@@ -44,18 +44,32 @@ FORMATS = ("native", "png", "jpeg")
 CHUNK = 64 * 1024
 # Formats Pillow decodes on this laptop; others go through GdkPixbuf (AVIF, HEIC).
 _PIL_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+# 2026-12-18 fix run (review M1, D8): the extra PNG copy is offered only for images up
+# to this size.  Win11Clip reads PNG only and keeps every entry as base64 PNG in memory
+# and in one JSON file: a 6000x4000 photo became a 58.5 MB PNG, and two such entries
+# killed it at 863 MB (B59).  12.6 MP lets the A55's default 12.5 MP photos through;
+# 24 and 50 MP photos keep only their original type.  When the pixel size can't be
+# read, the original's byte size decides.  Undo: ``png_copy_max_megapixels`` in the
+# daemon config (0 = never offer the copy), or set these back to ``None``.
+PNG_COPY_MAX_PIXELS: int | None = 12_600_000
+PNG_COPY_MAX_BYTES: int | None = 8_000_000
 
 __all__ = [
     "CHUNK",
     "FORMATS",
     "MARKER_TARGET",
     "ORIGINAL_TARGET",
+    "PNG_COPY_MAX_BYTES",
+    "PNG_COPY_MAX_PIXELS",
     "ConversionError",
     "ImageOffer",
     "convert",
+    "converter_available",
+    "image_pixels",
     "marker_bytes",
     "offered_types",
     "parse_marker",
+    "png_copy_fits",
 ]
 
 
@@ -63,14 +77,77 @@ class ConversionError(Exception):
     """The image could not be converted to the asked type."""
 
 
-def offered_types(native: str, fmt: str = "native") -> list[str]:
-    """The image types listed for ``native`` in format mode ``fmt``, best first."""
+def converter_available(native: str) -> bool:
+    """True if :func:`convert` can decode ``native`` here (review S2).
+
+    Every conversion ends in Pillow; AVIF, HEIC and other types also need GdkPixbuf.
+    Listing a type the helper can't make would leave apps that pick it first (Brave,
+    GIMP, LibreOffice) with nothing, though they could have used the original.
+    """
+    import importlib.util
+
+    if importlib.util.find_spec("PIL") is None:
+        return False
+    if native in _PIL_TYPES:
+        return True
+    try:
+        import gi
+
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf  # noqa: F401
+    except Exception:  # noqa: BLE001 - missing or broken GObject bindings
+        return False
+    return True
+
+
+def image_pixels(data: bytes, mime: str) -> int | None:
+    """Width x height read from the header only, or ``None`` if it can't be read."""
+    if mime not in _PIL_TYPES:
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:  # lazy: decodes no pixels
+            width, height = img.size
+    except Exception:  # noqa: BLE001 - no Pillow, or not a readable header
+        return None
+    return width * height
+
+
+def png_copy_fits(
+    size: int,
+    pixels: int | None,
+    max_pixels: int | None = PNG_COPY_MAX_PIXELS,
+    max_bytes: int | None = PNG_COPY_MAX_BYTES,
+) -> bool:
+    """True if an image this big may get the extra PNG copy (review M1)."""
+    if max_pixels is not None and max_pixels <= 0:
+        return False  # the copy is switched off
+    if pixels is not None:
+        return max_pixels is None or pixels <= max_pixels
+    return max_bytes is None or size <= max_bytes
+
+
+def offered_types(
+    native: str,
+    fmt: str = "native",
+    *,
+    can_convert: bool = True,
+    copy_fits: bool = True,
+) -> list[str]:
+    """The image types listed for ``native`` in format mode ``fmt``, best first.
+
+    Without a working converter only the original type is listed, whatever the mode,
+    so an app always gets something it can paste.
+    """
+    if not can_convert:
+        return [native]
     if fmt == "png":
         return ["image/png"]
     if fmt == "jpeg":
         return ["image/jpeg"]
     types = [native]
-    if native != "image/png":
+    if native != "image/png" and copy_fits:
         types.append("image/png")
     return types
 
@@ -163,6 +240,9 @@ class ImageOffer:
         native: str,
         fmt: str = "native",
         converter: Callable[[bytes, str, str], bytes] = convert,
+        *,
+        can_convert: bool | None = None,
+        max_copy_pixels: int | None = PNG_COPY_MAX_PIXELS,
     ) -> None:
         if fmt not in FORMATS:
             raise ValueError(f"unknown format {fmt!r}")
@@ -171,7 +251,13 @@ class ImageOffer:
         self.fmt = fmt
         self._convert = converter
         self._cache: dict[str, bytes] = {}
-        self.image_types = offered_types(native, fmt)
+        if can_convert is None:
+            # A converter passed in (tests) is taken to work; the real one is checked.
+            can_convert = converter is not convert or converter_available(native)
+        fits = png_copy_fits(len(data), image_pixels(data, native), max_copy_pixels)
+        self.image_types = offered_types(
+            native, fmt, can_convert=can_convert, copy_fits=fits
+        )
 
     def targets(self) -> list[str]:
         extra = [] if self.native in self.image_types else [ORIGINAL_TARGET]
@@ -303,6 +389,10 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - entry poin
     parser = argparse.ArgumentParser(prog="clipsync-xowner")
     parser.add_argument("--mime", required=True)
     parser.add_argument("--format", default="native", choices=FORMATS)
+    parser.add_argument(
+        "--png-copy-max-pixels", type=int, default=PNG_COPY_MAX_PIXELS,
+        help="largest image (pixels) that gets the extra PNG copy; 0 = never",
+    )
     args = parser.parse_args(argv)
     data = sys.stdin.buffer.read()
     sys.stdin.close()
@@ -310,7 +400,10 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - entry poin
         print("clipsync-xowner: no image on stdin", file=sys.stderr)
         return 2
     os.chdir("/")  # do not keep the daemon's working directory busy
-    return serve(ImageOffer(data, args.mime.lower(), args.format))
+    offer = ImageOffer(
+        data, args.mime.lower(), args.format, max_copy_pixels=args.png_copy_max_pixels
+    )
+    return serve(offer)
 
 
 if __name__ == "__main__":  # pragma: no cover

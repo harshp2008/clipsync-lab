@@ -254,10 +254,21 @@ class SyncEngine:
         except Exception as exc:  # noqa: BLE001 - the announce is best effort
             logger.debug("image announce not sent: %s", type(exc).__name__)
 
-    def _notify_failed(self, summary: str, body: str = "") -> None:
+    def _notify_failed(
+        self, summary: str, body: str = "", content_hash: str | None = None
+    ) -> None:
         if self._notices is not None:
             try:
-                self._notices.failed(summary, body)
+                self._notices.failed(summary, body, content_hash=content_hash)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _notify_dropped(self, content_hash: str) -> None:
+        # Review S1: a frame dropped on purpose ends its "Syncing image..." wait.
+        dropped = getattr(self._notices, "dropped", None)
+        if dropped is not None:
+            try:
+                dropped(content_hash)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -357,17 +368,21 @@ class SyncEngine:
         if self.rules is not None and not self.rules.receive_allowed(msg.origin):
             # Receiving from this device is off: dropped here, whatever the hub forwarded.
             stats.dropped_rule += 1
+            self._notify_dropped(msg.content_hash)
             return
 
         last = self._last_seq.get(msg.origin)
         if last is not None and msg.seq <= last:
             stats.dropped_stale += 1
+            self._notify_dropped(msg.content_hash)
             return
 
         if msg.msg_id in self._seen_ids:
             self._advance_seq(msg.origin, msg.seq)
             stats.dropped_dup += 1
             self._confirm(received)
+            # Seen means it was written here before: a re-announced resend is ready.
+            self._notify_arrived(msg.content_hash)
             return
 
         # The group's current value now, even if writing it here fails.
@@ -393,7 +408,10 @@ class SyncEngine:
             stats.dropped_invalid += 1
             stats.clipboard_errors += 1
             if msg.payload.kind == "image":
-                self._notify_failed("A synced image couldn't be put on the clipboard")
+                self._notify_failed(
+                    "A synced image couldn't be put on the clipboard",
+                    content_hash=msg.content_hash,
+                )
             return
 
         if last is not None and msg.seq > last + 1:

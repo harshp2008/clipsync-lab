@@ -62,6 +62,8 @@ _ALLOWED_KEYS = frozenset(
         "memory_size",
         "image_paste_format",
         "notify_images",
+        "image_helper",
+        "png_copy_max_megapixels",
     }
 )
 
@@ -112,6 +114,11 @@ class DaemonConfig:
     image_paste_format: str = "native"
     # 2026-12-18: desktop notice for an image that takes over 1 s to arrive.
     notify_images: bool = True
+    # 2026-12-18 fix run (review S6): false = the old one-type xclip path for images.
+    image_helper: bool = True
+    # 2026-12-18 fix run (review M1, D8): largest image (megapixels) that also gets a
+    # PNG copy in native mode; 0 = never.  Protects Win11Clip, which stores PNG only.
+    png_copy_max_megapixels: float = 12.6
 
     def __post_init__(self) -> None:
         if not isinstance(self.peers, tuple):
@@ -686,6 +693,22 @@ def load_config(path: str | Path) -> DaemonConfig:
             raise ConfigError(f"'notify_images' must be true or false, got {val!r}")
         notify_images = val
 
+    image_helper = True
+    if "image_helper" in data:
+        val = data["image_helper"]
+        if not isinstance(val, bool):
+            raise ConfigError(f"'image_helper' must be true or false, got {val!r}")
+        image_helper = val
+
+    png_copy_max_megapixels = 12.6
+    if "png_copy_max_megapixels" in data:
+        val = data["png_copy_max_megapixels"]
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0:
+            raise ConfigError(
+                f"'png_copy_max_megapixels' must be a number >= 0, got {val!r}"
+            )
+        png_copy_max_megapixels = float(val)
+
     return DaemonConfig(
         device_id=device_id,
         token=token,
@@ -722,6 +745,8 @@ def load_config(path: str | Path) -> DaemonConfig:
         memory_size=memory_size,
         image_paste_format=image_paste_format,
         notify_images=notify_images,
+        image_helper=image_helper,
+        png_copy_max_megapixels=png_copy_max_megapixels,
     )
 
 
