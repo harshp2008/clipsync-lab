@@ -63,6 +63,8 @@ class SyncState(
     /** Keyboard re-posts of a written image ([isKeyboardRepost]) to the hash it stood for. */
     private val reposts = LinkedHashMap<String, String>()
     private var repostUntil = 0L
+    /** Pixel size of the image clipsync last wrote, when its header could be read ([ImageSize]). */
+    private var writtenSize: ImageSize? = null
     /** Content hashes other devices announced, to when ([announced]). */
     private val announces = LinkedHashMap<String, Long>()
     /**
@@ -168,6 +170,11 @@ class SyncState(
         if (wasAnnounced(hash)) return true
         if (nowMs() >= repostUntil) return false
         val current = lastLocalHash ?: return false
+        // A different picture (say, an older one picked from the keyboard's history) is the
+        // user's copy, not ours coming back. Only judged when both sizes can be read (review S4).
+        val written = writtenSize
+        val seen = ImageSize.of(bytes)
+        if (written != null && seen != null && !written.sameAs(seen)) return false
         reposts[hash] = current
         if (reposts.size > 8) reposts.remove(reposts.keys.first())
         return true
@@ -226,7 +233,10 @@ class SyncState(
         val hash = readBackHash(payload)
         lastLocalHash = hash
         know(hash)
-        if (payload.kind == "image") repostUntil = nowMs() + REPOST_MS
+        if (payload.kind == "image") {
+            repostUntil = nowMs() + REPOST_MS
+            writtenSize = ImageSize.of(payload.body)
+        }
     }
 
     /** Our own copy, if it is newer than [version]: then it, not that clip, is the clipboard's value. */
