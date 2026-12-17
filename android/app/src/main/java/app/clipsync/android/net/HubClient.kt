@@ -222,6 +222,9 @@ class HubClient(
     /** See [SyncState.isKeyboardRepost]. */
     fun isKeyboardRepost(mime: String, bytes: ByteArray) = state.isKeyboardRepost(mime, bytes)
 
+    /** See [SyncState.wasAnnouncedImage]. */
+    fun wasAnnouncedImage(mime: String, bytes: ByteArray) = state.wasAnnouncedImage(mime, bytes)
+
     /** Network came back: skip the back-off delay. */
     @Synchronized
     fun retryNow() {

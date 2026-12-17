@@ -57,6 +57,20 @@ class RepostSizeTest {
     }
 
     @Test
+    fun theShrunkCopyOfAnAnnouncedImageIsKnown() {
+        // B60: the phone shrank a 16 MB photo to 7.6 MB and announced that; Samsung's sync gave
+        // the tablet the 16 MB original, which the tablet shrank to the same 7.6 MB.
+        val tablet = device("tablet")
+        val shrunk = ClipPayload.image(image("jpg", 4000, 4000), "image/jpeg")
+        val original = image("jpg", 4000, 4000) + ByteArray(1000) { 2 }
+        tablet.announced(shrunk.contentHash())
+        now += 1_500
+        assertFalse(tablet.isKeyboardRepost("image/jpeg", original))
+        assertTrue(tablet.wasAnnouncedImage("image/jpeg", shrunk.body))
+        assertFalse(tablet.wasAnnouncedImage("image/jpeg", original))
+    }
+
+    @Test
     fun aDifferentPictureSoonAfterIsTheUsersCopy() {
         // An image lands from the laptop; within 5 s the user picks an older, different image
         // from Samsung Keyboard's history. It is sent, and not remembered as ours.

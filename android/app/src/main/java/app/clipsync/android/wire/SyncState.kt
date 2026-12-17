@@ -189,6 +189,17 @@ class SyncState(
 
     private fun wasAnnounced(hash: String) = announces[hash]?.let { nowMs() - it < ANNOUNCED_MS } == true
 
+    /**
+     * Whether another device just announced these image bytes. Asked again after an image from
+     * the keyboard was shrunk to fit: Samsung's sync brings the sender's original (say 16 MB), and
+     * shrinking it here gives the same bytes the sender announced (B60, fix run 2026-12-18).
+     */
+    @Synchronized
+    fun wasAnnouncedImage(mime: String, bytes: ByteArray): Boolean {
+        val hash = runCatching { ClipPayload.image(bytes, mime).contentHash() }.getOrNull() ?: return false
+        return wasAnnounced(hash)
+    }
+
     /** Whether the image with content hash [hash] is what this device's clipboard holds now. */
     @Synchronized
     fun isCurrentImage(hash: String): Boolean = isCurrent(hash)

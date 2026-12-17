@@ -205,6 +205,12 @@ class SyncService : Service() {
                 notices?.failed("Image not sent", "${ImageNotices.size(raw.bytes.size.toLong())} ${raw.mime.substringAfter('/').uppercase()}: clipsync couldn't read it or make it small enough")
                 return
             }
+            if (raw.name == BlobTypes.KEYBOARD_CLIP_NAME && fitted !== blob && client?.wasAnnouncedImage(fitted.mime, fitted.bytes) == true) {
+                // Samsung's sync brought another device's original; shrunk, it is the image that
+                // device already announced and is sending (B60).
+                Log.i(TAG, "not sent (keyboard copy of an announced image, after shrinking): ${fitted.mime}, ${fitted.bytes.size} bytes")
+                return
+            }
             blob = fitted
         }
         val payload = BlobTypes.toPayload(blob)
