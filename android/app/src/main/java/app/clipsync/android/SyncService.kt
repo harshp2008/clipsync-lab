@@ -126,6 +126,7 @@ class SyncService : Service() {
     private var shown: StatusLines? = null
     private val reader = Executors.newSingleThreadExecutor()
     private var inbound: InboundClips? = null
+    private var notices: ImageNotices? = null
     private var attachNumber = 0
     private val holdExpired = Runnable { onReader { inbound?.expired() } }
 
@@ -164,13 +165,32 @@ class SyncService : Service() {
 
     private fun writeClip(clip: ClipPayload): Boolean =
         runCatching { Clipboard.write(this, clip) }
-            .onSuccess { Log.i(TAG, "clipboard set: ${clip.mime}" + if (clip.kind == "text") "" else " as content://${packageName}.clips") }
-            .onFailure { Log.w(TAG, "clipboard write failed: ${it.javaClass.simpleName}") }
+            .onSuccess { stored ->
+                // Before InboundClips calls wrote(): the helper's report of this write is our own.
+                client?.storedAs(clip, stored)
+                Log.i(TAG, "clipboard set: ${clip.mime}" + if (clip.kind == "text") "" else " as content://${packageName}.clips (${stored.mime})")
+                if (clip.kind == "image") notices?.arrived(clip.contentHash())
+            }
+            .onFailure {
+                Log.w(TAG, "clipboard write failed: ${it.javaClass.simpleName}")
+                if (clip.kind == "image") notices?.failed("Image couldn't be put on the clipboard", "${ImageNotices.size(clip.body.size.toLong())} ${clip.mime.substringAfter('/').uppercase()}")
+            }
             .isSuccess
 
     /** A clip copied on the phone. Logs type and size only, never the content. */
     private fun publishLocal(raw: ClipBlob, catchUpMark: Long?) {
         var blob = raw
+        if (raw.name == BlobTypes.OWN_CLIP_NAME) {
+            // Read from our own provider: clipsync put it there, so it came from the group (echo test).
+            Log.i(TAG, "not sent (own clip): ${raw.mime}, ${raw.bytes.size} bytes")
+            if (catchUpMark != null) client?.isKnownImage(raw.mime, raw.bytes)
+            return
+        }
+        if (raw.name == BlobTypes.KEYBOARD_CLIP_NAME && client?.isKeyboardRepost(raw.mime, raw.bytes) == true) {
+            // The keyboard put back the clip we just wrote, maybe as another Samsung device's copy.
+            Log.i(TAG, "not sent (keyboard re-post after a synced clip): ${raw.mime}, ${raw.bytes.size} bytes")
+            return
+        }
         if (BlobTypes.isImage(blob.mime)) {
             val unchanged = if (catchUpMark == null) client?.isSameImage(blob.mime, blob.bytes) else client?.isKnownImage(blob.mime, blob.bytes)
             if (unchanged == true) {
@@ -182,6 +202,7 @@ class SyncService : Service() {
             val fitted = prepared.blob
             if (fitted == null) {
                 client?.onUnsentChange()
+                notices?.failed("Image not sent", "${ImageNotices.size(raw.bytes.size.toLong())} ${raw.mime.substringAfter('/').uppercase()}: clipsync couldn't read it or make it small enough")
                 return
             }
             blob = fitted
@@ -323,6 +344,23 @@ class SyncService : Service() {
             return
         }
         val state = SyncState(config.deviceId, Fernet(config.e2eKey))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(IMAGE_CHANNEL, "Image sync", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "A short note while a big image is on its way, or when one could not be synced"
+                setShowBadge(false)
+            },
+        )
+        notices = ImageNotices(
+            config.deviceId,
+            schedule = { ms, work ->
+                val r = Runnable(work)
+                main.postDelayed(r, ms)
+                val cancel: () -> Unit = { main.removeCallbacks(r) }
+                cancel
+            },
+            show = ::showImageNotice,
+            hide = { getSystemService(NotificationManager::class.java).cancel(IMAGE_NOTIFICATION) },
+        )
         inbound = InboundClips(
             state,
             write = ::writeClip,
@@ -342,6 +380,8 @@ class SyncService : Service() {
             state,
             onRemoteClip = { clip ->
                 clip.payload?.let { Log.i(TAG, "hub clip received: ${it.mime}, ${it.body.size} bytes") }
+                // Already on the clipboard: it has arrived, as far as the notice is concerned.
+                if (clip.payload == null) clip.hash?.let { notices?.arrived(it) }
                 onReader { inbound?.received(clip) }
             },
             onStatus = {
@@ -349,11 +389,19 @@ class SyncService : Service() {
                 if (it == "connected") {
                     val how = if (isLoopbackUrl(client?.url.orEmpty())) "built-in Tailscale" else "direct"
                     Log.i(TAG, "hub connected ($how)")
+                } else if (it.startsWith("disconnected")) {
+                    // The reason only (no content): a dropped upload must not be silent (2026-12-18).
+                    Log.i(TAG, "hub $it")
                 }
                 notifyState()
             },
             acks = true,
             urls = { tailnet?.route(config.urls) ?: config.urls },
+            onAnnounce = { info, sender ->
+                // Another device sending what this phone already holds (Samsung's clipboard sync
+                // gave it our copy first) is no news here.
+                if (client?.isCurrentImage(info.id) != true) notices?.incoming(info, sender)
+            },
         )
         followTailnetSetting()
         // With the built-in node, wait a little for it, so the Tailscale app is only the fallback.
@@ -468,6 +516,24 @@ class SyncService : Service() {
             .build()
     }
 
+    /** The image notice: low importance, no sound, silent on the lock screen's icon row. */
+    private fun showImageNotice(title: String, text: String, autoCancelMs: Long?) {
+        if (destroyed) return
+        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val builder = Notification.Builder(this, IMAGE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_clip)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setAutoCancel(true)
+        if (autoCancelMs != null) builder.setTimeoutAfter(autoCancelMs) else builder.setProgress(0, 0, true)
+        runCatching { getSystemService(NotificationManager::class.java).notify(IMAGE_NOTIFICATION, builder.build()) }
+            .onFailure { Log.w(TAG, "image notice failed: ${it.javaClass.simpleName}") }
+        Log.i(TAG, "image notice: $title")
+    }
+
     private fun notifyState() {
         // Hub status and helper events arrive on other threads; the gate lives on the main one.
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -485,6 +551,8 @@ class SyncService : Service() {
         private const val TAG = "clipsync"
         private const val CHANNEL = "status"
         private const val NOTIFICATION = 1
+        private const val IMAGE_CHANNEL = "images"
+        private const val IMAGE_NOTIFICATION = 2
         private const val TAILNET_WAIT_MS = 10_000L
 
         fun start(context: Context) = context.startForegroundService(Intent(context, SyncService::class.java))

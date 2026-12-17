@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import app.clipsync.android.clip.PasteTypes
 import app.clipsync.android.embedded.HelperLink
 import app.clipsync.android.embedded.HelperMainScreen
 import app.clipsync.android.embedded.HelperManager
@@ -120,6 +121,27 @@ class MainActivity : Activity() {
             if (helperStore.useShizuku) toast("Using the Shizuku app: restart it there") else HelperManager.get(this).restartHelper()
         }
         button("Diagnostics") { startActivity(Intent(this, DiagnosticsActivity::class.java)) }
+        // Images from other devices: keep their own format (with a PNG copy for apps that
+        // need one), or always turn them into PNG or JPEG. Minimal control until the new UI.
+        fun pasteLabel(mode: String) = "Paste images as: " + when (mode) {
+            PasteTypes.PNG -> "Always PNG"
+            PasteTypes.JPEG -> "Always JPEG"
+            else -> "Original format"
+        }
+        column.addView(
+            Button(this).apply {
+                text = pasteLabel(Clipboard.pasteMode(this@MainActivity))
+                setOnClickListener(View.OnClickListener {
+                    val next = when (Clipboard.pasteMode(this@MainActivity)) {
+                        PasteTypes.NATIVE -> PasteTypes.PNG
+                        PasteTypes.PNG -> PasteTypes.JPEG
+                        else -> PasteTypes.NATIVE
+                    }
+                    Clipboard.setPasteMode(this@MainActivity, next)
+                    text = pasteLabel(next)
+                })
+            },
+        )
         column.addView(
             Switch(this).apply {
                 text = "Use the old Shizuku app instead"

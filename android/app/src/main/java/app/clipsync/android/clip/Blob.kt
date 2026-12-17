@@ -36,8 +36,24 @@ object BlobTypes {
         "text/plain" to "txt",
     )
 
-    /** Image types sent to the laptop as they are. Anything else is converted first. */
-    val SENDABLE_IMAGES = setOf("image/png", "image/jpeg")
+    /**
+     * Image types sent as they are. Anything else (BMP) is converted first. 2026-12-18: every
+     * wire image type, so JPEG stays JPEG and AVIF stays AVIF; the receiver offers a PNG copy
+     * in the same clipboard item. Undo: setOf("image/png", "image/jpeg").
+     */
+    val SENDABLE_IMAGES: Set<String> get() = Limits.IMAGE_MIMES
+
+    /** Marks a clip read from our own provider: clipsync wrote it, so it is never sent back. */
+    const val OWN_CLIP_NAME = "clipsync-own"
+    /** The ClipData label of every clip clipsync writes from the group (Clipboard.write). */
+    const val OWN_CLIP_LABEL = "clipsync"
+    /**
+     * Marks a clip read from a keyboard's clipboard provider (2026-12-18): Samsung Keyboard
+     * re-posts every clip there, and Samsung's clipboard sync brings other Samsung devices'
+     * copies the same way. SyncState.isKeyboardRepost decides whether it is our write coming back.
+     */
+    const val KEYBOARD_CLIP_NAME = "clipsync-keyboard"
+    val KEYBOARD_PROVIDERS = setOf("com.samsung.android.honeyboard.provider")
 
     /** Most bytes the helper reads from another app before conversion shrinks them. */
     const val MAX_RAW_IMAGE_READ = 48 * 1024 * 1024

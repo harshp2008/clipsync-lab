@@ -12,10 +12,11 @@ import java.io.ByteArrayOutputStream
 class Prepared(val blob: ClipBlob?, val note: String)
 
 /**
- * Makes a copied image sendable: PNG or JPEG within [Limits.MAX_IMAGE_BYTES]. PNG and
- * JPEG that already fit are not touched, so the hash stays that of the clipboard bytes
- * and the echo of a clip we wrote is still recognised. Animated GIFs keep their first
- * frame only. Runs in the app process (Android graphics), policy in [ImageFit].
+ * Makes a copied image sendable: within [Limits.MAX_IMAGE_BYTES]. A wire image type that
+ * already fits is not touched (2026-12-18: any of [Limits.IMAGE_MIMES], not only PNG and
+ * JPEG), so the hash stays that of the clipboard bytes and the echo of a clip we wrote is
+ * still recognised. A bigger one, or a BMP, becomes PNG or JPEG. Runs in the app process
+ * (Android graphics), policy in [ImageFit].
  */
 object ImageCodec {
     /** Largest decoded size; bigger sources are subsampled while decoding. */
@@ -42,6 +43,30 @@ object ImageCodec {
                 "image converted: ${blob.mime} $inBytes bytes ${bounds.outWidth}x${bounds.outHeight} -> " +
                     "${fitted.mime} ${fitted.bytes.size} bytes ${a.width}x${a.height} q${a.quality}",
             )
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * The image as [target] (image/png or image/jpeg) at full size, for an app that pastes only
+     * that type, or for the Always PNG / Always JPEG setting. Null if it cannot be decoded.
+     */
+    fun convert(bytes: ByteArray, target: String): ByteArray? {
+        val format = when (target) {
+            "image/png" -> ImageFormat.PNG
+            "image/jpeg" -> ImageFormat.JPEG
+            else -> return null
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth.toLong() * bounds.outHeight / (sample.toLong() * sample) > MAX_DECODE_PIXELS) sample *= 2
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        return try {
+            encode(bitmap, EncodeAttempt(format, if (format == ImageFormat.PNG) 100 else ImageFit.JPEG_QUALITIES[0], bitmap.width, bitmap.height))
         } finally {
             bitmap.recycle()
         }

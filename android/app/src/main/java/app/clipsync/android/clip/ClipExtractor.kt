@@ -18,7 +18,18 @@ interface StreamOpener {
  * Every way out logs a content-free reason, so a clip is never dropped silently (the
  * 2026-12-05 Samsung Notes image copies left no line at all).
  */
-class ClipExtractor(private val opener: StreamOpener, private val log: (String) -> Unit) {
+class ClipExtractor(
+    private val opener: StreamOpener,
+    /**
+     * Our own provider's authority (app.clipsync.android.clips). A clip read from it with our
+     * label ([BlobTypes.OWN_CLIP_LABEL]) was written by clipsync from the group and comes back
+     * named [BlobTypes.OWN_CLIP_NAME], so it is never sent back (2026-12-18 echo test). The
+     * debug activity serves test images from the same provider under another label, so those
+     * are still sent. Null: no marking.
+     */
+    private val ownAuthority: String? = null,
+    private val log: (String) -> Unit,
+) {
     fun extract(clip: ClipData): ClipBlob? {
         val description = clip.description
         val types = (0 until description.mimeTypeCount).map { description.getMimeType(it) }
@@ -27,9 +38,10 @@ class ClipExtractor(private val opener: StreamOpener, private val log: (String) 
             ItemInfo(item.text, item.htmlText, item.uri?.toString())
         }
         log("clip seen: " + ClipPick.describe(types, items))
+        val ourLabel = description.label?.toString() == BlobTypes.OWN_CLIP_LABEL
         for (candidate in ClipPick.candidates(types, items)) {
             when (candidate) {
-                is Candidate.Stream -> readImage(candidate)?.let { return it }
+                is Candidate.Stream -> readImage(candidate, ourLabel)?.let { return it }
                 is Candidate.Text -> {
                     val bytes = candidate.text.toByteArray(Charsets.UTF_8)
                     if (bytes.size > Limits.MAX_TEXT_BYTES) {
@@ -44,7 +56,7 @@ class ClipExtractor(private val opener: StreamOpener, private val log: (String) 
         return null
     }
 
-    private fun readImage(candidate: Candidate.Stream): ClipBlob? {
+    private fun readImage(candidate: Candidate.Stream, ourLabel: Boolean): ClipBlob? {
         val uri = Uri.parse(candidate.uri)
         val where = ClipPick.authorityOf(candidate.uri) + if (candidate.fromHtml) " (from html)" else ""
         val providerType = try {
@@ -74,6 +86,14 @@ class ClipExtractor(private val opener: StreamOpener, private val log: (String) 
             log("skipped $where: not an image")
             return null
         }
-        return ClipBlob(mime.lowercase(), bytes)
+        val authority = ClipPick.authorityOf(candidate.uri)
+        val own = ourLabel && ownAuthority != null && authority == "content://$ownAuthority"
+        val keyboard = BlobTypes.KEYBOARD_PROVIDERS.any { authority == "content://$it" }
+        val name = when {
+            own -> BlobTypes.OWN_CLIP_NAME
+            keyboard -> BlobTypes.KEYBOARD_CLIP_NAME
+            else -> null
+        }
+        return ClipBlob(mime.lowercase(), bytes, name)
     }
 }

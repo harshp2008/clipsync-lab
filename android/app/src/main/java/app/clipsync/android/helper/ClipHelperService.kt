@@ -1,5 +1,6 @@
 package app.clipsync.android.helper
 
+import app.clipsync.android.BuildConfig
 import android.annotation.SuppressLint
 import android.content.AttributionSource
 import android.content.ClipboardManager
@@ -49,7 +50,7 @@ class ClipHelperService(
     @Volatile private var sink: IClipSink? = null
     private var clipboard: ClipboardManager? = null
     private val listener = ClipboardManager.OnPrimaryClipChangedListener { worker.execute(::forward) }
-    private val extractor = ClipExtractor(HelperOpener()) { Log.i(TAG, it) }
+    private val extractor = ClipExtractor(HelperOpener(), "${BuildConfig.APPLICATION_ID}.clips") { Log.i(TAG, it) }
 
     @SuppressLint("DiscouragedPrivateApi")
     override fun setSink(sink: IClipSink?) {
@@ -186,7 +187,7 @@ class ClipHelperService(
         private const val SHELL_PACKAGE = "com.android.shell"
 
         /** Bump when the helper's code or interface changes (also Shizuku's UserServiceArgs version). */
-        const val VERSION = 5
+        const val VERSION = 7 // 6: marks clips read from our own provider; 7: and from the keyboard (2026-12-18)
 
         private fun shizukuCallers(appUid: Int): (Int) -> Boolean = { uid -> uid == appUid || uid == 2000 || uid == 0 }
     }

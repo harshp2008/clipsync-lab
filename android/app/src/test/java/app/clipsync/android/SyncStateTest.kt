@@ -250,6 +250,6 @@ class SyncStateTest {
 
     @Test
     fun oversizedImageIsNotSent() {
-        assertNull(device("phone").onLocalCopy(ClipPayload.image(ByteArray(6_000_001), "image/png")))
+        assertNull(device("phone").onLocalCopy(ClipPayload.image(ByteArray(app.clipsync.android.wire.Limits.MAX_IMAGE_BYTES + 1), "image/png")))
     }
 }

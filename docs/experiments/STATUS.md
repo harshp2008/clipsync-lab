@@ -5,9 +5,23 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-08 by `2026-12-08-embedded-tailscale.md`. Nothing pushed.
+Last updated: 2026-12-18 by `2026-12-18-images-and-ui.md`. Nothing pushed.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-18, images in native format, backend only; `2026-12-18-images-and-ui.md`, branch `fix/image-sync-and-ui`, not merged)
+
+* Revert point: tag `pre-images-and-ui-2026-12-18` (= `1130a85`). Box hub, laptop daemon, A55 and tablet run the branch.
+* Images travel byte for byte and land as **one** clipboard item with the native type plus a PNG copy (laptop and
+  Android); settings Original / Always PNG / Always JPEG; limit 16 MB (phone sends up to 9 MB); "Syncing image…"
+  notice only after 1 s; our own writes are marked and never sent back.
+* Echo test with Always PNG and Always JPEG passed after B54 was fixed. 3.12 689 passed x3; 3.13 682 passed, 7 skipped x3;
+  Kotlin 192 passed, 2 skipped.
+
+**To do:** fresh-agent review of the full diff, then merge decision; Harsh's hand checks (record, "Not tested here");
+compression / base64 proposal (needs Harsh); Phase 2 UI; clear test images from Samsung Keyboard history.
+**Bugs:** B54, B55, B56 new and fixed; B57 (16 MB download drops the phone link once), B58 (box handshake-failure
+loop), B59 (Win11Clip killed with huge images in its history) new and open; B47, B49, B52, B53 open.
 
 ## DONE (2026-12-08, built-in Tailscale spike; `2026-12-08-embedded-tailscale.md`, branch `feat/embedded-tailscale`, not merged)
 

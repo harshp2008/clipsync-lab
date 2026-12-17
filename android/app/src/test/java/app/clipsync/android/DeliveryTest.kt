@@ -43,6 +43,40 @@ class DeliveryTest {
     }
 
     @Test
+    fun nothingIsResentWhileTheClipIsStillUploading() {
+        // 2026-12-18: a 2.7 MB frame on a ~200 KB/s uplink, resent after 4.7 s and dropped after 9.4 s.
+        tracker.published(v1, 2_700_000)
+        tracker.sent(v1)
+        now += 4_700
+        assertNull(tracker.tick(queuedBytes = 1_800_000))
+        for (left in listOf(1_600_000L, 1_400_000L, 1_000_000L, 400_000L)) {
+            now += DeliveryTracker.UPLOAD_POLL_MS
+            assertNull(tracker.tick(queuedBytes = left))
+        }
+        now += DeliveryTracker.UPLOAD_POLL_MS
+        assertNull(tracker.tick(queuedBytes = 0)) // it has left: the hub gets its usual 2 s
+        assertNull(after(1_900))
+        assertEquals(Action.RETRANSMIT, after(200))
+    }
+
+    @Test
+    fun anUploadThatStopsMovingIsADeadLink() {
+        tracker.published(v1, 2_700_000)
+        tracker.sent(v1)
+        now += 4_700
+        assertNull(tracker.tick(queuedBytes = 900_000))
+        var action: Action? = null
+        var waited = 0L
+        while (action == null && waited < 60_000) {
+            now += DeliveryTracker.UPLOAD_POLL_MS
+            waited += DeliveryTracker.UPLOAD_POLL_MS
+            action = tracker.tick(queuedBytes = 900_000)
+        }
+        assertEquals(Action.RECONNECT, action)
+        assertEquals(DeliveryTracker.STALL_MS, waited)
+    }
+
+    @Test
     fun aHubThatAnswersIsNotReconnected() {
         tracker.published(v1, 0)
         tracker.sent(v1)

@@ -38,7 +38,10 @@ class BlobTest {
     fun kindsAndExtensions() {
         assertEquals(BlobKind.IMAGE, BlobTypes.kindOf("image/png"))
         assertEquals(BlobKind.TEXT, BlobTypes.kindOf("text/plain"))
-        assertNull(BlobTypes.kindOf("image/heic")) // converted before sending, never on the wire
+        // Since 2026-12-18 images go in their own format (HEIC and AVIF too); the receiver offers a PNG copy.
+        assertEquals(BlobKind.IMAGE, BlobTypes.kindOf("image/heic"))
+        assertEquals(BlobKind.IMAGE, BlobTypes.kindOf("image/avif"))
+        assertNull(BlobTypes.kindOf("image/bmp")) // not a wire type: converted before sending
         assertNull(BlobTypes.kindOf("application/pdf")) // files: later
         assertNull(BlobTypes.kindOf("text/x-vcard")) // contacts: later
         assertTrue(BlobTypes.isImage("Image/HEIC"))
@@ -56,7 +59,8 @@ class BlobTest {
         assertNotNull(BlobTypes.toPayload(atLimit))
         assertNull(BlobTypes.toPayload(ClipBlob("image/png", ByteArray(Limits.MAX_IMAGE_BYTES + 1))))
         assertNull(BlobTypes.toPayload(ClipBlob("image/png", ByteArray(0))))
-        assertNull(BlobTypes.toPayload(ClipBlob("image/heic", ByteArray(10))))
+        assertNotNull(BlobTypes.toPayload(ClipBlob("image/heic", ByteArray(10))))
+        assertNull(BlobTypes.toPayload(ClipBlob("image/bmp", ByteArray(10))))
         assertNull(BlobTypes.toPayload(ClipBlob("application/pdf", ByteArray(10), "a.pdf")))
         val text = BlobTypes.toPayload(ClipBlob("text/plain", "hi".toByteArray()))!!
         assertEquals("text", text.kind)
