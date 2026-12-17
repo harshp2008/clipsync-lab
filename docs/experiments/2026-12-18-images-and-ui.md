@@ -165,3 +165,28 @@ ready to paste" on the phone. The 16 MB link drop was visible in the notice, not
 
 Quiet notifications are done as part of item 3. The Material 3 Expressive main screen, Advanced
 and Settings split, screenshots: next run, after the review.
+
+## Corrections added by the fix run (review S5, S6; `2026-12-18-fix-run.md`)
+
+* **Commits:** `9d7e848` laptop + hub (Python), `aae1dd6` Android + docs.
+* **Wire changes in this run, and what an old peer does with them** (S5):
+  * `MAX_IMAGE_BYTES` 8 MiB to 16 MiB (`clipsync/protocol.py:24`) and the frame caps raised
+    through `mesh_frame_bytes()` (`clipsync/config.py:161`). An old Python peer has an 8 MiB
+    websocket cap: a frame for an image over about 6 MB makes it drop the link, reconnect, get
+    the same current state from the hub and drop again, until something new is copied.
+    **Every laptop must be updated together** (the VivoBook, offline since 2026-12-07, is not).
+  * AVIF, HEIC and HEIF added to the accepted image types: an old peer drops them (harmless).
+  * The new `incoming` announce on the data channel: an old peer ignores it.
+* **Undo for the laptop clipboard helper:** there was none in config. The fix run adds
+  `image_helper = false` (falls back to the one-type xclip write).
+* **New dependencies:** `python-xlib` (the helper) and Pillow (the PNG copy), now both in the
+  `images` extra of `pyproject.toml`.
+* **D5** (upload-aware delivery retry, B55) was outside the approved scope: an extra bug fix,
+  documented and tested.
+* **"The laptop needs 5.4 s (8 MB) to 12 s (16 MB) between the copy and sending"** is wrong as
+  worded. The hub's `out` flow event is stamped by the hub when it has the whole frame, so that
+  time is laptop prep **plus upload plus the box receiving it**. Laptop CPU is about 0.6 s for
+  8 MB (xclip read 0.03 s, base64 + Fernet + deflate about 0.6 s).
+* **"Phone and tablet reach the box direct on the LAN"**: direct, yes, but through the app's
+  built-in Tailscale (userspace WireGuard), which the fix run's timings point to as the main
+  remaining limit on upload speed.
