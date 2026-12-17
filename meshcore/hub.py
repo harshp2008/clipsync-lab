@@ -916,6 +916,14 @@ class HubServer:
                         port=self._port,
                         max_size=self._max_frame_bytes,
                         ping_interval=None,
+                        # 2026-12-18 fix run (D9): no permessage-deflate.  Clip bodies
+                        # are encrypted, so they hardly shrink (ratio 0.76 on the base64
+                        # text), yet the hub deflated every frame once per receiver: on
+                        # the TV box about 1.8 MB/s, so ~8 s per receiver for an 8 MB
+                        # photo, one receiver after another.  Compression is agreed per
+                        # connection, so clients of any version just stop compressing;
+                        # nothing on the wire format changes.  Undo: remove this line.
+                        compression=None,
                     )
                     break
                 except OSError as exc:
