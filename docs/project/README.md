@@ -40,6 +40,7 @@ sees ciphertext. It must also work with no internet (hotspot, plane Wi-Fi).
 | 11 | [11-operations-testing-and-deploy.md](11-operations-testing-and-deploy.md) | How to run, configure, deploy, test, and what the gates are |
 | 12 | [12-sources-and-provenance.md](12-sources-and-provenance.md) | Where each fact came from, history of the project, old docs map |
 | 13 | [13-agent-rules.md](13-agent-rules.md) | Rules every AI agent must follow in this repo |
+| 14 | [14-backlog.md](14-backlog.md) | Harsh's later ideas with his reasons; nothing in it is built |
 
 ## 3. How to keep this folder alive (mandatory)
 
@@ -79,7 +80,7 @@ sees ciphertext. It must also work with no internet (hotspot, plane Wi-Fi).
 | **Hub** | The device that forwards frames for the group right now. Normally the TV box. Elected, can change |
 | **Relay** | A hub process that is not a member of any group (role `relay`). It never decrypts and has no key. The TV box runs this |
 | **Member** | A normal device. Can be elected hub if it is willing (`will_hub`) |
-| **Mesh / meshcore** | The generic networking layer in `meshcore/`: identity, hub election, ordering, encryption of payloads, discovery, state channel |
+| **Mesh / meshcore** | The generic networking layer in `meshcore/`: identity, hub election, ordering, encryption of payloads, discovery, state channel. Rule (2026-12-18): a reusable library with no clipboard dependency |
 | **clipsync** | The clipboard application in `clipsync/` that runs on top of meshcore |
 | **State channel** | One last-writer-wins value (the clipboard) kept in sync across devices; a newer value replaces the older one |
 | **Event channel** | Designed channel for "deliver once, queue while offline, expire" messages (notifications, later). Not built |

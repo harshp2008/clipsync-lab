@@ -19,6 +19,13 @@ format and land as one clipboard item that also offers PNG (Original / Always PN
 689 passed x3; Kotlin 192 passed, 2 skipped. Not verified: paste in real apps (Brave, a PNG-only phone app), Samsung
 Keyboard history showing one entry, laptop desktop notice. Record: `docs/experiments/2026-12-18-images-and-ui.md`.
 
+**2026-12-18 (fix run, later):** the review's must-fix and should-fix 1 to 6 are done, the hub no longer deflates
+frames per receiver (D9), and B60 and B61 are fixed (not merged). 8 MB images now take about 13 to 14 s both ways
+(were 36.5 s and 26.7 s), 2 MB about 3.4 s (was 6.3). The phone still sends at most 9 MB (OkHttp's 16 MiB queue).
+Laptop desktop notice, one item with JPEG + PNG, and one Win11Clip entry are now verified. Python 3.12: 705 passed x3;
+3.13: 695 passed, 10 skipped (no Pillow) x3; Kotlin 199 tests, 0 failed, 2 skipped. Not verified: Brave and a PNG-only phone app (need Harsh), echo test on this build
+(reaches the A55). Record: `docs/experiments/2026-12-18-fix-run.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```
