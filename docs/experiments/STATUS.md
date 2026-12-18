@@ -5,9 +5,24 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-18 by `2026-12-18-images-and-ui.md`. Nothing pushed.
+Last updated: 2026-12-18 by `2026-12-18-fix-run.md`. Nothing pushed.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-18, fix run after the review; `2026-12-18-fix-run.md`, branch `fix/image-sync-and-ui`, not merged)
+
+* Review must-fix (PNG copy cap, so huge photos no longer crash Win11Clip) and should-fix 1 to 6 done; review file is
+  `2026-12-18-image-sync-review.md`; Harsh's later ideas are in `docs/project/14-backlog.md` (none built).
+* Hub frame compression off (D9); box updated with a backup (rollback in the record). B60 and B61 found and fixed.
+* 8 MB: about 13 to 14 s both ways (was 36.5 / 26.7 s); 2 MB 3.4 s (was 6.3); 16 MB photo 12.5 s (the phone shrinks it
+  to 7.6 MB first). Phone limit stays 9 MB (OkHttp's 16 MiB queue).
+* Laptop paste checks: notice, one item with JPEG + PNG, one Win11Clip entry: all pass.
+* 3.12 705 passed x3; 3.13 695 passed, 10 skipped (no Pillow) x3; Kotlin 199 tests, 0 failed, 2 skipped.
+
+**To do:** merge decision; Harsh's 2 hand paste checks; echo test with Always PNG / JPEG on this build (reaches the
+A55, needs his word); delete the 1430x1430 test image from Win11Clip history; a wire change for real 16 MB sends.
+**Bugs:** B60, B61 new and fixed; B57 likely explained by D9 + B61 (open until it stays away); B47, B49, B52, B53,
+B58, Win11Clip B59 open.
 
 ## DONE (2026-12-18, images in native format, backend only; `2026-12-18-images-and-ui.md`, branch `fix/image-sync-and-ui`, not merged)
 
