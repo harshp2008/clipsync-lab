@@ -379,6 +379,37 @@ class Link:
         with contextlib.suppress(RuntimeError):
             loop.call_soon_threadsafe(abort)
 
+    def alive(self, timeout: float) -> bool:
+        """True when the hub answers a ping on this connection within ``timeout``.
+
+        False does not mean the hub is gone: the pong may be waiting behind a large frame.
+        """
+        loop, ws = self._loop, self._ws
+        if not self.connected or loop is None or ws is None or self._is_loop_thread():
+            return False
+        check = self._async_alive(ws, timeout)
+        try:
+            future = asyncio.run_coroutine_threadsafe(check, loop)
+        except RuntimeError:  # the loop has just closed
+            check.close()
+            return False
+        try:
+            # The margin is for a worker that is busy in a callback.
+            return future.result(timeout + 0.5)
+        except Exception:
+            future.cancel()
+            return False
+
+    async def _async_alive(self, ws: Any, timeout: float) -> bool:
+        async def ping() -> None:
+            await (await ws.ping())
+
+        try:
+            await asyncio.wait_for(ping(), timeout)
+            return True
+        except Exception:
+            return False
+
     @staticmethod
     def _cancel_tasks(loop: asyncio.AbstractEventLoop, ws: Any) -> None:
         if ws is not None:

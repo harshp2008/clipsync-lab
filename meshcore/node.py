@@ -117,6 +117,8 @@ class Node:
             if probe_url is not None
             else (lambda url, timeout: probe_hub(url, config.token, timeout))
         )
+        # An injected probe replaces the whole check, the one on the open link included.
+        self._check_link: bool = probe_url is None
         self._discovery_socket_factory: Callable[[], DiscoverySocket] | None = (
             discovery_socket_factory
         )
@@ -828,6 +830,14 @@ class Node:
 
         if not self._can_reach(self.device_id, target_id):
             return False
+
+        # The hub we are attached to is asked on that connection. Only when it does not
+        # answer there is a new one opened, like for every other device (B58).
+        with self._link_lock:
+            attached = self._check_link and target_id == self._current_hub
+            link = self._link if attached else None
+        if link is not None and link.alive(timeout):
+            return True
 
         if self._config.relay is not None and target_id == self._config.relay.device_id:
             try:
