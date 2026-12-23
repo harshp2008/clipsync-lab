@@ -84,3 +84,37 @@ def test_b62_a_failed_connect_to_the_relay_is_tried_again(hub, member, monkeypat
     assert not node.connected
     assert wait_until(lambda: attached(hub, node))
     assert node.hub_id == "relay"
+
+
+def test_b63_a_reconnect_does_not_upload_clips_of_other_devices(hub, member) -> None:
+    """The hub takes a clip only from its author, so that upload was always thrown away."""
+    laptop, phone = member("laptop", hub.port), member("phone", hub.port)
+    assert wait_until(lambda: attached(hub, laptop) and attached(hub, phone))
+    phone.publish_state("clipboard", b"from the phone")
+    assert wait_until(lambda: laptop.get_state("clipboard") == b"from the phone")
+
+    counted: list[str] = []
+    hub._on_state_stat = lambda name, count: counted.append(name)
+    old = laptop._link._ws
+    laptop._link.drop()
+    assert wait_until(lambda: laptop._link._ws not in (None, old) and attached(hub, laptop))
+    laptop.publish_state("clipboard", b"from the laptop")  # goes out after any re-upload
+    assert wait_until(lambda: phone.get_state("clipboard") == b"from the laptop")
+    assert "rejected_invalid" not in counted
+
+
+def test_b63_the_own_clip_is_still_sent_again_after_a_reconnect(member) -> None:
+    first = HubServer(token=TOKEN, port=0)
+    first.start()
+    port = first.port
+    laptop = member("laptop", port)
+    assert wait_until(lambda: attached(first, laptop))
+    laptop.publish_state("clipboard", b"mine")
+    first.stop()
+    second = HubServer(token=TOKEN, port=port)  # restarted: it remembers nothing
+    second.start()
+    try:
+        phone = member("phone", port)
+        assert wait_until(lambda: phone.get_state("clipboard") == b"mine")
+    finally:
+        second.stop()

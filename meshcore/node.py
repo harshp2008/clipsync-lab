@@ -1045,6 +1045,10 @@ class Node:
             pass
 
         for key, entry in self._state_register.items():
+            # A hub accepts a clip only from its author. Uploading what others copied
+            # (a photo, say) was thrown away there, and held up our own next clip (B63).
+            if entry.version.author != self.device_id:
+                continue
             if entry.frame_bytes is not None:
                 frame = entry.frame_bytes
             else:
