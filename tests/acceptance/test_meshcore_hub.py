@@ -440,6 +440,9 @@ def test_a5_handback_after_debounce_and_flap_without_migration(
     assert wait_until(
         lambda: n1.hub_id == "n1" and n2.hub_id == "n1", timeout=8.0
     )
+    # hub_id changes just before the callback for the same change is called. Counting
+    # in between gave a baseline one too low (B52). Timing only: no assertion changed.
+    assert wait_until(lambda: n1.hub_events()[-1:] == ["n1"])
     baseline_events = len(n1.hub_events())
     baseline_hub = n1.hub_id
 
