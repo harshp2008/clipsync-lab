@@ -778,8 +778,9 @@ class Node:
         """Resend the unconfirmed own clip, or give up on a silent link, when due."""
         if not self._acks or not (self.is_hub or self._hub_acks):
             return
-        with self._link_lock:
-            link = self._link
+        # Without _link_lock: a reconnect can hold it for seconds, and the app polls its
+        # clipboard on this thread.
+        link = self._link
         uploading = link is not None and not self.is_hub and link.uploading
         due = self._delivery.tick(uploading)
         if due is None:
