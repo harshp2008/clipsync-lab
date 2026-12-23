@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+import threading
 import time
 from pathlib import Path
 
@@ -9,6 +11,8 @@ import pytest
 
 import meshcore.hub as hub_module
 from meshcore.config import MeshConfig, RelayConfig
+from meshcore.coordination import StateVersion
+from meshcore.delivery import RECONNECT, RETRANSMIT, DeliveryTracker
 from meshcore.hub import HubServer
 from meshcore.link import Link, LinkError
 from meshcore.node import Node
@@ -141,3 +145,92 @@ def test_b64_the_hub_notices_a_device_that_vanished(
     assert wait_until(lambda: attached(hub, phone), timeout=10.0)
     if clip_waiting:
         assert wait_until(lambda: phone.get_state("clipboard") == b"for a phone that is gone")
+
+
+def test_b65_nothing_is_due_while_a_clip_is_still_uploading() -> None:
+    now = [100.0]
+    version = StateVersion(1, 0, "laptop")
+    tracker = DeliveryTracker(clock=lambda: now[0])
+    tracker.published(version, 0, b"frame")
+    tracker.sent(version)
+    for _ in range(60):  # a minute on a slow uplink
+        now[0] += 1.0
+        assert tracker.tick(uploading=True) is None
+    now[0] += 1.0
+    assert tracker.tick() is None  # it has just left: the usual 2 s start here
+    now[0] += 1.9
+    assert tracker.tick() is None
+    now[0] += 0.2
+    assert tracker.tick() == (RETRANSMIT, version, b"frame")
+    tracker.sent(version)
+    now[0] += 2.1
+    assert tracker.tick() == (RECONNECT, version, b"frame")
+
+
+class SlowUplink:
+    """A TCP proxy that passes ``rate`` bytes a second on to the hub."""
+
+    def __init__(self, target: int, rate: int) -> None:
+        self._target, self._rate = target, rate
+        self.uploaded = 0
+        self._server = socket.socket()
+        self._server.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        self._server.bind(("127.0.0.1", 0))
+        self._server.listen()
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                down, _ = self._server.accept()
+            except OSError:
+                return
+            up = socket.create_connection(("127.0.0.1", self._target))
+            for source, sink, rate in ((down, up, self._rate), (up, down, 0)):
+                threading.Thread(target=self._pump, args=(source, sink, rate), daemon=True).start()
+
+    def _pump(self, source: socket.socket, sink: socket.socket, rate: int) -> None:
+        try:
+            while chunk := source.recv(16384):
+                sink.sendall(chunk)
+                if rate:
+                    self.uploaded += len(chunk)
+                    time.sleep(len(chunk) / rate)
+        except OSError:
+            pass
+        for sock in (source, sink):
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        self._server.close()
+
+
+def test_b65_a_slow_upload_is_not_sent_twice(hub, member) -> None:
+    uplink = SlowUplink(hub.port, rate=300_000)
+    try:
+        laptop, phone = member("laptop", uplink.port), member("phone", hub.port)
+        for node in (laptop, phone):
+            node.enable_acks()
+            node._link.drop()  # attach again, with acks
+        phone.on_clip(lambda key, version, payload: phone.ack_state(version))
+        assert wait_until(lambda: laptop._hub_acks and phone._hub_acks)
+        assert wait_until(lambda: attached(hub, laptop) and attached(hub, phone))
+        before, size = uplink.uploaded, 1_500_000  # 5 s; the resend was due after 3.5 s
+        laptop.publish_state("clipboard", b"x" * size)
+        deadline = time.monotonic() + 30.0
+        while laptop.unconfirmed is not None and time.monotonic() < deadline:
+            laptop.tick_delivery()
+            time.sleep(0.05)
+        assert laptop.unconfirmed is None
+        # A second copy would still be on its way now: wait until nothing moves.
+        seen = -100_000
+        while uplink.uploaded - seen > 20_000 and time.monotonic() < deadline:
+            seen = uplink.uploaded
+            time.sleep(0.5)
+        assert uplink.uploaded - before < 1.3 * size
+    finally:
+        uplink.close()

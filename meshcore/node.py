@@ -778,7 +778,10 @@ class Node:
         """Resend the unconfirmed own clip, or give up on a silent link, when due."""
         if not self._acks or not (self.is_hub or self._hub_acks):
             return
-        due = self._delivery.tick()
+        with self._link_lock:
+            link = self._link
+        uploading = link is not None and not self.is_hub and link.uploading
+        due = self._delivery.tick(uploading)
         if due is None:
             return
         action, version, frame = due
@@ -787,8 +790,6 @@ class Node:
                 self._delivery.sent(version)
                 self._hub.retransmit_local(frame, self._config.group_id)
             return
-        with self._link_lock:
-            link = self._link
         if link is None or not link.connected:
             return  # the reconnect resends it
         if action == RETRANSMIT:

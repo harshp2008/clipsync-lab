@@ -13,6 +13,12 @@ import time
 from http import HTTPStatus
 from typing import Any, Callable
 
+try:
+    import fcntl
+    import termios
+except ImportError:  # not a Unix system
+    fcntl = termios = None  # type: ignore[assignment]
+
 import websockets
 
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES
@@ -42,6 +48,8 @@ CLOSE_JOIN_TIMEOUT_S = 5.0
 # even a TCP acknowledgement, for the whole wait for a pong. A shorter wait decides nothing:
 # acknowledgements may be delayed, and a lost packet is normally sent again within this.
 STALL_MIN_S = 1.5
+# An upload the hub's machine has not acknowledged anything of for this long is not moving.
+UPLOAD_STALL_S = 5.0
 
 # -- websockets compatibility -------------------------------------------------
 #
@@ -135,6 +143,23 @@ def tcp_quiet_s(ws: Any) -> float | None:
     except (OSError, struct.error):
         return None
     return min(last_data, last_ack) / 1000.0
+
+
+def bytes_leaving(ws: Any) -> int:
+    """Bytes sent on this connection that the peer's machine has not received yet (0 when
+    it cannot be read)."""
+    transport = getattr(ws, "transport", None)
+    if transport is None:
+        return 0
+    queued = transport.get_write_buffer_size()
+    sock = transport.get_extra_info("socket")
+    if fcntl is None or sock is None:
+        return queued
+    try:
+        raw = fcntl.ioctl(sock.fileno(), termios.TIOCOUTQ, b"\0" * 4)
+    except (OSError, ValueError):
+        return queued
+    return queued + struct.unpack("=i", raw)[0]
 
 
 __all__ = [
@@ -406,6 +431,15 @@ class Link:
 
         with contextlib.suppress(RuntimeError):
             loop.call_soon_threadsafe(abort)
+
+    @property
+    def uploading(self) -> bool:
+        """True while something sent is still leaving this device, and moving."""
+        ws = self._ws
+        if ws is None or not self.connected or bytes_leaving(ws) == 0:
+            return False
+        quiet = tcp_quiet_s(ws)
+        return quiet is not None and quiet < UPLOAD_STALL_S
 
     def alive(self, timeout: float) -> bool:
         """True when the hub answers a ping on this connection within ``timeout``.
