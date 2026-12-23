@@ -6,7 +6,10 @@ import asyncio
 import collections
 import contextlib
 import logging
+import socket
+import struct
 import threading
+import time
 from http import HTTPStatus
 from typing import Any, Callable
 
@@ -34,6 +37,11 @@ logger = logging.getLogger("meshcore.link")
 
 # Upper bound on Link.close(): the worker's own teardown takes about 1 s.
 CLOSE_JOIN_TIMEOUT_S = 5.0
+
+# Link.alive() gives a connection up when the hub's machine has sent nothing at all, not
+# even a TCP acknowledgement, for the whole wait for a pong. A shorter wait decides nothing:
+# acknowledgements may be delayed, and a lost packet is normally sent again within this.
+STALL_MIN_S = 1.5
 
 # -- websockets compatibility -------------------------------------------------
 #
@@ -107,6 +115,26 @@ def ws_is_closed(ws: Any) -> bool:
     """True once the connection is in the CLOSED state."""
     state = getattr(ws, "state", None)
     return state is not None and state.name == "CLOSED"
+
+
+def tcp_quiet_s(ws: Any) -> float | None:
+    """Seconds since the peer's machine last sent anything on this connection.
+
+    Counts bare TCP acknowledgements, so an upload that is moving is never quiet, however
+    long its pong has to wait behind it. Linux only; ``None`` where it cannot be read.
+    """
+    transport = getattr(ws, "transport", None)
+    sock = transport.get_extra_info("socket") if transport is not None else None
+    if sock is None or not hasattr(socket, "TCP_INFO"):
+        return None
+    try:
+        raw = sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 60)
+        # struct tcp_info: 8 one-byte fields, then 32-bit ones; the 12th and 13th of those
+        # are tcpi_last_data_recv and tcpi_last_ack_recv, in milliseconds.
+        last_data, last_ack = struct.unpack_from("=II", raw, 8 + 4 * 11)
+    except (OSError, struct.error):
+        return None
+    return min(last_data, last_ack) / 1000.0
 
 
 __all__ = [
@@ -383,6 +411,9 @@ class Link:
         """True when the hub answers a ping on this connection within ``timeout``.
 
         False does not mean the hub is gone: the pong may be waiting behind a large frame.
+        But a connection on which nothing at all arrived meanwhile is dropped, so that it
+        reconnects at once when the network is back. After an outage TCP itself waits
+        about as long again as the outage lasted before it sends anything (B53).
         """
         loop, ws = self._loop, self._ws
         if not self.connected or loop is None or ws is None or self._is_loop_thread():
@@ -404,11 +435,19 @@ class Link:
         async def ping() -> None:
             await (await ws.ping())
 
+        started = time.monotonic()
         try:
             await asyncio.wait_for(ping(), timeout)
             return True
+        except asyncio.TimeoutError:
+            waited = time.monotonic() - started
         except Exception:
             return False
+        quiet = tcp_quiet_s(ws)
+        if waited >= STALL_MIN_S and quiet is not None and quiet >= waited:
+            logger.info("nothing heard from the hub for %.0f s: reconnecting", quiet)
+            self.drop()
+        return False
 
     @staticmethod
     def _cancel_tasks(loop: asyncio.AbstractEventLoop, ws: Any) -> None:
