@@ -38,12 +38,10 @@ TOKEN = "phase2a-acceptance-token"
 # Tiny timings so a full failover/handback stays inside a test.
 HEARTBEAT = 0.02
 MISSED_PONGS = 2
-PROBE_TIMEOUT = 0.05
-# For tests whose assertion depends on a probe answering in time while other nodes
-# in the same process are stopping (A6, and A5 since 2026-12-23, B52). 50 ms is exceeded
-# under load; same change as G3's LOADED_PROBE_TIMEOUT (2026-12-04). Timing only: no
-# assertion changed.
-LOADED_PROBE_TIMEOUT = 1.0
+# Was 50 ms, which a loaded machine exceeds: a live hub then counts as gone and every test
+# here can time out (A6: B18, A5: B52, A7: B11). Same value as G3's LOADED_PROBE_TIMEOUT.
+# A dead port still answers at once. Timing only: no assertion changed.
+PROBE_TIMEOUT = 1.0
 RECONNECT_DELAY = 0.02
 CONNECT_TIMEOUT = 1.0
 
@@ -430,7 +428,6 @@ def test_a5_handback_after_debounce_and_flap_without_migration(
             {"device_id": "n2", "perm": 2},
         ],
         debounce=debounce,
-        probe_timeout=LOADED_PROBE_TIMEOUT,
     )
     cluster_cleanup.append(cluster)
     start_all(cluster)
@@ -490,7 +487,6 @@ def test_a6_will_hub_false_is_skipped_and_all_false_forces_a_hub(
             {"device_id": "n1", "perm": 1, "will_hub": False},
             {"device_id": "n2", "perm": 2, "will_hub": True},
         ],
-        probe_timeout=LOADED_PROBE_TIMEOUT,
     )
     cluster_cleanup.append(cluster)
     start_all(cluster)
