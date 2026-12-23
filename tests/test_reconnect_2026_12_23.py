@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
+import meshcore.hub as hub_module
 from meshcore.config import MeshConfig, RelayConfig
 from meshcore.hub import HubServer
 from meshcore.link import Link, LinkError
 from meshcore.node import Node
+from tests.netdrop import hub_sockets, network_drop
 
 TOKEN = "reconnect-test-token"
 
@@ -118,3 +120,24 @@ def test_b63_the_own_clip_is_still_sent_again_after_a_reconnect(member) -> None:
         assert wait_until(lambda: phone.get_state("clipboard") == b"mine")
     finally:
         second.stop()
+
+
+@pytest.mark.parametrize("clip_waiting", [False, True])
+def test_b64_the_hub_notices_a_device_that_vanished(
+    hub, member, monkeypatch, clip_waiting: bool
+) -> None:
+    """No close ever comes from a phone that left Wi-Fi range: it stayed "online"."""
+    monkeypatch.setattr(hub_module, "DEAD_PEER_IDLE_S", 1)
+    monkeypatch.setattr(hub_module, "DEAD_PEER_PROBE_S", 1)
+    monkeypatch.setattr(hub_module, "DEAD_PEER_TIMEOUT_S", 3)
+    laptop, phone = member("laptop", hub.port), member("phone", hub.port)
+    assert wait_until(lambda: attached(hub, laptop) and attached(hub, phone))
+    with network_drop(hub_sockets(hub, "phone")):
+        if clip_waiting:
+            laptop.publish_state("clipboard", b"for a phone that is gone")
+        assert wait_until(
+            lambda: {h.device_id for h in hub.roster()} == {"laptop"}, timeout=12.0
+        )
+    assert wait_until(lambda: attached(hub, phone), timeout=10.0)
+    if clip_waiting:
+        assert wait_until(lambda: phone.get_state("clipboard") == b"for a phone that is gone")
