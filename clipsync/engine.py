@@ -65,6 +65,9 @@ logger = logging.getLogger("clipsync.engine")
 
 _MAX_DEVICE_ID = 128
 REPEAT_SUPPRESSION_MODES = ("exact", "memory", "off")
+# A received clip that could not be put on the clipboard is tried again after these waits
+# (seconds), then given up. Nobody sends it again, so one failed write lost it (B66).
+WRITE_RETRY_S = (1.0, 2.0, 4.0, 8.0, 16.0)
 
 
 @dataclass
@@ -164,6 +167,10 @@ class SyncEngine:
         self._memory: OrderedDict[str, None] = OrderedDict()
         self._monotonic = monotonic
         self._ignore_until: float | None = None
+        # The received clip whose write failed (message, frame as received), if any.
+        self._unwritten: tuple[ClipMessage, bytes] | None = None
+        self._write_failures = 0
+        self._write_due = 0.0
         self.last_clipboard_error: str | None = None
         self._outbox: Deque[bytes] = deque()
         self._seq_gaps = 0
@@ -190,6 +197,7 @@ class SyncEngine:
             stats.received += 1
             self._handle_frame(frame, stats)
         self._read_local(stats)
+        self._retry_write(stats)
         self.flush_outbox(stats)
         stats.queued = len(self._outbox)
         return stats
@@ -388,6 +396,7 @@ class SyncEngine:
         # The group's current value now, even if writing it here fails.
         self._current_hash = msg.content_hash
         self._remember(msg.content_hash)
+        self._unwritten = None
 
         if msg.content_hash == self._last_local_hash:
             # Already on the clipboard: no write, no flicker, but the seq is consumed.
@@ -412,8 +421,15 @@ class SyncEngine:
                     "A synced image couldn't be put on the clipboard",
                     content_hash=msg.content_hash,
                 )
+            self._unwritten = (msg, received)
+            self._write_failures = 0
+            self._write_due = self._monotonic() + WRITE_RETRY_S[0]
             return
+        self._written(msg, received, stats)
 
+    def _written(self, msg: ClipMessage, received: bytes, stats: SyncStats) -> None:
+        """The received clip is on the clipboard now."""
+        last = self._last_seq.get(msg.origin)
         if last is not None and msg.seq > last + 1:
             self._seq_gaps += 1
         self._advance_seq(msg.origin, msg.seq)
@@ -422,6 +438,32 @@ class SyncEngine:
         stats.applied += 1
         self._confirm(received)
         self._notify_arrived(msg.content_hash)
+
+    def _retry_write(self, stats: SyncStats) -> None:
+        """Try the received clip whose write failed again, when due (B66).
+
+        Runs after the local read, which forgets it when something was copied here
+        meanwhile: that copy is newer.
+        """
+        if self._unwritten is None or self._monotonic() < self._write_due:
+            return
+        msg, received = self._unwritten
+        if self._paused():
+            self._unwritten = None
+            return
+        try:
+            self._clipboard.write(msg.payload)
+        except CLIPBOARD_FAILURES:
+            # Not counted as a clipboard error: that would slow the poll loop down.
+            self._write_failures += 1
+            if self._write_failures >= len(WRITE_RETRY_S):
+                self._unwritten = None
+                logger.warning("a received clip could not be put on the clipboard; giving up")
+            else:
+                self._write_due = self._monotonic() + WRITE_RETRY_S[self._write_failures]
+            return
+        self._unwritten = None
+        self._written(msg, received, stats)
 
     def _confirm(self, frame: bytes) -> None:
         """The clip is on the clipboard: tell a transport that can tell its author."""
@@ -450,6 +492,16 @@ class SyncEngine:
         content_hash = payload.content_hash()
         if content_hash == self._last_local_hash:
             return  # unchanged, or the echo of a payload we just applied
+
+        unwritten, self._unwritten = self._unwritten, None
+        if (
+            unwritten is not None
+            and self.repeat_suppression != "off"
+            and content_hash == unwritten[0].content_hash
+        ):
+            # The write that reported a failure did get through after all.
+            self._written(*unwritten, stats)
+            return
 
         if self._paused():
             # Seen, never sent: not now and not when the pause ends.
