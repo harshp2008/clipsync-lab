@@ -331,9 +331,15 @@ class SyncService : Service() {
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
+        private val history = NetworkHistory()
+
         override fun onAvailable(network: Network) {
-            if (hubStarted) client?.retryNow()
+            val changed = history.available(network)
+            if (!hubStarted) return
+            if (changed) client?.networkChanged() else client?.retryNow()
         }
+
+        override fun onLost(network: Network) = history.lost()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

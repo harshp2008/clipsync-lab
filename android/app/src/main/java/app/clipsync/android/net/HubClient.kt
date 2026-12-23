@@ -235,6 +235,22 @@ class HubClient(
         }
     }
 
+    /**
+     * The device is on another network, or back after having none. The old connection may still look
+     * alive, but after an outage TCP waits about as long again as it lasted before it sends anything
+     * (B53). What was under way is sent again on the new connection.
+     */
+    @Synchronized
+    fun networkChanged() {
+        if (closed) return
+        retry?.cancel(false)
+        socket?.cancel()
+        socket = null
+        connected = false
+        attempt = 0
+        start()
+    }
+
     /** Leave the current address and start again from the preferred one. */
     @Synchronized
     fun reconnect() {
