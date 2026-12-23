@@ -844,7 +844,17 @@ class Node:
                 url = format_ws_url(self._config.relay.address)
             except ValueError:
                 return False
-            return self._probe_url(url, timeout)
+            if not self._probe_url(url, timeout):
+                return False
+            # The first connect can fail although the probe got through, and nothing else
+            # tries again while the elected hub stays the same (B62). A link that exists
+            # reconnects by itself.
+            if target_id == self._desired_hub:
+                with self._link_lock:
+                    missing = self._link is None
+                if missing:
+                    self._ensure_link(target_id)
+            return True
 
         peer = self._peer_by_id.get(target_id)
         if peer is None:
