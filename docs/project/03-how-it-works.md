@@ -116,6 +116,7 @@ there. While nothing is watching, or after a change that is not sent, it writes 
 ## 6. The hub dies (failover) and comes back (failback)
 
 1. Each client sends a heartbeat every 10 s; **3 missed (about 30 s)** means the hub is gone.
+   Since 2026-12-23 the connected hub is asked on the open connection, not with a new one (B58).
 2. Each device **independently** probes the ordered list top-down (2 s timeout each). First
    responder is the hub; if none answers, this device becomes hub.
 3. **30 s debounce:** a hub change only takes effect after the same candidate has been

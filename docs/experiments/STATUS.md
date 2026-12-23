@@ -5,9 +5,22 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-18 by `2026-12-18-fix-run.md`. Nothing pushed.
+Last updated: 2026-12-23 by `2026-12-23-timing-bugs.md`. That branch is not pushed.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`, not pushed, not merged, not installed)
+
+* Revert point: tag `pre-timing-bugs-2026-12-23` (= `a69a2ce`).
+* B53: after a 15 s network drop a clip arrives in 0.6 s (was 11.5). B58: it was the laptop's own check of the box.
+* B52 was test timing. B62 to B66 found and fixed (reconnect, dead devices, slow uploads, failed clipboard writes).
+* 3.12 724 passed x3; 3.13 714 passed, 10 skipped (no Pillow) x3.
+* Android code for B53 and B67 written, **not built** (no SDK on OLD-LAPTOP).
+
+**To do:** Harsh's decisions (O13 to O16 in `10`); merge; update the laptop daemon and the box; build and test the Android part;
+check on real Wi-Fi.
+**Bugs:** B52, B53 (Python), B58, B62 to B66 fixed; B67 and B53 on Android not built; B68 new and open; B11, B47 likely
+fixed; B49, B57, Win11Clip B59 open.
 
 ## DONE (2026-12-18, fix run after the review; `2026-12-18-fix-run.md`, branch `fix/image-sync-and-ui`, not merged)
 
@@ -326,7 +339,7 @@ switches; the graph UI; forget-device; decide the merge of `feat/status-routing`
 | B4 | 2026-10-28 (H15) | Bearer token cleartext over `ws://` | `meshcore/link.py` |
 | B5 | design | Relay state memory-only (accepted) | meshcore-state design |
 | B6 | 2026-12-04 | Legacy single-relay path + duplicate crypto still present | `clipsync/relay_*`, `peer.py`, `crypto.py` |
-| B11 | 2026-12-04 | Load flake left: A7 partition (cause unknown). G3 and exploratory parts fixed 2026-12-04 (spike) | acceptance tests |
+| B11 | 2026-12-04 | Load flake left: A7 partition (likely fixed 2026-12-23, `2be5dab`). G3 and exploratory parts fixed 2026-12-04 (spike) | acceptance tests |
 | B12 | 2026-12-04 | One 300 s G7 stall before the fix, no stack; not seen again | unknown |
 | B13 | 2026-12-04 | asyncio `_SelectorTransport.__del__` TypeError noise on 3.13. Cause found 2026-12-05 (a connection racing the server's close, inside CPython); noise only | CPython `Server._attach` |
 | B15 | 2026-12-04 | Old event channel: a publish before the link notices a close is lost (the state channel, which the daemon uses, resends) | `meshcore/link.py` |
@@ -337,6 +350,7 @@ switches; the graph UI; forget-device; decide the merge of `feat/status-routing`
 | B31 | 2026-12-05 | Disconnect warning repeats several times a second while there is no hub | `clipsync/daemon.py` |
 | B33 | 2026-12-06 | Hub can start before the tailnet address exists (fix built, not run) | `deploy/clipsync-relay.service` |
 | B34 | 2026-12-06 | `phone_configure.py` takes the hub URL from `bind` | `scripts/phone_configure.py` |
+| B68 | 2026-12-23 | A starting laptop daemon puts its old clipboard over the group's newest clip | `clipsync/engine.py`, first poll |
 
 Fixed on `feat/overnight-fixes` 2026-12-05: B10, B20, B25, B26, B27, B29, B30, B32 (see
 `2026-12-05-overnight-run.md`).

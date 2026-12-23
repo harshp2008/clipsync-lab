@@ -42,6 +42,8 @@ Only the **latest own** clip is tracked.
 1. Wait about 2 s (plus 1 s per MB, so a large image is not resent while still uploading).
    Once the hub answers `clip_held` with devices still `waiting`, wait at least 2 s plus 4 s per MB from that answer,
    so the receivers can download it first: a resend makes the hub forward the whole frame to them again (2026-12-18, B61).
+   While the clip is still leaving the device nothing is due; the wait starts once it has left (phone 2026-12-18, B55;
+   Python member 2026-12-23, B65, Linux only).
 2. No full confirmation: send the same frame once more.
 3. Wait again. If the hub said nothing at all since that resend, the link is presumed dead: drop it and reconnect
    (at most once per clip). Otherwise stop sending and wait.
@@ -55,6 +57,7 @@ Only the **latest own** clip is tracked.
   addressed devices that have not confirmed, repeat `clip_ack` for those that have, answer `clip_held`.
 * A frame older than the stored one is answered `clip_held` with an empty `waiting`: superseded.
 * Acks for the last 32 versions per group are kept in memory.
+* A device that vanished without a close is given up after about 7 minutes of silence (kernel keepalive, 2026-12-23, B64).
 
 ### Receiver rules
 
@@ -63,7 +66,8 @@ Only the **latest own** clip is tracked.
   applied (the app's hold, section 3) does nothing; the ack follows the write.
 
 The Python member also pings the hub every 20 s (timeout 40 s), so a dead receiving link is noticed and the
-reconnect resync delivers what was missed.
+reconnect resync delivers what was missed. Since 2026-12-23 (B53) the election's check every 10 s also drops a connection on
+which nothing at all arrives for 2 s. A failed clipboard write is retried for about 31 s and acked when it works (B66).
 
 ### Status feed
 
