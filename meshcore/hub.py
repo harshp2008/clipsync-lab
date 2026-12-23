@@ -65,12 +65,13 @@ logger = logging.getLogger("meshcore.hub")
 _SHUTDOWN_STEP_TIMEOUT_S = 1.0
 
 # A device that left without a close (Wi-Fi range, power) is given up after about this
-# long; until then it counts as online and its clips pile up in memory (B64). Longer than
-# the devices' own checks (60 s at most), which also reset it. The kernel does this, so a
-# pong that waits behind a large frame is no problem.
-DEAD_PEER_TIMEOUT_S = 120
-DEAD_PEER_IDLE_S = 60  # nothing received for this long: start asking
-DEAD_PEER_PROBE_S = 15  # and ask again this often
+# long; until then it counts as online and its clips pile up in memory (B64). The devices
+# ping every 20 or 30 s, so the hub only ever asks a phone that is asleep, and rarely,
+# because every question wakes it. The kernel does this, so a pong that waits behind a
+# large frame is no problem.
+DEAD_PEER_TIMEOUT_S = 420
+DEAD_PEER_IDLE_S = 300  # nothing received for this long: start asking
+DEAD_PEER_PROBE_S = 30  # and ask again this often
 
 # Clips per group whose confirmations are remembered (memory only).
 _MAX_DELIVERIES = 32
