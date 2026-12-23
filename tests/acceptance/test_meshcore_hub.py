@@ -40,8 +40,9 @@ HEARTBEAT = 0.02
 MISSED_PONGS = 2
 PROBE_TIMEOUT = 0.05
 # For tests whose assertion depends on a probe answering in time while other nodes
-# in the same process are stopping (A6). 50 ms is exceeded under load; same change as
-# G3's LOADED_PROBE_TIMEOUT (2026-12-04). Timing only: no assertion changed.
+# in the same process are stopping (A6, and A5 since 2026-12-23, B52). 50 ms is exceeded
+# under load; same change as G3's LOADED_PROBE_TIMEOUT (2026-12-04). Timing only: no
+# assertion changed.
 LOADED_PROBE_TIMEOUT = 1.0
 RECONNECT_DELAY = 0.02
 CONNECT_TIMEOUT = 1.0
@@ -429,6 +430,7 @@ def test_a5_handback_after_debounce_and_flap_without_migration(
             {"device_id": "n2", "perm": 2},
         ],
         debounce=debounce,
+        probe_timeout=LOADED_PROBE_TIMEOUT,
     )
     cluster_cleanup.append(cluster)
     start_all(cluster)
