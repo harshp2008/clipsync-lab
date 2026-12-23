@@ -65,7 +65,9 @@ class HubClient(
         private set
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
+        // Only the opening handshake: OkHttp switches it off on an open WebSocket. With 0 a hub
+        // that never answered the upgrade left us "connecting" for good (B67).
+        .readTimeout(HANDSHAKE_TIMEOUT_S, TimeUnit.SECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
     private val timer = Executors.newSingleThreadScheduledExecutor()
@@ -347,6 +349,7 @@ class HubClient(
 
     private companion object {
         val BACKOFF_SECONDS = longArrayOf(1, 2, 5, 10, 30)
+        const val HANDSHAKE_TIMEOUT_S = 10L
     }
 }
 

@@ -103,4 +103,21 @@ class HubClientTest {
             }
         }
     }
+
+    /** B67: a hub (or a path) that takes the connection and never answers the upgrade. */
+    @Test
+    fun anUnansweredHandshakeIsGivenUp() {
+        ServerSocket(0, 10, InetAddress.getLoopbackAddress()).use { silent ->
+            val client = client(silent.localPort)
+            try {
+                silent.soTimeout = 20_000
+                client.start()
+                silent.accept().use {
+                    silent.accept().close() // throws if the client never tries again
+                }
+            } finally {
+                client.close()
+            }
+        }
+    }
 }
