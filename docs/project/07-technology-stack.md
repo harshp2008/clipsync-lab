@@ -8,7 +8,7 @@ reliability comes from layers covering each other's failures; no part claims to 
 | Tech | Where | Notes |
 |---|---|---|
 | Python >= 3.11 (tested on 3.12 and 3.13) | `meshcore/`, `clipsync/`, scripts | stdlib-heavy; hub on the TV box runs Python 3.13.5 |
-| Kotlin (Android SDK 36, build-tools 35.0.0, JDK 17+) | `android/` | Own app (D2). Gradle project; 37 unit tests |
+| Kotlin 2.0.20 (Android SDK 36, build-tools 35.0.0, JDK 17 to 21; **JDK 25 fails**, 2026-12-24) | `android/` | Own app (D2). Gradle 8.11.1 project; 204 unit tests (2026-12-24) |
 | AIDL | `IClipHelper`, `IClipSink` | Between the app and the Shizuku helper |
 | TOML | daemon/relay config | `examples/` |
 | systemd units | `deploy/` | Written, never run under systemd |

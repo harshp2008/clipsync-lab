@@ -27,6 +27,10 @@ Copying always syncs, even an old item again.  A changed clipboard is *not* sent
 
 :meth:`SyncEngine.send_now` bypasses all of them.
 
+What was on the clipboard before the start is not a copy (B68).  When the transport can
+tell whether the group has a clip (``group_has_clip``), it is sent only if the group has
+none; otherwise the group's clip wins and the next change here is the first one sent.
+
 Routing rules and pause (``clipsync/rules.py``)
 -----------------------------------------------
 With a :class:`~clipsync.rules.Rules` object the engine also: sends nothing and ignores
@@ -171,6 +175,10 @@ class SyncEngine:
         self._unwritten: tuple[ClipMessage, bytes] | None = None
         self._write_failures = 0
         self._write_due = 0.0
+        # B68: until the first look at the clipboard, and what it held then while it is
+        # not known whether the group has a clip.
+        self._starting = getattr(transport, "group_has_clip", None) is not None
+        self._startup: tuple[ClipPayload, str] | None = None
         self.last_clipboard_error: str | None = None
         self._outbox: Deque[bytes] = deque()
         self._seq_gaps = 0
@@ -197,6 +205,7 @@ class SyncEngine:
             stats.received += 1
             self._handle_frame(frame, stats)
         self._read_local(stats)
+        self._settle_startup(stats)
         self._retry_write(stats)
         self.flush_outbox(stats)
         stats.queued = len(self._outbox)
@@ -296,6 +305,7 @@ class SyncEngine:
 
     def clear_outbox(self) -> int:
         """Forget clips that are queued but not sent yet (used when pausing)."""
+        self._startup = None
         dropped = len(self._outbox)
         self._outbox.clear()
         return dropped
@@ -329,6 +339,7 @@ class SyncEngine:
         if payload is None:
             return "empty"
         content_hash = payload.content_hash()
+        self._starting = False
         self._enqueue(payload, content_hash)
         stats = SyncStats()
         self.flush_outbox(stats)
@@ -487,11 +498,19 @@ class SyncEngine:
             self._last_read_failure = str(exc)
             return
         self._last_read_failure = None
+        starting, self._starting = self._starting, False
         if payload is None:
             return
         content_hash = payload.content_hash()
         if content_hash == self._last_local_hash:
             return  # unchanged, or the echo of a payload we just applied
+
+        if starting and self._last_local_hash is None and not self._paused():
+            # Here before the start: not a copy, so not newer than what the group has.
+            self._last_local_hash = content_hash
+            self._startup = (payload, content_hash)
+            return
+        self._startup = None  # changed since
 
         unwritten, self._unwritten = self._unwritten, None
         if (
@@ -516,6 +535,25 @@ class SyncEngine:
             self._remember(content_hash)
             stats.suppressed += 1
             logger.info("clipboard change not sent: %s", reason)
+            return
+        self._enqueue(payload, content_hash)
+
+    def _settle_startup(self, stats: SyncStats) -> None:
+        """Send or forget what was on the clipboard at the start, once that is decided (B68)."""
+        if self._startup is None:
+            return
+        payload, content_hash = self._startup
+        if self._paused():
+            self._startup = None
+            return
+        has_clip = self._transport.group_has_clip()  # type: ignore[attr-defined]
+        if has_clip is None:
+            return  # ask again at the next poll
+        self._startup = None
+        if has_clip:
+            self._remember(content_hash)
+            stats.suppressed += 1
+            logger.info("clipboard at the start not sent: the group already has a clip")
             return
         self._enqueue(payload, content_hash)
 
@@ -548,6 +586,7 @@ class SyncEngine:
             self._outbox.popleft()
             self._overflow_dropped += 1
         self._outbox.append(frame)
+        self._startup = None
         self._last_local_hash = content_hash
         self._current_hash = content_hash
         self._remember(content_hash)

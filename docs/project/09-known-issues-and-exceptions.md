@@ -61,7 +61,7 @@ bug is found or fixed.
 | B50 | 2026-12-08 | After Wi-Fi came back the helper was not relaunched: mDNS discovery returned a port nothing listened on and only the first answer was tried (tablet) | FIXED on `feat/helper-offline-fallback` | All announced ports are tried; record `docs/experiments/2026-12-08-helper-offline-fallback.md` |
 | B51 | 2026-12-08 | The device list has no `tablet` kind: `HELLO_KINDS` is phone/laptop/relay/other and the app sends no kind, so the hub guesses "phone" | FIXED on `feat/ordering-and-acks` (box hub updated) | Kind `tablet`, sent as phone + `subkind`; `docs/design/status-protocol.md` |
 | B52 | 2026-12-08 | `test_a5_handback_after_debounce_and_flap_without_migration` fails sometimes on 3.12 and 3.13 | FIXED on `fix/timing-bugs-2026-12-23` (`2a496c3`, `b1838ac`) | Test timing, product unchanged: events counted too early, and a 50 ms probe timeout |
-| B53 | 2026-12-08 | After a short Wi-Fi drop a clip waits about 10 s after the address returns | FIXED on `fix/timing-bugs-2026-12-23` for Python (`67b3b7e`); Android (`a3ae59c`) **not built** | TCP waits about as long again as the outage lasted. A link that is completely silent during a check is dropped: 15 s drop 11.5 s, now 0.6 s |
+| B53 | 2026-12-08 | After a short Wi-Fi drop a clip waits about 10 s after the address returns | FIXED on `fix/timing-bugs-2026-12-23`: Python (`67b3b7e`) TESTED; Android (`a3ae59c`) built 2026-12-24 and **VERIFIED on the tablet**: 15 s and 40 s Wi-Fi drops, clip 1.09 s and 1.13 s after the network was back (built-in Tailscale path) | TCP waits about as long again as the outage lasted. A link that is completely silent during a check is dropped (Python); a changed or returned network means a new connection (Android) |
 | B54 | 2026-12-18 | Samsung's own cross-device clipboard (phone and tablet on one Samsung account) re-posts each device's clip on the other through `com.samsung.android.honeyboard.provider`; with Always PNG the bytes differ, so phone and tablet sent each other's copy in a loop | FIXED on `fix/image-sync-and-ui` | Read-back alias + 5 s keyboard re-post window; `docs/experiments/2026-12-18-images-and-ui.md` |
 | B55 | 2026-12-18 | `DeliveryTracker` resent a big clip while it was still uploading, then reconnected and killed the upload (phone → hub) | FIXED on `fix/image-sync-and-ui` | Retry waits while the send queue shrinks; reconnect after 20 s without progress |
 | B56 | 2026-12-18 | When Samsung sync brought an image to the tablet before clipsync, the tablet sent it again | FIXED on `fix/image-sync-and-ui` | An image announced in the last 120 s is not resent |
@@ -74,8 +74,9 @@ bug is found or fixed.
 | B64 | 2026-12-23 | The hub kept a device that vanished without a close "online" and queued clips for it | FIXED, same branch (`7da5b8d`, `55e1dad`) | Kernel keepalive: given up after about 7 minutes (`meshcore/hub.py`) |
 | B65 | 2026-12-23 | The laptop resent an image that was still uploading, then cut the connection (the laptop side of B55) | FIXED, same branch (`d58ba0e`, `9af3984`) | The resend wait starts once the clip has left; 5 MB at 200 kB/s 39.6 s, now 25.4 s |
 | B66 | 2026-12-23 | One failed clipboard write on the receiving laptop lost the clip | FIXED, same branch (`ef4a391`) | Retried after 1, 2, 4, 8 and 16 s (`clipsync/engine.py`) |
-| B67 | 2026-12-23 | Android: a hub handshake that is never answered left the app "connecting" for good | Code written (`5bee6c0`), **not built** | 10 s limit (`HubClient.kt`) |
-| B68 | 2026-12-23 | A laptop daemon that starts puts its old clipboard over the group's newest clip (18 of 20 starts in a local test) | OPEN, needs Harsh (O13 in `10`) | `clipsync/engine.py`, first poll |
+| B67 | 2026-12-23 | Android: a hub handshake that is never answered left the app "connecting" for good | FIXED (`5bee6c0`), built and unit-tested 2026-12-24 (`anUnansweredHandshakeIsGivenUp`); installed on the tablet | 10 s limit (`HubClient.kt`) |
+| B68 | 2026-12-23 | A laptop daemon that starts puts its old clipboard over the group's newest clip (18 of 20 starts in a local test) | FIXED on `fix/startup-failback-2026-12-23` (`4e3e1bc`, 2026-12-24; behaviour change approved by Harsh, decision 27 in `10`) | The clipboard at the start is held until the hub has answered; the group's clip wins. A copy made while clipsync was off is not sent (accepted). `tests/test_b68_startup_clipboard.py` |
+| B69 | 2026-12-24 | **Not clipsync (home network):** two devices on the same access-point radio (`C0:D7:AA:D4:F2:73`, 5 GHz ch 161, the mesh node at `192.168.1.2`) cannot reach each other, though each reaches every other host; a LAN hub on the laptop is then unreachable from a phone on that radio | OPEN, environment | Seen after a Wi-Fi drop moved the tablet onto the laptop's radio. The tailnet path works. Check the router's client-isolation setting for that radio |
 | (Win11Clip B59) | 2026-12-18 | Win11Clip killed (863 MB peak) while its history held 40 MB and 10 MB test image entries | OPEN | Win11Clip keeps images as base64 in memory and one JSON file |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
 
@@ -122,7 +123,7 @@ history, if it keeps one.
 | Hub dies mid-forward | New hub elected, members push | Converge via LWW |
 | Hub restart (empty memory) | Members push on attach | Converge, no manual step (S6) |
 | Device vanishes without a close | The hub gives it up after about 7 minutes (B64) | It counts as online until then |
-| Short network drop | Python: the link is dropped at the next check and reconnects (B53). Longer than about a minute: the laptop becomes its own hub, then returns to the box | Clip within about 1 s (up to 5 s for a drop of about 8 s); 37 to 38 s after a drop of 75 or 100 s |
+| Short network drop | Python: the link is dropped at the next check and reconnects (B53). Longer than about a minute: the laptop becomes its own hub; alone there, it checks every 2 s and goes back to the box without the 30 s wait (decision 28, 2026-12-24) | Clip within about 1 s (up to 5 s for a drop of about 8 s); about 1 s after a drop of 75 or 100 s (was 37 to 38 s; `2026-12-24-startup-failback-tablet.md`) |
 | Clipboard write fails on receive | Retried for about 31 s, unless something newer comes (B66) | A short delay; one warning if it gives up |
 | Member offline for a while | Only its latest local value exists there | Older copies skipped, never resurrected (S3) |
 | Receiver missed values | Hub keeps one value per key | Snapshot on attach |
@@ -134,7 +135,8 @@ history, if it keeps one.
 | Image over 6,000,000 bytes | Shrunk; if Pillow is missing, not sent | Log line says why; "too large" notification still a to-do |
 | More than 16 keys in a group | 17th key refused with a warning | `clipboard` unaffected |
 | Old client in the group | Never receives state frames | Legacy broadcast unchanged (S10) |
-| All devices restart at once | Registers empty | Each daemon re-seeds from its own clipboard on first poll |
+| All devices restart at once | Registers empty | The hub answers with no clip, so each daemon sends what is on its clipboard (B68 rule: only when the group has no clip) |
+| Laptop daemon starts while the group has a clip | The group's clip goes onto the laptop; the laptop's old clipboard is not sent (B68, 2026-12-24) | Something copied on the laptop while clipsync was off is not sent; copy it again |
 | Exact tie between copies | Higher `author` wins | One copy wins everywhere |
 | Hub port (TCP 48765) taken | Hub exits **code 3**; systemd does not restart (units back off 10 s, 10 starts per 600 s) | Phone only sees "connection refused": it tries the next candidate and says "hub unreachable"; fix is on the hub |
 | Discovery port (UDP 48766) taken | Hub logs a warning and runs without discovery | Phone must keep static addresses as a fallback |
@@ -156,7 +158,7 @@ history, if it keeps one.
 | Newcomer with a typo'd rank 0 | Cannot outrank the TV box; sorts by the key and loses the tie |
 | Device has no perm | Temp; always sorts after any perm |
 | Offline device with a perm | Locked on the naming service; reorder returns 409; queue for reconnect |
-| Hub flaps (dies, returns, dies) | 30 s debounce; no migration unless it survives 30 s |
+| Hub flaps (dies, returns, dies) | 30 s debounce; no migration unless it survives 30 s. Exception (2026-12-24): a device that is its own hub with nobody attached leaves it at once, since nobody is disturbed |
 | All devices `will_hub=false` | First reachable is forced to be hub, with a notification |
 | Phone is hub and draining battery | Set `will_hub=false`; re-sort; handover after the debounce |
 | Two simultaneous copies | HLC decides; same-ms tie broken by author |

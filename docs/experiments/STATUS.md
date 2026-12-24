@@ -5,9 +5,19 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-23 by `2026-12-23-timing-bugs.md`. That branch is not pushed.
+Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-24, startup clipboard, failback, tablet; `2026-12-24-startup-failback-tablet.md`, branch `fix/startup-failback-2026-12-23`)
+
+* Revert point: tag `pre-startup-failback-2026-12-23` (= `e3f967b`).
+* B68 fixed (`4e3e1bc`, behaviour change approved by Harsh): a starting laptop daemon takes the group's clip and
+  sends its own clipboard only after it changes.
+* Failback (`b96835d`, `f9378f7`, approved): alone on its own hub a device checks every 2 s and goes back without the
+  30 s wait. Clip after a 75 s / 100 s drop: 0.99 s / 1.00 s (old code on this laptop 39.08 s / 37.96 s).
+* Part A, one run each: 3.12 755 passed; 3.13 745 passed, 10 skipped (no Pillow).
+* Parts B (build, tablet install) and C (echo test on the tablet): see the record.
 
 ## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`, not pushed, not merged, not installed)
 

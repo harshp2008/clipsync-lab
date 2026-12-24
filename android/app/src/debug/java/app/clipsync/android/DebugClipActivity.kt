@@ -23,7 +23,8 @@ import kotlin.random.Random
  *
  *   adb shell am start -n app.clipsync.android/.DebugClipActivity --es variant uri
  *
- * variant: uri      ClipData.newUri: description image/png, item = content URI (Chrome, Gallery)
+ * variant: clear    empty the clipboard (end of a test run, so no test clip is left to sync)
+ *          uri      ClipData.newUri: description image/png, item = content URI (Chrome, Gallery)
  *          raw      hand-built ClipData: description image/png, item = URI, no provider lookup
  *          rawuri   ClipData.newRawUri: description text/uri-list only
  *          html     description text/html, image only inside <img src> (Samsung Notes shape, guessed)
@@ -43,6 +44,12 @@ class DebugClipActivity : Activity() {
         val width = intent.getIntExtra("width", 640).coerceIn(1, 8000)
         val height = intent.getIntExtra("height", 480).coerceIn(1, 8000)
         try {
+            if (variant == "clear") {
+                getSystemService(ClipboardManager::class.java).clearPrimaryClip()
+                Log.i(TAG, "debug clip cleared")
+                finish()
+                return
+            }
             val stamp = "clipsync-debug-${System.currentTimeMillis()}"
             val clip = when (variant) {
                 "text" -> textClip(stamp)
