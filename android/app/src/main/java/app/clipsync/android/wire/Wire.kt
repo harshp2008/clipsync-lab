@@ -15,15 +15,26 @@ object Limits {
     const val MAX_TEXT_BYTES = 1_000_000
 
     /**
-     * The Python protocol allows 8 MiB images, but a mesh state value (the JSON frame
-     * with the image base64 encoded inside it) is capped at 8 MiB, so about 6 MB raw.
+     * Largest image the phone sends. 2026-12-18: 9 MB, not the laptop's 16 MB. The frame is
+     * about 1.78 times the image (base64 inside the JSON, then Fernet), and OkHttp closes the
+     * socket when one message would take its send queue past 16 MiB (MAX_QUEUE_SIZE). A 9 MB
+     * image is a 16.1 MB frame. Undo: 6_000_000. Bigger needs the inner base64 dropped.
      */
-    const val MAX_IMAGE_BYTES = 6_000_000
-    const val MAX_STATE_PAYLOAD_BYTES = 8 * 1024 * 1024
+    const val MAX_IMAGE_BYTES = 9_000_000
+
+    /** Largest image the phone accepts (the laptop's clipsync.imagefit.MESH_IMAGE_BYTES). */
+    const val MAX_RECEIVE_IMAGE_BYTES = 16_000_000
+
+    /** Largest image in a [ClipPayload] (clipsync.protocol.MAX_IMAGE_BYTES). */
+    const val MAX_PAYLOAD_IMAGE_BYTES = 16 * 1024 * 1024
+
+    /** A mesh state value with a [MAX_RECEIVE_IMAGE_BYTES] image (imagefit.mesh_state_payload_bytes). */
+    const val MAX_STATE_PAYLOAD_BYTES = 4 * ((MAX_RECEIVE_IMAGE_BYTES + 2) / 3) + 64 * 1024
     const val MAX_STATE_HEADER_BYTES = 4096
     const val MAX_CLOCK_AHEAD_MS = 300_000L
     val TEXT_MIMES = setOf("text/plain", "text/html", "text/uri-list")
-    val IMAGE_MIMES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
+    /** 2026-12-18: avif, heic and heif go as they are too (clipsync.protocol.SUPPORTED_IMAGE_MIMES). */
+    val IMAGE_MIMES = setOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/heic", "image/heif")
 }
 
 class WireException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -59,7 +70,7 @@ class ClipPayload private constructor(val kind: String, val mime: String, val bo
         fun of(kind: String, mime: String, body: ByteArray): ClipPayload {
             val (mimes, limit) = when (kind) {
                 "text" -> Limits.TEXT_MIMES to Limits.MAX_TEXT_BYTES
-                "image" -> Limits.IMAGE_MIMES to 8 * 1024 * 1024
+                "image" -> Limits.IMAGE_MIMES to Limits.MAX_PAYLOAD_IMAGE_BYTES
                 else -> throw WireException("unknown kind")
             }
             if (mime !in mimes) throw WireException("unsupported MIME $mime")

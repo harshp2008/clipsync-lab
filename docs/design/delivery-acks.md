@@ -40,6 +40,8 @@ member never sends `ack_sub`, gets no new message, is never listed in `waiting`,
 Only the **latest own** clip is tracked.
 
 1. Wait about 2 s (plus 1 s per MB, so a large image is not resent while still uploading).
+   Once the hub answers `clip_held` with devices still `waiting`, wait at least 2 s plus 4 s per MB from that answer,
+   so the receivers can download it first: a resend makes the hub forward the whole frame to them again (2026-12-18, B61).
 2. No full confirmation: send the same frame once more.
 3. Wait again. If the hub said nothing at all since that resend, the link is presumed dead: drop it and reconnect
    (at most once per clip). Otherwise stop sending and wait.

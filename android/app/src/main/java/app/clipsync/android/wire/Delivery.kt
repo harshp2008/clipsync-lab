@@ -63,10 +63,15 @@ class DeliveryTracker(
         private set
     private var created = 0L
     private var wait = retryAfterMs
+    private var heldWait = retryAfterMs
+    private var heldUntil = 0L
     private var deadline: Long? = null
     private var retried = false
     private var reconnected = false
     private var heard = false
+    private var uploading = false
+    private var lastQueued = 0L
+    private var lastProgress = 0L
     private val acked = HashSet<String>()
     private var waiting: MutableSet<String>? = null
 
@@ -76,6 +81,7 @@ class DeliveryTracker(
         created = nowMs()
         // A large image must not be sent again while it is still uploading.
         wait = retryAfterMs + bytes / SLOW_BYTES_PER_MS
+        heldWait = retryAfterMs + bytes / HELD_BYTES_PER_MS
     }
 
     /** The clip is being put on a live connection (call before sending: replies are quick). */
@@ -83,12 +89,15 @@ class DeliveryTracker(
         if (version != pending) return
         deadline = nowMs() + wait
         heard = false
+        uploading = false
+        heldUntil = 0L
     }
 
     /** A new connection: nothing runs until the clip is sent on it. */
     fun connected() {
         deadline = null
         heard = false
+        uploading = false
     }
 
     fun held(version: StateVersion, devices: Set<String>) {
@@ -96,7 +105,15 @@ class DeliveryTracker(
         heard = true
         val left = (devices - acked).toMutableSet()
         waiting = left
-        if (left.isEmpty()) cancel()
+        if (left.isEmpty()) {
+            cancel()
+            return
+        }
+        // The hub has it: give the receivers time to download before a resend, because a resend
+        // makes the hub forward the whole frame again to everyone still waiting (2026-12-18).
+        heldUntil = nowMs() + heldWait
+        uploading = false // the hub has all of it
+        deadline = deadline?.let { maxOf(it, heldUntil) }
     }
 
     fun acked(version: StateVersion, device: String) {
@@ -120,14 +137,23 @@ class DeliveryTracker(
         retried = false
         reconnected = false
         heard = false
+        uploading = false
         acked.clear()
         waiting = null
+        heldUntil = 0L
     }
 
     /** Milliseconds until [tick] has something to say, or null while no timer runs. */
     fun dueInMs(): Long? = deadline?.let { maxOf(0, it - nowMs()) }
 
-    fun tick(): Action? {
+    /**
+     * [queuedBytes]: what the socket has not sent yet (OkHttp's queueSize). While the clip is still
+     * leaving, the hub cannot have answered, so nothing is resent and the link is not given up
+     * unless the upload stops moving for [STALL_MS]; the wait starts again once it has left
+     * (2026-12-18: a 2 MB image over a slow uplink was resent after 4.7 s and the link dropped
+     * after 9.4 s, every time).
+     */
+    fun tick(queuedBytes: Long = 0): Action? {
         if (pending == null) return null
         val now = nowMs()
         if (now - created >= ttlMs) {
@@ -136,6 +162,24 @@ class DeliveryTracker(
         }
         val due = deadline ?: return null
         if (now < due) return null
+        if (queuedBytes > 0) {
+            if (!uploading || queuedBytes < lastQueued) lastProgress = now
+            uploading = true
+            lastQueued = queuedBytes
+            if (now - lastProgress >= STALL_MS) {
+                deadline = null
+                uploading = false
+                return Action.RECONNECT
+            }
+            deadline = now + UPLOAD_POLL_MS
+            return null
+        }
+        if (uploading) {
+            // It has just left: give the hub its usual time to answer from now.
+            uploading = false
+            deadline = maxOf(now + retryAfterMs, heldUntil)
+            return null
+        }
         deadline = null
         if (!retried) {
             retried = true
@@ -152,5 +196,11 @@ class DeliveryTracker(
         const val RETRY_AFTER_MS = 2_000L
         const val TTL_MS = 600_000L
         private const val SLOW_BYTES_PER_MS = 1_000L
+        /** Receivers download through the hub at about 1 MB/s shared; allow a quarter of that. */
+        private const val HELD_BYTES_PER_MS = 250L
+        /** How often a clip that is still uploading is looked at again. */
+        const val UPLOAD_POLL_MS = 1_000L
+        /** An upload that has not moved for this long is on a dead link. */
+        const val STALL_MS = 20_000L
     }
 }

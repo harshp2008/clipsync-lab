@@ -57,7 +57,7 @@ from .control import (
 )
 from .crypto import Codec, FernetCodec
 from .engine import SyncEngine, SyncStats
-from .imagefit import MESH_IMAGE_BYTES
+from .imagefit import LEGACY_IMAGE_BYTES, MESH_IMAGE_BYTES
 from .protocol import MAX_IMAGE_BYTES
 from .relay_transport import RelayTransport
 from .rules import DIRECTIONS, RULES_FILE, Rules, RulesError
@@ -172,6 +172,7 @@ class ClipboardDaemon:
         backoff: BackoffPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
         rules: Rules | None = None,
+        notices: Any = None,
     ) -> None:
         self._config = config
         self._clipboard = clipboard
@@ -219,7 +220,21 @@ class ClipboardDaemon:
             memory_size=config.memory_size,
             rules=self.rules,
             known_ids=self._known_ids,
+            notices=notices,
+            display_name=config.name or config.device_id,
         )
+        # 2026-12-18: an announced image starts the 'Syncing image...' timer, unless
+        # this device would drop it anyway (paused, or receiving from it is off).
+        on_announce = getattr(transport, "on_announce", None)
+        if notices is not None and on_announce is not None:
+            def _announced(info: Any, sender_id: str | None) -> None:
+                if self.rules.paused:
+                    return
+                if sender_id is not None and not self.rules.receive_allowed(sender_id):
+                    return
+                notices.incoming(info)
+
+            on_announce(_announced)
         # The engine is used by the poll loop and by control-socket requests.
         self._engine_lock = threading.Lock()
 
@@ -623,9 +638,14 @@ def build_clipboard(config: DaemonConfig) -> ClipboardBackend:
         return FileClipboardBackend(config.clipboard_file)
     # A mesh state value holds less than the wire protocol allows: bigger images
     # are shrunk on read.
-    limit = MESH_IMAGE_BYTES if config.uses_meshcore() else MAX_IMAGE_BYTES
+    limit = MESH_IMAGE_BYTES if config.uses_meshcore() else LEGACY_IMAGE_BYTES
     if backend == "xclip":
-        return XclipClipboardBackend(max_image_bytes=limit)
+        return XclipClipboardBackend(
+            max_image_bytes=limit,
+            image_paste_format=config.image_paste_format,
+            image_helper=config.image_helper,
+            png_copy_max_pixels=int(config.png_copy_max_megapixels * 1_000_000),
+        )
     return WlClipboardBackend(max_image_bytes=limit)
 
 
@@ -851,12 +871,18 @@ def main(
 
     # The routing rules and the pause switch live beside the other state, not in config.toml.
     state_dir = Path(config.state_dir).expanduser() if config.state_dir else default_state_dir()
+    notices = None
+    if mesh_mode and config.notify_images and transport_factory is None:
+        from .notices import DesktopNotifier, ImageNotices
+
+        notices = ImageNotices(DesktopNotifier(), config.device_id)
     daemon = ClipboardDaemon(
         config,
         clipboard=clipboard,
         transport=transport,
         codec=codec,
         rules=Rules(state_dir / RULES_FILE),
+        notices=notices,
     )
     if getattr(daemon, "rules", None) is not None and daemon.rules.paused:
         logger.warning("clipsync is paused (clipsync pause off to resume)")

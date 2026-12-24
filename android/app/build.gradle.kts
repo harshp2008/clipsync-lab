@@ -68,6 +68,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.10.1")
+    // Custom Tab for the Tailscale sign-in page.
+    implementation("androidx.browser:browser:1.8.0")
+    // The embedded Tailscale node: build it first with scripts/build_tsbridge.sh.
+    implementation(files("libs/tsbridge.aar"))
     testImplementation("junit:junit:4.13.2")
     // Test-only: TLS keying-material export on the laptop JVM for the pairing tests.
     // On the phone the public android.net.ssl.SSLSockets API does it (no Conscrypt in the APK).

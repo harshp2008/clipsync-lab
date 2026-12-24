@@ -60,6 +60,14 @@ bug is found or fixed.
 | B49 | 2026-12-07 | Shizuku fallback did not start when the Shizuku server was started after the app and the mode was switched by the debug activity (facts still said Running); worked after app restart and with the on-screen switch | OPEN, low | Restart the app |
 | B50 | 2026-12-08 | After Wi-Fi came back the helper was not relaunched: mDNS discovery returned a port nothing listened on and only the first answer was tried (tablet) | FIXED on `feat/helper-offline-fallback` | All announced ports are tried; record `docs/experiments/2026-12-08-helper-offline-fallback.md` |
 | B51 | 2026-12-08 | The device list has no `tablet` kind: `HELLO_KINDS` is phone/laptop/relay/other and the app sends no kind, so the hub guesses "phone" | FIXED on `feat/ordering-and-acks` (box hub updated) | Kind `tablet`, sent as phone + `subkind`; `docs/design/status-protocol.md` |
+| B54 | 2026-12-18 | Samsung's own cross-device clipboard (phone and tablet on one Samsung account) re-posts each device's clip on the other through `com.samsung.android.honeyboard.provider`; with Always PNG the bytes differ, so phone and tablet sent each other's copy in a loop | FIXED on `fix/image-sync-and-ui` | Read-back alias + 5 s keyboard re-post window; `docs/experiments/2026-12-18-images-and-ui.md` |
+| B55 | 2026-12-18 | `DeliveryTracker` resent a big clip while it was still uploading, then reconnected and killed the upload (phone → hub) | FIXED on `fix/image-sync-and-ui` | Retry waits while the send queue shrinks; reconnect after 20 s without progress |
+| B56 | 2026-12-18 | When Samsung sync brought an image to the tablet before clipsync, the tablet sent it again | FIXED on `fix/image-sync-and-ui` | An image announced in the last 120 s is not resent |
+| B57 | 2026-12-18 | Phone link dropped once (`SocketTimeoutException`) during a 27 MB frame (16 MB image); reconnect and resend worked, notice showed it | OPEN (likely explained) | Hub deflate at ~1.8 MB/s per recipient plus B61's resend. Hub compression off (D9) and B61 fixed on 2026-12-18; not seen since. Close once it stays away in use |
+| B58 | 2026-12-18 | Box hub: a client fails its websocket handshake about every 10 s ("no close frame received or sent"); client not identified | OPEN, low | Seen in `journalctl -u clipsync-relay` |
+| B60 | 2026-12-18 | The tablet sent a shrunk keyboard copy of an image the hub had just announced, so every 16 MB photo went out twice | FIXED on `fix/image-sync-and-ui` (`b1cbd11`) | `SyncState.wasAnnouncedImage` in `SyncService.publishLocal` |
+| B61 | 2026-12-18 | The sender resent a big clip the hub already held while receivers were still downloading; the hub forwarded the whole frame again (laptop to phones 8 MB: 35 s instead of 13) | FIXED on `fix/image-sync-and-ui` (`c13a85d`) | After `clip_held` with devices waiting, wait 2 s plus 4 s per MB before a resend (`meshcore/delivery.py`, `wire/Delivery.kt`) |
+| (Win11Clip B59) | 2026-12-18 | Win11Clip killed (863 MB peak) while its history held 40 MB and 10 MB test image entries | OPEN | Win11Clip keeps images as base64 in memory and one JSON file |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
 
 (Note: B20 appears in two trackers with different meanings. Always prefix "clipsync" or "Win11Clip".)
@@ -162,3 +170,5 @@ history, if it keeps one.
 * A prompt run in the wrong project folder edited the wrong repo; pick the folder before pasting.
 * Test flakes: first prove timing, then fix test timing only (see `13-agent-rules.md`).
 * The command guard times out on very long shell commands and blocks `rm`, `mv`, `git checkout` on purpose.
+* Never print Win11Clip's `history.json` (images are stored in it as text): 10.9 MB of output stuck the laptop's terminal server for hours on 2026-12-18. Count entries or show sizes only, and wrap every clipboard read in `timeout 5`.
+* The command guard also blocks `tar ... | ssh`; copy a tar file with `scp` (see `deploy/box/README.md`).

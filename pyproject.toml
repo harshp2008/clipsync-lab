@@ -15,8 +15,10 @@ clipsync-relay = "clipsync.relay_cli:main"
 clipsync-peer = "clipsync.peer:main"
 
 [project.optional-dependencies]
-# Needed only to shrink images that are too big to send (apt: python3-pil).
-images = ["pillow>=9.1"]
+# Pillow shrinks images that are too big to send and makes the PNG copy of a synced
+# image (apt: python3-pil).  python-xlib runs the clipboard helper that offers one
+# image in several types (apt: python3-xlib); without it images use one type only.
+images = ["pillow>=9.1", "python-xlib>=0.33"]
 test = ["pytest>=7"]
 
 [tool.setuptools]

@@ -42,10 +42,11 @@ import logging
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
-from typing import Callable, Deque, Iterable
+from typing import Any, Callable, Deque, Iterable
 
 from .clipboard import CLIPBOARD_FAILURES, ClipboardBackend
 from .crypto import Codec, CryptoError
+from .notices import ANNOUNCE_MIN_BYTES, announce_bytes
 from .rules import Rules
 from .protocol import (
     ClipMessage,
@@ -95,6 +96,9 @@ class _Frame(bytes):
     """An outbox frame that remembers its content type, for the status feed."""
 
     mime: str | None = None
+    # 2026-12-18: for the image announce (see clipsync.notices).
+    content_hash: str | None = None
+    size: int = 0
 
 
 class SyncEngine:
@@ -117,6 +121,8 @@ class SyncEngine:
         monotonic: Callable[[], float] = time.monotonic,
         rules: Rules | None = None,
         known_ids: Callable[[], Iterable[str]] | None = None,
+        notices: Any = None,
+        display_name: str | None = None,
     ) -> None:
         if not isinstance(device_id, str) or not device_id.strip():
             raise ValueError("device_id must be a non-empty string")
@@ -163,6 +169,10 @@ class SyncEngine:
         self._seq_gaps = 0
         self._overflow_dropped = 0
         self._next_seq = int(seq_base) if seq_base is not None else int(clock() * 1000)
+        # 2026-12-18: 'Syncing image...' notices and the announce that drives them.
+        self._notices = notices
+        self._display_name = display_name or device_id
+        self._last_read_failure: str | None = None
 
     # -- public API -----------------------------------------------------------
     def poll_once(self) -> SyncStats:
@@ -199,11 +209,17 @@ class SyncEngine:
                 stats.suppressed += 1
                 logger.info("clipboard change not sent: sending is off for every known device")
                 continue
+            self._announce(frame, to)
             try:
                 self._send(frame, to)
             except FrameTooLarge:
                 self._outbox.popleft()
                 stats.rejected_too_large += 1
+                if getattr(frame, "mime", None) and str(frame.mime).startswith("image/"):
+                    self._notify_failed(
+                        "Image not sent",
+                        f"It is {getattr(frame, 'size', 0) / 1_000_000:.1f} MB, too large to sync.",
+                    )
                 continue
             except TransportError:
                 stats.send_errors += 1
@@ -222,6 +238,46 @@ class SyncEngine:
             return None
         known = [i for i in (self._known_ids() if self._known_ids else ()) if i != self.device_id]
         return self.rules.send_targets(known)
+
+    def _announce(self, frame: bytes, to: list[str] | None) -> None:
+        """Tell receivers a big image is coming, so a slow one can show a notice."""
+        announce = getattr(self._transport, "announce", None)
+        cid = getattr(frame, "content_hash", None)
+        mime = getattr(frame, "mime", None) or ""
+        size = getattr(frame, "size", 0)
+        if announce is None or cid is None or not mime.startswith("image/"):
+            return
+        if size < ANNOUNCE_MIN_BYTES:
+            return
+        try:
+            announce(announce_bytes(cid, mime, size, self._display_name, to))
+        except Exception as exc:  # noqa: BLE001 - the announce is best effort
+            logger.debug("image announce not sent: %s", type(exc).__name__)
+
+    def _notify_failed(
+        self, summary: str, body: str = "", content_hash: str | None = None
+    ) -> None:
+        if self._notices is not None:
+            try:
+                self._notices.failed(summary, body, content_hash=content_hash)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _notify_dropped(self, content_hash: str) -> None:
+        # Review S1: a frame dropped on purpose ends its "Syncing image..." wait.
+        dropped = getattr(self._notices, "dropped", None)
+        if dropped is not None:
+            try:
+                dropped(content_hash)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _notify_arrived(self, content_hash: str) -> None:
+        if self._notices is not None:
+            try:
+                self._notices.arrived(content_hash)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _send(self, frame: bytes, to: list[str] | None) -> None:
         # Only a transport that can address a clip takes ``to``; others send to everyone.
@@ -299,6 +355,7 @@ class SyncEngine:
             msg = decode_frame(frame)
         except PayloadTooLarge:
             stats.rejected_too_large += 1
+            self._notify_failed("A copied item was too large to receive")
             return
         except ValidationError:
             stats.dropped_invalid += 1
@@ -311,17 +368,21 @@ class SyncEngine:
         if self.rules is not None and not self.rules.receive_allowed(msg.origin):
             # Receiving from this device is off: dropped here, whatever the hub forwarded.
             stats.dropped_rule += 1
+            self._notify_dropped(msg.content_hash)
             return
 
         last = self._last_seq.get(msg.origin)
         if last is not None and msg.seq <= last:
             stats.dropped_stale += 1
+            self._notify_dropped(msg.content_hash)
             return
 
         if msg.msg_id in self._seen_ids:
             self._advance_seq(msg.origin, msg.seq)
             stats.dropped_dup += 1
             self._confirm(received)
+            # Seen means it was written here before: a re-announced resend is ready.
+            self._notify_arrived(msg.content_hash)
             return
 
         # The group's current value now, even if writing it here fails.
@@ -334,6 +395,7 @@ class SyncEngine:
             self._mark_seen(msg.msg_id)
             stats.dropped_dup += 1
             self._confirm(received)
+            self._notify_arrived(msg.content_hash)
             return
 
         try:
@@ -345,6 +407,11 @@ class SyncEngine:
             self.last_clipboard_error = f"write: {exc}"
             stats.dropped_invalid += 1
             stats.clipboard_errors += 1
+            if msg.payload.kind == "image":
+                self._notify_failed(
+                    "A synced image couldn't be put on the clipboard",
+                    content_hash=msg.content_hash,
+                )
             return
 
         if last is not None and msg.seq > last + 1:
@@ -354,6 +421,7 @@ class SyncEngine:
         self._last_local_hash = msg.content_hash
         stats.applied += 1
         self._confirm(received)
+        self._notify_arrived(msg.content_hash)
 
     def _confirm(self, frame: bytes) -> None:
         """The clip is on the clipboard: tell a transport that can tell its author."""
@@ -371,7 +439,12 @@ class SyncEngine:
             self.last_clipboard_error = f"read: {exc}"
             stats.dropped_invalid += 1
             stats.clipboard_errors += 1
+            if isinstance(exc, PayloadTooLarge) and self._last_read_failure != str(exc):
+                # Once per distinct failure: the poll loop reads several times a second.
+                self._notify_failed("Copied item not synced", "It is too large to sync.")
+            self._last_read_failure = str(exc)
             return
+        self._last_read_failure = None
         if payload is None:
             return
         content_hash = payload.content_hash()
@@ -416,6 +489,8 @@ class SyncEngine:
             frame = self._codec.encrypt(frame)
         tagged = _Frame(frame)
         tagged.mime = payload.mime
+        tagged.content_hash = content_hash
+        tagged.size = len(payload.data) if payload.data is not None else 0
         frame = tagged
         if len(self._outbox) >= self._max_outbox:
             self._outbox.popleft()

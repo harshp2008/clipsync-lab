@@ -20,12 +20,22 @@ from typing import Any, Literal
 
 WIRE_VERSION: int = 1
 MAX_TEXT_BYTES: int = 1_000_000  # 1 MB UTF-8
-MAX_IMAGE_BYTES: int = 8 * 1024 * 1024  # 8 MiB
+# 2026-12-18: 8 MiB -> 16 MiB so a 16 MB photo is still one valid payload.
+MAX_IMAGE_BYTES: int = 16 * 1024 * 1024  # 16 MiB
 SUPPORTED_TEXT_MIMES: frozenset[str] = frozenset(
     {"text/plain", "text/html", "text/uri-list"}
 )
 SUPPORTED_IMAGE_MIMES: frozenset[str] = frozenset(
-    {"image/png", "image/jpeg", "image/webp", "image/gif"}
+    {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        # 2026-12-18: sent natively; the receiving laptop also offers a PNG copy.
+        "image/avif",
+        "image/heic",
+        "image/heif",
+    }
 )
 
 __all__ = [

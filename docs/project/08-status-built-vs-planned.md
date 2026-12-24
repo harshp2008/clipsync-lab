@@ -12,6 +12,20 @@ merged) is **built and checked on the tablet**: read before overwrite, delivery 
 passed, 2 skipped. Not verified: acks on a flaky real network, tablet to laptop through the box. Record:
 `docs/experiments/2026-12-08-ordering-and-delivery-acks.md`.
 
+**2026-12-18:** `fix/image-sync-and-ui` (off `feat/embedded-tailscale`, revert tag `pre-images-and-ui-2026-12-18`,
+not merged) is **built and checked on the A55, the tablet, the laptop and the box hub**: images keep their native
+format and land as one clipboard item that also offers PNG (Original / Always PNG / Always JPEG), 16 MB limit,
+"Syncing image" notice after 1 s, own writes never sent back (echo test passed with Always PNG and JPEG). Python 3.12:
+689 passed x3; Kotlin 192 passed, 2 skipped. Not verified: paste in real apps (Brave, a PNG-only phone app), Samsung
+Keyboard history showing one entry, laptop desktop notice. Record: `docs/experiments/2026-12-18-images-and-ui.md`.
+
+**2026-12-18 (fix run, later):** the review's must-fix and should-fix 1 to 6 are done, the hub no longer deflates
+frames per receiver (D9), and B60 and B61 are fixed (not merged). 8 MB images now take about 13 to 14 s both ways
+(were 36.5 s and 26.7 s), 2 MB about 3.4 s (was 6.3). The phone still sends at most 9 MB (OkHttp's 16 MiB queue).
+Laptop desktop notice, one item with JPEG + PNG, and one Win11Clip entry are now verified. Python 3.12: 705 passed x3;
+3.13: 695 passed, 10 skipped (no Pillow) x3; Kotlin 199 tests, 0 failed, 2 skipped. Not verified: Brave and a PNG-only phone app (need Harsh), echo test on this build
+(reaches the A55). Record: `docs/experiments/2026-12-18-fix-run.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```
@@ -58,7 +72,8 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Phone to laptop text, other app in front | done | VERIFIED 2026-12-05 (needs Shizuku running) |
 | Images laptop to phone | done | VERIFIED 2026-12-05 (generated clips) |
 | Images phone to laptop (content URI, JPEG, WebP, over 1 MB) | done | VERIFIED 2026-12-05 (debug-tool clips); **real apps not yet** |
-| Image shrink both sides (6,000,000 bytes) | done | Laptop side checked on the real clipboard with a loopback peer; phone side on device |
+| Native image format, one item with a PNG copy; Always PNG / JPEG | done (2026-12-18, not merged) | Echo and timing checked on A55, tablet, laptop; real-app paste owed |
+| Image shrink both sides (6,000,000 bytes; 16 MB on `fix/image-sync-and-ui`) | done | Laptop side checked on the real clipboard with a loopback peer; phone side on device |
 | Hub election, failover, automatic failback to preferred relay | done | TESTED loopback; checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
 | Groups and mom's isolated group | done | TESTED; example config only, nothing installed |
 | LAN discovery / hotspot | done | TESTED loopback; real hotspot test owed |

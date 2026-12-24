@@ -1,6 +1,9 @@
 package app.clipsync.android.net
 
 import app.clipsync.android.wire.AckEvent
+import app.clipsync.android.wire.Announce
+import app.clipsync.android.wire.DataEnvelope
+import app.clipsync.android.wire.FernetException
 import app.clipsync.android.wire.Acks
 import app.clipsync.android.wire.ClipPayload
 import app.clipsync.android.wire.Control
@@ -51,7 +54,15 @@ class HubClient(
      * own clips are sent again until confirmed. Off for the one-shot tile connections.
      */
     private val acks: Boolean = false,
+    /** The addresses to try, asked at every attempt (the built-in Tailscale adds loopback ones). */
+    private val urls: () -> List<String> = { config.urls },
+    /** An image announced on the data channel (2026-12-18 notice), with its sender. */
+    private val onAnnounce: (Announce, String?) -> Unit = { _, _ -> },
 ) {
+    private val dataCipher by lazy { Fernet(config.e2eKey) }
+    /** The address of the current or last attempt. */
+    @Volatile var url = ""
+        private set
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
@@ -80,29 +91,58 @@ class HubClient(
     @Synchronized
     fun start() {
         if (closed || socket != null) return
-        val url = config.urls[attempt % config.urls.size]
+        val candidates = urls()
+        url = candidates[attempt % candidates.size]
         val request = Request.Builder().url(url).header("Authorization", "Bearer ${config.token}").build()
         socket = http.newWebSocket(request, Listener())
     }
 
     /** Send our newest copy now if connected; otherwise it goes out on reconnect. */
     @Synchronized
-    fun publish(payload: ClipPayload): Boolean = sendFrame(state.onLocalCopy(payload))
+    fun publish(payload: ClipPayload): Boolean = sendFrame(state.onLocalCopy(payload), payload)
 
     /** The read after the helper (re)attached; see [SyncState.onCatchUp]. */
     @Synchronized
-    fun publishCatchUp(payload: ClipPayload, mark: Long): Boolean = sendFrame(state.onCatchUp(payload, mark))
+    fun publishCatchUp(payload: ClipPayload, mark: Long): Boolean = sendFrame(state.onCatchUp(payload, mark), payload)
 
-    private fun sendFrame(frame: ByteArray?): Boolean {
+    private fun sendFrame(frame: ByteArray?, payload: ClipPayload? = null): Boolean {
         if (frame == null) return false
         val version = StateFrame.decode(frame).version
         if (acks) delivery.published(version, frame.size)
         if (connected) {
+            // Only for a frame that really goes out, so no device waits for an image that never comes.
+            if (acks && payload != null) announce(payload)
             delivery.sent(version)
             socket?.send(frame.toByteString())
             if (hubAcks) watchDelivery()
         }
         return true
+    }
+
+    /**
+     * Tell the group a big image is coming, just before its frame (same socket, so it arrives
+     * first). Best effort: false if not sent. Images under [Announce.MIN_BYTES] get none.
+     */
+    @Synchronized
+    fun announce(payload: ClipPayload): Boolean {
+        if (payload.kind != "image" || payload.body.size < Announce.MIN_BYTES || !connected) return false
+        val info = Announce(payload.contentHash(), payload.mime, payload.body.size.toLong(), config.name, null)
+        return socket?.send(dataCipher.encrypt(info.encode()).toByteString()) == true
+    }
+
+    private fun data(raw: ByteArray) {
+        val (sender, token) = DataEnvelope.unwrap(raw) ?: return
+        val plain = try {
+            dataCipher.decrypt(token)
+        } catch (e: FernetException) {
+            return
+        } catch (e: IllegalArgumentException) {
+            return
+        }
+        Announce.parse(plain)?.let {
+            state.announced(it.id)
+            onAnnounce(it, sender)
+        }
     }
 
     /** The clip of [version] is on the clipboard: tell its author. */
@@ -124,7 +164,7 @@ class HubClient(
     private fun deliveryDue() {
         val ws = socket ?: return
         if (closed || !connected || !hubAcks) return
-        when (delivery.tick()) {
+        when (delivery.tick(ws.queueSize())) {
             DeliveryTracker.Action.RETRANSMIT -> state.pendingFrame()?.let {
                 delivery.sent(StateFrame.decode(it).version)
                 ws.send(it.toByteString())
@@ -173,6 +213,18 @@ class HubClient(
     /** See [SyncState.onUnsentChange]. */
     fun onUnsentChange() = state.onUnsentChange()
 
+    /** See [SyncState.storedAs]. */
+    fun storedAs(original: ClipPayload, stored: ClipPayload) = state.storedAs(original, stored)
+
+    /** See [SyncState.isCurrentImage]. */
+    fun isCurrentImage(hash: String) = state.isCurrentImage(hash)
+
+    /** See [SyncState.isKeyboardRepost]. */
+    fun isKeyboardRepost(mime: String, bytes: ByteArray) = state.isKeyboardRepost(mime, bytes)
+
+    /** See [SyncState.wasAnnouncedImage]. */
+    fun wasAnnouncedImage(mime: String, bytes: ByteArray) = state.wasAnnouncedImage(mime, bytes)
+
     /** Network came back: skip the back-off delay. */
     @Synchronized
     fun retryNow() {
@@ -181,6 +233,19 @@ class HubClient(
             attempt = 0
             start()
         }
+    }
+
+    /** Leave the current address and start again from the preferred one. */
+    @Synchronized
+    fun reconnect() {
+        if (closed) return
+        retry?.cancel(false)
+        socket?.send(Control.LEAVING)
+        socket?.close(1000, null)
+        socket = null
+        connected = false
+        attempt = 0
+        start()
     }
 
     @Synchronized
@@ -235,7 +300,9 @@ class HubClient(
         override fun onOpen(webSocket: WebSocket, response: Response) = opened(webSocket)
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            val clip = state.receive(bytes.toByteArray())
+            val raw = bytes.toByteArray()
+            if (DataEnvelope.isEnvelope(raw)) return data(raw)
+            val clip = state.receive(raw)
             if (acks) superseded()
             clip?.let(onRemoteClip)
         }

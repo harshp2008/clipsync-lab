@@ -15,12 +15,22 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import app.clipsync.android.clip.PasteTypes
 import app.clipsync.android.embedded.HelperLink
 import app.clipsync.android.embedded.HelperMainScreen
 import app.clipsync.android.embedded.HelperManager
 import app.clipsync.android.embedded.HelperStore
 import app.clipsync.android.embedded.ui.DiagnosticsActivity
 import app.clipsync.android.embedded.ui.HelperSetupActivity
+import app.clipsync.android.tailnet.AndroidTailnetPrefs
+import app.clipsync.android.tailnet.ExpiryCue
+import app.clipsync.android.tailnet.Tailnet
+import app.clipsync.android.tailnet.TailnetController
+import app.clipsync.android.tailnet.TailnetPhase
+import app.clipsync.android.tailnet.TailnetSetupActivity
+import app.clipsync.android.tailnet.expiryCue
+import app.clipsync.android.tailnet.expiryDate
+import app.clipsync.android.tailnet.tailnetLine
 import android.widget.Toast
 import rikka.shizuku.Shizuku
 
@@ -49,6 +59,13 @@ class MainActivity : Activity() {
         )
 
         val status = TextView(this).also { column.addView(it) }
+        // --- Tailscale inside the app (docs/design/embedded-tailscale.md) ---
+        column.addView(TextView(this).apply { text = "\nTailscale in this app"; textSize = 18f })
+        tailnetStatus = TextView(this).also { column.addView(it) }
+        tailnetButton = Button(this).apply {
+            setOnClickListener(View.OnClickListener { startActivity(Intent(this@MainActivity, TailnetSetupActivity::class.java)) })
+        }.also { column.addView(it) }
+        column.addView(TextView(this).apply { text = "\nHub"; textSize = 18f })
         fun showStatus() {
             status.text = setupStatus(store.load() != null, store.serviceEnabled)
         }
@@ -104,6 +121,27 @@ class MainActivity : Activity() {
             if (helperStore.useShizuku) toast("Using the Shizuku app: restart it there") else HelperManager.get(this).restartHelper()
         }
         button("Diagnostics") { startActivity(Intent(this, DiagnosticsActivity::class.java)) }
+        // Images from other devices: keep their own format (with a PNG copy for apps that
+        // need one), or always turn them into PNG or JPEG. Minimal control until the new UI.
+        fun pasteLabel(mode: String) = "Paste images as: " + when (mode) {
+            PasteTypes.PNG -> "Always PNG"
+            PasteTypes.JPEG -> "Always JPEG"
+            else -> "Original format"
+        }
+        column.addView(
+            Button(this).apply {
+                text = pasteLabel(Clipboard.pasteMode(this@MainActivity))
+                setOnClickListener(View.OnClickListener {
+                    val next = when (Clipboard.pasteMode(this@MainActivity)) {
+                        PasteTypes.NATIVE -> PasteTypes.PNG
+                        PasteTypes.PNG -> PasteTypes.JPEG
+                        else -> PasteTypes.NATIVE
+                    }
+                    Clipboard.setPasteMode(this@MainActivity, next)
+                    text = pasteLabel(next)
+                })
+            },
+        )
         column.addView(
             Switch(this).apply {
                 text = "Use the old Shizuku app instead"
@@ -143,6 +181,33 @@ class MainActivity : Activity() {
     }
 
     private var helperStatus: TextView? = null
+    private var tailnetStatus: TextView? = null
+    private var tailnetButton: Button? = null
+    private var tailnet: TailnetController? = null
+    private val tailnetChanged: () -> Unit = { runOnUiThread { showTailnet() } }
+
+    private fun showTailnet() {
+        val prefs = AndroidTailnetPrefs(this)
+        val node = tailnet
+        val phase = when {
+            !prefs.enabled -> TailnetPhase.OFF
+            prefs.signInNotified -> TailnetPhase.SIGN_IN_AGAIN
+            else -> node?.phase ?: TailnetPhase.CONNECTING
+        }
+        val state = node?.status
+        val cue = expiryCue(
+            phase == TailnetPhase.CONNECTED, state?.keyExpiry ?: 0, prefs.expiryCueDone, prefs.expiryRemindAtMs,
+            System.currentTimeMillis(),
+        )
+        tailnetStatus?.text = tailnetLine(phase, state) +
+            if (cue == ExpiryCue.SHOW) "\nReminder: turn off key expiry, or it must sign in again on ${expiryDate(state!!.keyExpiry)}." else ""
+        tailnetButton?.text = when {
+            phase == TailnetPhase.SIGN_IN_AGAIN -> "Sign in again"
+            phase == TailnetPhase.OFF || phase == TailnetPhase.NEEDS_SIGN_IN -> "Set up (no Tailscale app needed)"
+            cue == ExpiryCue.SHOW -> "Show how"
+            else -> "Tailscale settings"
+        }
+    }
     private var setupButton: Button? = null
     private val helperChanged: () -> Unit = { showHelperStatus() }
 
@@ -150,10 +215,14 @@ class MainActivity : Activity() {
         super.onResume()
         HelperManager.get(this).addListener(helperChanged)
         showHelperStatus()
+        tailnet = if (AndroidTailnetPrefs(this).enabled) Tailnet.get(this) else null
+        tailnet?.addListener(tailnetChanged)
+        showTailnet()
     }
 
     override fun onPause() {
         HelperManager.get(this).removeListener(helperChanged)
+        tailnet?.removeListener(tailnetChanged)
         super.onPause()
     }
 

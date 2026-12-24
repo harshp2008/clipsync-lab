@@ -68,9 +68,13 @@ async def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> bo
 
 def test_relay_max_frame_bytes_formula() -> None:
     """RELAY_MAX_FRAME_BYTES matches the base64 expansion formula with slack."""
-    expected = 4 * ((MAX_IMAGE_BYTES + 2) // 3) + 8192
+    # 2026-12-18: the protocol cap went to 16 MiB for the mesh; the legacy relay
+    # keeps its 8 MiB budget (LEGACY_IMAGE_BYTES), pinned by the acceptance tests.
+    from clipsync.imagefit import LEGACY_IMAGE_BYTES
+
+    expected = 4 * ((LEGACY_IMAGE_BYTES + 2) // 3) + 8192
     assert RELAY_MAX_FRAME_BYTES == expected
-    assert RELAY_MAX_FRAME_BYTES > MAX_IMAGE_BYTES
+    assert RELAY_MAX_FRAME_BYTES > LEGACY_IMAGE_BYTES
 
 
 def test_constructor_defaults_and_validation() -> None:

@@ -10,6 +10,8 @@ import android.util.Log
 import android.service.quicksettings.TileService
 import android.widget.Toast
 import app.clipsync.android.net.OneShot
+import app.clipsync.android.tailnet.AndroidTailnetPrefs
+import app.clipsync.android.tailnet.Tailnet
 import kotlin.concurrent.thread
 
 /** Mom mode: one tap sends the phone clipboard, one tap fetches the latest. No Shizuku. */
@@ -49,7 +51,9 @@ class TrampolineActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || started || isFinishing) return
         started = true
-        val config = ConfigStore(this).load() ?: return done("Set up clipsync first")
+        val stored = ConfigStore(this).load() ?: return done("Set up clipsync first")
+        // The built-in Tailscale's loopback address first, while the service has it running.
+        val config = if (AndroidTailnetPrefs(this).enabled) stored.copy(urls = Tailnet.get(this).route(stored.urls)) else stored
         if (intent.action == SEND) {
             val payload = Clipboard.read(this) ?: return done("Nothing to send")
             thread {

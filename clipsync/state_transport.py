@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import collections
 import threading
-from typing import Any
+from typing import Any, Callable
 
+from clipsync.notices import Announce, parse_announce
 from clipsync.transport import FrameTooLarge, Transport, TransportError
 from meshcore.coordination import StateVersion
 from meshcore.node import Node, NodeError
@@ -30,6 +31,9 @@ class MeshStateTransport:
         self._node.on_clip(self._on_node_clip)
         # The engine calls ack() for what it applies, and recv() every poll.
         self._node.enable_acks()
+        # 2026-12-18: image announces travel on the data channel (see clipsync.notices).
+        self._announce_listeners: list[Callable[[Announce, str | None], None]] = []
+        self._node.on_receive(self._on_node_data)
 
     def _on_node_clip(self, key: str, version: StateVersion, payload: bytes) -> None:
         if key == self._key:
@@ -37,6 +41,27 @@ class MeshStateTransport:
             frame.version = version
             with self._inbox_lock:
                 self._inbox.append(frame)
+
+    def _on_node_data(self, sender_id: str | None, payload: bytes) -> None:
+        info = parse_announce(payload)
+        if info is None:
+            return
+        for listener in list(self._announce_listeners):
+            try:
+                listener(info, sender_id)
+            except Exception:  # noqa: BLE001 - a notice must never break sync
+                pass
+
+    def on_announce(self, listener: Callable[[Announce, str | None], None]) -> None:
+        """Call ``listener(info, sender_id)`` for each image announced to the group."""
+        self._announce_listeners.append(listener)
+
+    def announce(self, data: bytes) -> None:
+        """Send an image announce on the data channel (best effort)."""
+        try:
+            self._node.publish(data)
+        except NodeError as exc:
+            raise TransportError(str(exc)) from exc
 
     def ack(self, frame: bytes) -> None:
         """The clip in ``frame`` (as returned by :meth:`recv`) is on the clipboard."""

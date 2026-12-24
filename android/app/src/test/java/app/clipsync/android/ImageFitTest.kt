@@ -19,9 +19,13 @@ class ImageFitTest {
         assertFalse(ImageFit.needsReencode("image/png", limit, limit))
         assertFalse(ImageFit.needsReencode("image/jpeg", 1, limit))
         assertTrue(ImageFit.needsReencode("image/png", limit + 1, limit))
-        assertTrue(ImageFit.needsReencode("image/webp", 10, limit))
-        assertTrue(ImageFit.needsReencode("image/gif", 10, limit))
-        assertTrue(ImageFit.needsReencode("image/heic", 10, limit))
+        // Native format since 2026-12-18: every wire type that fits goes as it is.
+        assertFalse(ImageFit.needsReencode("image/webp", 10, limit))
+        assertFalse(ImageFit.needsReencode("image/gif", 10, limit))
+        assertFalse(ImageFit.needsReencode("image/heic", 10, limit))
+        assertFalse(ImageFit.needsReencode("image/avif", 10, limit))
+        assertTrue(ImageFit.needsReencode("image/bmp", 10, limit))
+        assertTrue(ImageFit.needsReencode("image/heic", limit + 1, limit))
         assertTrue(ImageFit.needsReencode("image/png", 0, limit))
     }
 
@@ -57,9 +61,9 @@ class ImageFitTest {
         assertEquals("image/png", small.mime)
         assertEquals(2_000_000, small.bytes.size)
 
-        val big = ImageFit.fit("image/webp", 3000, 3000, limit, encode)!!
+        val big = ImageFit.fit("image/webp", 3600, 3600, limit, encode)!!
         assertEquals("image/jpeg", big.mime)
-        assertEquals(EncodeAttempt(ImageFormat.JPEG, 80, 2250, 2250), big.attempt)
+        assertEquals(EncodeAttempt(ImageFormat.JPEG, 80, 2700, 2700), big.attempt)
         assertTrue(big.bytes.size <= limit)
 
         val huge = ImageFit.fit("image/jpeg", 12000, 9000, limit, encode)

@@ -83,6 +83,15 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Built-in Tailscale (docs/design/embedded-tailscale.md). singleTop: the sign-in page is
+             closed by starting this screen again. -->
+        <activity
+            android:name=".tailnet.TailnetSetupActivity"
+            android:exported="false"
+            android:label="Tailscale"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+
         <!-- Built-in helper (docs/design/embedded-helper.md). -->
         <activity
             android:name=".embedded.ui.HelperSetupActivity"

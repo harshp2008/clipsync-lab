@@ -33,6 +33,8 @@ and say why. Never delete history silently.
 | 23 | Launch fix decisions (2026-12-06, launch-fix run): the launch command goes first and `pm grant` after it; the client reads the shell to its end (15 s cap) and treats a missing `launched=1` as a failure; `pkill` only for a helper not attached within the attach timeout; a paired phone's dead helper stays in `Starting` and retries (`NeedsPairing` only for a real adbd authentication failure); the wizard resumes from live checks, the saved step only covers pages without a requirement; main screen shows plain "Helper running" with no set-up button, "Re-run setup" under Settings. UI look is a later prompt | B45 and the stuck-onboarding report from the first real run | 03, 09 |
 | 24 | Delivery acks are opt-in and versioned (v1): an ID only, sent after the clipboard write; one resend, then wait for reconnect; only the latest own clip; 10 min limit. Incoming clips wait (5 s at most) for a reattached helper to read the clipboard first. A tablet is `phone` + `subkind` on the wire (2026-12-08) | Lost clips and gap copies were silent; older peers must keep working | `docs/design/delivery-acks.md` |
 | 21 | Routing rules and pause live in a state file, not in `config.toml`; a rule is on by default; the sender sets an optional `to` list and the receiver also drops what it switched off (2026-12-06) | A UI changes them at run time; the hub is not trusted for this | `docs/design/status-protocol.md` |
+| D9 | The hub does not deflate frames per receiver (`compression=None`); approved by Harsh 2026-12-18 03:48 | Deflate ran at about 1.8 MB/s per receiver, one after another; 8 MB went from 36 s to 13 s | `2026-12-18-fix-run.md` |
+| 25 | `meshcore/` is a reusable sync library with no clipboard dependency; new networking work goes there (Harsh, 2026-12-18) | He wants it for notification sync, file sync and other projects. Existing leaks are listed in `2026-12-18-fix-run.md`, not yet refactored | 14 |
 
 ## 2. Open (waiting on Harsh or on evidence)
 
@@ -77,6 +79,11 @@ and say why. Never delete history silently.
 11. Cross-OS later.
 
 Built 2026-12-06 on `feat/status-routing` (not merged): the per-device send/receive switches and the pause switch (daemon side only), and the status feed for the device-graph UI. Still to do: the Android side (`kind`, `status_sub`, `to`, the switches), the graph UI, a forget-device command. Decide whether to merge `feat/status-routing`.
+
+**2026-12-18:** `fix/image-sync-and-ui` is built, reviewed and fixed (not merged). Next for it: Harsh's merge
+decision; his 2 hand paste checks; the echo test on the new build (reaches the A55, needs his word). Ideas he gave
+for later are in `14-backlog.md` (hybrid direct/hub, laptop as hub, hotspot mode, Bluetooth pairing, catch-up log,
+Win11Clip tile, PixelBoard bridge); none is built. A real 16 MB phone send needs a wire change (chunks or no base64).
 
 Gateway (MCP) items are tracked separately in `~/Documents/project-tracker.md`.
 

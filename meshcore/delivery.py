@@ -43,6 +43,12 @@ RETRY_AFTER_S = 2.0
 TTL_S = 600.0
 # Extra wait per byte of frame, so a large image is not sent again while still uploading.
 SLOW_BYTES_PER_S = 1_000_000
+# Once the hub says it holds the clip, the resend waits for the receivers to download it too:
+# a resend makes the hub forward the whole frame again to everyone still waiting, so a resend
+# while they are mid-download doubles their traffic (2026-12-18: an 8 MB image to two phones
+# was resent after 17 s and took 34 to 36 s instead of about 17 s). Phones on the built-in
+# Tailscale download at about 1 MB/s shared; this allows a quarter of that.
+HELD_BYTES_PER_S = 250_000
 
 RETRANSMIT = "retransmit"
 RECONNECT = "reconnect"
@@ -140,6 +146,7 @@ class DeliveryTracker:
         self._item: Any = None
         self._created = 0.0
         self._wait = self._retry_after
+        self._held_wait = self._retry_after
         self._deadline: float | None = None
         self._retried = False
         self._reconnected = False
@@ -160,6 +167,7 @@ class DeliveryTracker:
             self._item = item
             self._created = self._clock()
             self._wait = self._retry_after + nbytes / SLOW_BYTES_PER_S
+            self._held_wait = self._retry_after + nbytes / HELD_BYTES_PER_S
 
     def sent(self, version: StateVersion) -> None:
         """The clip is being put on a live connection (call before sending: replies are quick)."""
@@ -182,6 +190,9 @@ class DeliveryTracker:
             self._waiting = set(waiting) - self._acked
             if not self._waiting:
                 self._clear()
+            elif self._deadline is not None:
+                # The hub has it: give the receivers time to download before a resend.
+                self._deadline = max(self._deadline, self._clock() + self._held_wait)
 
     def acked(self, version: StateVersion, device_id: str) -> None:
         with self._lock:

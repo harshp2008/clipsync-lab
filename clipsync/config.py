@@ -20,6 +20,7 @@ from meshcore.config import GroupConfig, MeshConfig, PeerConfig, RelayConfig
 from meshcore.discovery import DEFAULT_DISCOVERY_PORT
 from meshcore.messages import HELLO_KINDS
 from .crypto import CryptoError, FernetCodec
+from .imagefit import mesh_frame_bytes, mesh_state_payload_bytes
 
 __all__ = ["ConfigError", "DaemonConfig", "ensure_no_placeholders", "load_config"]
 
@@ -59,6 +60,10 @@ _ALLOWED_KEYS = frozenset(
         "repeat_suppression",
         "ignore_next_window",
         "memory_size",
+        "image_paste_format",
+        "notify_images",
+        "image_helper",
+        "png_copy_max_megapixels",
     }
 )
 
@@ -104,6 +109,16 @@ class DaemonConfig:
     repeat_suppression: str = "exact"
     ignore_next_window: float = 3.0
     memory_size: int = 1000
+    # 2026-12-18: how a synced image is offered to apps on this laptop.
+    # native = original type + PNG copy (one item); png / jpeg = that type only.
+    image_paste_format: str = "native"
+    # 2026-12-18: desktop notice for an image that takes over 1 s to arrive.
+    notify_images: bool = True
+    # 2026-12-18 fix run (review S6): false = the old one-type xclip path for images.
+    image_helper: bool = True
+    # 2026-12-18 fix run (review M1, D8): largest image (megapixels) that also gets a
+    # PNG copy in native mode; 0 = never.  Protects Win11Clip, which stores PNG only.
+    png_copy_max_megapixels: float = 12.6
 
     def __post_init__(self) -> None:
         if not isinstance(self.peers, tuple):
@@ -141,6 +156,9 @@ class DaemonConfig:
             missed_pongs=self.missed_pongs,
             probe_timeout=self.probe_timeout,
             debounce=self.debounce,
+            # 2026-12-18: room for a MESH_IMAGE_BYTES image (meshcore defaults are 8 MiB).
+            max_state_payload_bytes=mesh_state_payload_bytes(),
+            max_frame_bytes=mesh_frame_bytes(),
         )
 
     def uses_meshcore(self) -> bool:
@@ -659,6 +677,38 @@ def load_config(path: str | Path) -> DaemonConfig:
             raise ConfigError(f"'memory_size' must be an int >= 1, got {val!r}")
         memory_size = val
 
+    image_paste_format = "native"
+    if "image_paste_format" in data:
+        val = data["image_paste_format"]
+        if val not in ("native", "png", "jpeg"):
+            raise ConfigError(
+                f"'image_paste_format' must be 'native', 'png' or 'jpeg', got {val!r}"
+            )
+        image_paste_format = val
+
+    notify_images = True
+    if "notify_images" in data:
+        val = data["notify_images"]
+        if not isinstance(val, bool):
+            raise ConfigError(f"'notify_images' must be true or false, got {val!r}")
+        notify_images = val
+
+    image_helper = True
+    if "image_helper" in data:
+        val = data["image_helper"]
+        if not isinstance(val, bool):
+            raise ConfigError(f"'image_helper' must be true or false, got {val!r}")
+        image_helper = val
+
+    png_copy_max_megapixels = 12.6
+    if "png_copy_max_megapixels" in data:
+        val = data["png_copy_max_megapixels"]
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0:
+            raise ConfigError(
+                f"'png_copy_max_megapixels' must be a number >= 0, got {val!r}"
+            )
+        png_copy_max_megapixels = float(val)
+
     return DaemonConfig(
         device_id=device_id,
         token=token,
@@ -693,6 +743,10 @@ def load_config(path: str | Path) -> DaemonConfig:
         repeat_suppression=repeat_suppression,
         ignore_next_window=ignore_next_window,
         memory_size=memory_size,
+        image_paste_format=image_paste_format,
+        notify_images=notify_images,
+        image_helper=image_helper,
+        png_copy_max_megapixels=png_copy_max_megapixels,
     )
 
 

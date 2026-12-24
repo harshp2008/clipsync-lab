@@ -19,6 +19,14 @@ Debug builds can also be configured from the laptop, without typing on the phone
 
 Needs JDK 17+, Android SDK platform 36 and build-tools 35.0.0, `ANDROID_HOME` set.
 
+First build the built-in Tailscale library, `app/libs/tsbridge.aar` (not committed; again after
+any change under `tsbridge/`). It needs Go and an Android NDK (`ANDROID_NDK_HOME`), and
+downloads Go modules. Design: [../docs/design/embedded-tailscale.md](../docs/design/embedded-tailscale.md).
+
+```bash
+scripts/build_tsbridge.sh
+```
+
 ```bash
 ./android/gradlew -p android assembleDebug testDebugUnitTest
 ```
@@ -40,6 +48,7 @@ Without that script the interop test is skipped.
 | `wire/` | Fernet, frames, versions, loop prevention; no Android types |
 | `clip/` | generic clip blob, image sniffing and size fitting, item picking (pure); image conversion and ClipData reading (Android) |
 | `net/HubClient.kt` | stub hub client and the one-shot tile calls; no Android types |
+| `tailnet/` | built-in Tailscale: pure logic and controller, the Android side, sign-in screen |
 | `helper/ClipHelperService.kt` | Shizuku user service (shell uid): clipboard listener |
 | `helper/ShellContent.kt` | opens copied content URIs with the shell's identity (hidden APIs) |
 | `SyncService.kt` | foreground service, boot receiver |

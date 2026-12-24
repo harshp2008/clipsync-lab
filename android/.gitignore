@@ -2,5 +2,7 @@
 build/
 .kotlin/
 local.properties
+# Built by scripts/build_tsbridge.sh
+app/libs/
 *.keystore
 *.jks
