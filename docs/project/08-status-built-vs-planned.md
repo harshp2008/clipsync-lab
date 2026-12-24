@@ -32,6 +32,12 @@ likely fixed. Python 3.12: 724 passed x3; 3.13: 714 passed, 10 skipped (no Pillo
 B67 are written but **not built**. Not verified: the real box, real Wi-Fi, the phones. B68 needs a decision.
 Record: `docs/experiments/2026-12-23-timing-bugs.md`.
 
+**2026-12-24:** `fix/startup-failback-2026-12-23` (off `fix/timing-bugs-2026-12-23`, revert tag
+`pre-startup-failback-2026-12-23`): B68 fixed (decision 27) and failback without the wait when alone on one's own hub
+(decision 28), both **TESTED** on loopback; a clip after a 75 or 100 s network drop now about 1 s (was 37 to 39 s).
+Python 3.12: 755 passed; 3.13: 745 passed, 10 skipped. Android build, tablet install, echo test and merge: see
+`docs/experiments/2026-12-24-startup-failback-tablet.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```

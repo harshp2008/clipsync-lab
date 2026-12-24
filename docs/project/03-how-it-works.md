@@ -124,7 +124,11 @@ there. While nothing is watching, or after a change that is not sent, it writes 
 4. A device that declined hub duty (`will_hub=false`) is skipped. If no reachable device
    is willing, the first reachable one is **forced** to be hub and the user is notified.
 5. When the preferred hub (the box, `relay`) is reachable again, the same debounce hands the
-   role back to it automatically (about 10 to 40 s).
+   role back to it automatically (about 10 to 40 s). **Exception (2026-12-24, decision 28):** a
+   device that is its own hub with no other device attached checks every 2 s and goes back at
+   once, without the debounce; nobody is attached, so nobody can be disturbed by a flap.
+   Example: the laptop was offline for 75 s and made itself the hub; the box answers again and
+   the laptop is back on it within a few seconds instead of 37 to 38 s.
 6. Frames in flight when the hub dies are lost, but the register push on reconnect repairs it,
    so the latest value always converges. (The earlier idea that "ACK is required for safe failover" was replaced by this register mechanism.)
 7. Measured: loopback failover 1.76 s with `FAILOVER-RETRY 0`; never run across real machines.
@@ -164,7 +168,8 @@ there. While nothing is watching, or after a change that is not sent, it writes 
 | Heartbeat | 10 s |
 | Missed pongs before "hub dead" | 3 (about 30 s) |
 | Probe timeout per candidate | 2 s |
-| Debounce before a hub change | 30 s |
+| Debounce before a hub change | 30 s (none when leaving one's own hub with nobody attached, 2026-12-24) |
+| Check interval while alone on one's own hub | 2 s (`ALONE_CHECK_S`, 2026-12-24) |
 | Android back-off | 1, 2, 5, 10, 30 s |
 | Link back-off (laptop) | base 0.2 s, max 30 s, jitter 0.5 |
 | Android WebSocket ping | 30 s |

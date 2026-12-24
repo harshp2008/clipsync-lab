@@ -8,6 +8,10 @@ The same command runs a **relay** when the config says `role = "relay"`. Config 
 the repo folder, otherwise `No module named clipsync`. (`pip install --user -e .` is refused by
 Ubuntu 24.04's Python: `externally-managed-environment`.)
 
+Start (2026-12-24, B68, decision 27 in `10`): what is on the laptop's clipboard when the daemon
+starts is not a copy. It is held until the hub has answered; if the group already has a clip,
+that one is put on the laptop and the old clipboard is not sent. Copy it again to send it.
+
 Behaviour (DONE and TESTED): re-copy rules and the `ignore-next` / `send` commands (`03` section 4); resilient loop (relay down at startup is not fatal; back-off with
 jitter; one warning per failure; clean exit on SIGINT/SIGTERM; `--once` is fail-fast and
 prints JSON stats), mesh mode with preferred relay and election, state channel transport,

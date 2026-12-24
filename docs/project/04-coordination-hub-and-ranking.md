@@ -55,6 +55,8 @@ newcomer goes to the back.**
   answers, it IS the hub (this is how failback to the box works).
 * Detection: heartbeat 10 s, 3 missed pongs (about 30 s). Election: probe top-down with 2 s
   timeout each; first responder is hub; nobody answers means I am hub. Debounce 30 s.
+  Since 2026-12-24 (decision 28 in `10`): a device that is its own hub with no other device
+  attached checks every 2 s and leaves its hub without the debounce.
 * Any device may be asked "who is your hub?"; there is no central "current hub decides".
   A returning old hub just announces its rank; everyone re-sorts; after 30 s of stability it
   takes over and the interim hub demotes. This replaces the earlier idea of a "claim" message.
@@ -193,6 +195,7 @@ Carried by the **event channel** (hub outbox, ttl, receiver dedup) once built.
 | Piece | State |
 |---|---|
 | Sort key, hub pick/probe, 30 s debounce, `will_hub`, forced hub | BUILT, TESTED (loopback) |
+| No debounce and 2 s checks while alone on one's own hub (2026-12-24) | BUILT, TESTED (loopback, `tests/test_failback_alone.py`); measured with `tests/measure_netdrop_clip.py` |
 | Preferred relay with automatic failback | BUILT, TESTED (loopback) |
 | Groups, per-group isolation, relay-only role | BUILT, TESTED |
 | LAN addressing + discovery | BUILT, TESTED, not on hardware |

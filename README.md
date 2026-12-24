@@ -5,13 +5,22 @@
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
-Status: research complete; laptop-side app complete (resilient daemon, relay role,
-config, peer tool, 460 tests) and the packaged thing has been run as real daemon
-processes outside pytest (relay + two members on loopback). An Android
-spike ([`android/`](android/README.md)) builds but has never run on a device; no TV box
-is set up; deployment for the laptop is documented below. Items
-needing an account, the phone, or system changes are in
-[`docs/orchestrator/NEEDS_HUMAN.md`](docs/orchestrator/NEEDS_HUMAN.md).
+## Current state (2026-12-24)
+
+| Part | State |
+|---|---|
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (on `a69a2ce`, `fix/image-sync-and-ui`) |
+| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-18 |
+| Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
+| Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
+| Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
+| Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
+| Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
+
+Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
+`fix/startup-failback-2026-12-23`) is merged into `main` only when its run says so; see `docs/experiments/STATUS.md`
+for what is merged, installed and verified. The live daemon, the box and the A55 are updated separately
+(`docs/project/11-operations-testing-and-deploy.md`).
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
@@ -180,9 +189,10 @@ clipboard_file = "/tmp/clipsync-test.txt"
 
 ### 6. Optional: run it under systemd
 
-`deploy/clipsync-relay.service` (system unit, dedicated `clipsync` user) and
-`deploy/clipsync-member.service` (user unit) are provided **but not installed**.
-See [`deploy/README.md`](deploy/README.md). This run did not run `systemctl`.
+`deploy/clipsync-relay.service` (system unit, dedicated `clipsync` user; installed on the
+TV box) and `deploy/clipsync-member.service` (user unit; Harsh's laptop runs it as
+`clipsync-daemon`) are in `deploy/`. See [`deploy/README.md`](deploy/README.md) and
+`docs/project/11-operations-testing-and-deploy.md`.
 
 ### Two groups, one relay
 
@@ -191,11 +201,12 @@ has its own id, token, E2E key and peers, and the relay sees only ids/tokens/cip
 The walkthrough is in
 [`examples/two-groups-on-one-box.md`](examples/two-groups-on-one-box.md).
 
-## TV box (later)
+## TV box
 
-The box is `rk3188-box`: Debian 13.8, armv7l, Python 3.13.5, systemd, on the tailnet
-(checked 2026-12-06). The hub install is **prepared, not applied**: follow
-[`deploy/box/README.md`](deploy/box/README.md). The box has no `sudo`; you log in as root.
+The box is `rk3188-box`: Debian 13.8, armv7l, Python 3.13.5, systemd, on the tailnet.
+The hub is **installed and running** there (2026-12-06, updated 2026-12-18); install and
+update steps are in [`deploy/box/README.md`](deploy/box/README.md). The box has no `sudo`;
+you log in as root.
 
 ## Testing without internet
 
@@ -362,30 +373,23 @@ self-echoes.
 
 ## Run the tests
 
-No phone, network or real clipboard needed. Uses the system Python (no installs):
+No phone, network or real clipboard needed. Two environments are kept in the repo folder
+(gitignored): `.venv-3.12` (Python 3.12, websockets 10.4, Pillow) and `.venv-3.13`
+(Python 3.13, websockets 15.0.1, no Pillow, like the TV box):
 
 ```bash
-python3 -m pytest -q
+.venv-3.12/bin/python -m pytest -q
+.venv-3.13/bin/python -m pytest -q
+cd android && ./gradlew testDebugUnitTest      # Kotlin unit tests (needs the Android SDK)
 ```
 
-The suite covers protocol validation/oversized payloads, clipboard command building
-with a canned runner, crypto round-trip/tamper, transport delivery/partial lines,
-engine echo-loop/dedup/ordering/reconnect, the loopback relay, daemon backoff/
-reconnect resilience, the peer command, and the daemon/config/CLI wiring. Config/CLI
-tests use fake clipboards and a canned `CommandRunner`; nothing in the suite drives
-`wl-paste`/`wl-copy`.
-
-`tests/acceptance/test_deploy_smoke.py` adds 7 deployment tests (D1-D7): the example
-configs load and placeholders fail loudly, `gen_secrets.py` output/mode/overwrite
-behaviour, the real two-process smoke script (exit 0, under 60 s, no stray children),
-the systemd units parse and name a real entry point, the `file` backend is opt-in,
-and the previous 300 tests still collect. The full suite is currently **460 tests**
-and runs on websockets 10.4 through 15.
-
-The meshcore election probe is a real authenticated WebSocket connect followed by an
-immediate close, bounded by the configured `probe_timeout`; it does not change another
-library's logger level. A6 waits (up to 8 s) for a non-hub node to attach to the new
-hub before asserting its `hub_id`, so a slow attach is no longer a flake.
+Current counts (2026-12-24): 3.12 **755 passed**; 3.13 **745 passed, 10 skipped** (the skips
+need Pillow). A branch is done after three consecutive clean runs on both (rule in
+`docs/project/13-agent-rules.md`). The suite covers the wire format, the sync engine (echo,
+re-copy rules, ordering, B68 start rule), meshcore (election, failover and failback, groups,
+LAN, the state channel, delivery acks), the hub, the daemon and the deploy smoke test, all
+on loopback. `tests/netdrop.py` fakes a network drop without root; `tests/measure_netdrop_clip.py`
+measures the clip delay after one (run by hand).
 
 ### Running in a ROS-sourced shell
 
@@ -411,13 +415,11 @@ which needs its hooks).
 - Relay/daemon tests bind loopback-only ephemeral ports; no external network calls,
   real credentials, or system changes are used.
 - `FileTransport` is a test fake; do not treat it as a production transport.
-- The systemd units under `deploy/` are written but not installed; no `systemctl`
-  command is run by this repo's tests.
+- The test suite never runs `systemctl` (the units in `deploy/` are installed by hand on
+  the box and the laptop, see `deploy/README.md`).
 
 ## Branches
 
-`main` carries the merged line through meshcore phase 2b (LAN transport and
-discovery). Feature work happens on `integration/*` branches; the deployment work in
-this run is on `integration/deploy` (examples, secrets/smoke scripts, systemd units,
-docs) and is **not merged**: the merge into `main` is left to the repo owner. See
-`docs/orchestrator/REPORT.md` for history.
+`main` holds everything merged so far. Each run works on its own branch with a revert tag
+(`pre-<name>`), and its record in `docs/experiments/` says whether it was merged, pushed and
+installed. `docs/experiments/STATUS.md` is the running list.
