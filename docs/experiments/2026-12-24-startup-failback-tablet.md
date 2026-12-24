@@ -187,3 +187,63 @@ the tailnet path still works. The rest of the test ran on the tailnet address.
 | Tablet after | hub `ws://100.102.147.28:48765/` then `ws://100.78.225.111:48765/`, group `family-a`, device id `tablet`, background sync on, Original, built-in Tailscale enabled and joined, Wi-Fi on, `mcf_continuity = 1` |
 | Live daemon | No log line at all between 11:31 and 11:51 |
 | Not cleared | Samsung Keyboard's clipboard history on the tablet may hold the four test images and the test texts (`CLIPSYNC-TEST-baseline`, `-wifi-15`, `-wifi-40`); it is only reachable through the keyboard UI. Left for Harsh |
+
+## Full suites (the gate)
+
+Code at `316ff03` (only docs changed after `f9378f7`, apart from the debug-only `DebugClipActivity` change, which the
+Kotlin run covers). One run at a time, alternating, each after waiting for Kairos's test shards (`suite.sh` polls
+every 60 s for another project's `pytest` or Gradle build). Waits before runs 2 to 6: 480, 420, 540, 300, 480 s.
+
+| Run | Env | Start to end (IST) | Result | Duration | Load (1 min) start / end |
+|---|---|---|---|---|---|
+| 1 | 3.12 | 11:51:44 to 11:56:30 | 755 passed, 0 failed | 286.10 s | 12.88 / 4.67 |
+| 1 | 3.13 | 12:04:31 to 12:09:13 | 745 passed, 10 skipped, 1 warning, 0 failed | 280.00 s | 9.39 / 2.37 |
+| 2 | 3.12 | 12:16:13 to 12:20:27 | 755 passed, 0 failed | 253.59 s | 1.47 / 5.52 |
+| 2 | 3.13 | 12:29:27 to 12:34:15 | 745 passed, 10 skipped, 1 warning, 0 failed | 287.03 s | 6.43 / 6.00 |
+| 3 | 3.12 | 12:39:15 to 12:43:45 | 755 passed, 0 failed | 267.65 s | 8.11 / 3.78 |
+| 3 | 3.13 | 12:51:45 to 12:56:14 | 745 passed, 10 skipped, 1 warning, 0 failed | 268.17 s | 2.03 / 1.24 |
+
+Three consecutive clean runs on each environment, none repeated or left out. Kotlin: 204 tests, 0 failed, 2 skipped
+(Part B). Frozen acceptance tests (S1 to S14 and the rest) were not changed.
+
+## Choices made, and how to undo them
+
+| Choice | Undo |
+|---|---|
+| B68: the hub's answer is its first roster after `state_sync` (no wire change); a hub without the status feed never answers, so the old clipboard is not sent there | `git revert 4e3e1bc` |
+| Failback: no debounce when leaving one's own hub with nobody attached | `git revert f9378f7 b96835d` |
+| Own pick: 2 s checks while alone on one's own hub (`ALONE_CHECK_S`), because skipping the wait alone left 8 to 9 s | `git revert f9378f7` |
+| Reused the left-over B68 test file and the drafted fix of the 10:10 start (reviewed, one correction) | part of `4e3e1bc` |
+| Built with JDK 21, not the system JDK 25 (25 fails) | none needed |
+| Debug-only `DebugClipActivity --es variant clear` | `git revert 445083c` (this also reverts the Part B record) |
+| Samsung `mcf_continuity` 0 during the device test, back to 1 at the end | restored |
+| Device test moved to the laptop's tailnet address after B69 | none (test rig only) |
+| Test laptop daemon's paste setting set the same as the tablet's in each round (both sides convert) | none (test rig only) |
+
+## Incidents and mistakes
+
+* My first "wait for other jobs" script matched my own `claude` process (its arguments hold the prompt, with the words
+  pytest and gradle), so it would have waited forever; caught after a few minutes and fixed to look at `python` and
+  `java` processes only. None of my suites ran in parallel with each other; Kairos's tests did run during some of them
+  (load up to 16).
+* The command guard blocked several of my commands (overwriting a file from `git show`, heredocs with command
+  substitution, redirects to a path held in a variable, a record text that contained a delete command); each was
+  redone the safe way (old code exported into a sandbox, script files, literal paths, the Edit tool). No guard rule was
+  worked around.
+* The usage limit stopped the run at about 11:27 IST, after Part B; it went on at 11:31.
+* The first Wi-Fi drop test (LAN path) could not be measured: B69.
+* The measuring scripts used `mktemp -d /tmp/w11c-sandbox.XXXXXX` with a trap and a `findmnt` check before deleting;
+  the long-lived rig sandbox (`zDzJXy`) and the old-code export (`oEeQ3M`) had no trap and are deleted by hand at the end.
+
+## NEEDS_DECISION
+
+None new. Still open from the last record: O15 (the stored clip is sent again after a reconnect; a wire change) and
+O16 (the flake rule against `2be5dab`).
+
+## Not verified
+
+* The live laptop daemon, the box hub and the A55 still run the old code; nothing was deployed (as asked).
+* B68 and the failback change on real machines over a real network drop (loopback and the test rig only); the
+  failback change cannot show on the tablet (the app is never a hub).
+* Samsung Keyboard clipboard history on the tablet may still hold the test clips (needs the keyboard UI).
+* B69's cause (likely client isolation on that mesh radio) is a guess from the symptoms.
