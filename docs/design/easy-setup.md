@@ -39,6 +39,7 @@ $ clipsync join                              $ clipsync approve K7QX-M2PA
 | E7 | Old builds | Keep working with their manual config until the first revoke. New messages are new control types, which old builds ignore | - |
 | E8 | Applying a new key | The node saves it, closes its connections and opens them again with the new one (about a second, the program keeps running). The first plan, re-executing the daemon, was dropped: this works for any app on meshcore | - |
 | E9 | Setup | `scripts/install.sh`, then `clipsync join` or `clipsync setup`. `clipsync doctor` explains problems | The manual config stays supported |
+| E10 | Finding a hub from the app | The person types the hub's address, once. The app cannot read the Tailscale app's device list, and hubs listen on the tailnet, so a LAN search would rarely find one | Add a finder in `JoinActivity` |
 
 ## 3. The pairing exchange ("meshcore pair 1")
 
@@ -154,7 +155,7 @@ and `config.key`. A relay's config holds the group token, as before, and never t
 | --- | --- | --- |
 | Laptop | `scripts/install.sh` | `clipsync approve CODE` |
 | Headless relay | `scripts/install.sh --relay` | the same |
-| Phone, tablet | app, "Join a group" | the same, or the app's "Devices" screen |
+| Phone, tablet | app, "Join a group", type the hub's address | the same |
 | First device of all | `clipsync setup --new-group NAME` | - |
 
 `install.sh` installs what is missing (apt with sudo, a venv for the Python packages), then runs
@@ -171,7 +172,8 @@ a channel that carries small messages, so it could also run over Bluetooth itsel
 
 - A real PAKE behind `alg`.
 - An invite direction (code made on the trusted device) for a new device nobody is sitting at.
-- A camera scanner inside the app.
+- In the app: approving or removing another device, and a camera scanner. A laptop of the group does it.
+- A tile used while background sync is off does not fetch a new group key; turning sync on does.
 - A joined laptop does not become the hub (`will_hub = false`, listening on loopback): safe by default, but
   it does not take over when the box is off. To let it: `clipsync join --bind <its Tailscale address>` and
   `will_hub = true` in the config.

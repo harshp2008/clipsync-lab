@@ -8,6 +8,11 @@ The same command runs a **relay** when the config says `role = "relay"`. Config 
 the repo folder, otherwise `No module named clipsync`. (`pip install --user -e .` is refused by
 Ubuntu 24.04's Python: `externally-managed-environment`.)
 
+Setup (2026-12-24, `docs/design/easy-setup.md`): `scripts/install.sh` installs what is missing and runs
+`clipsync join`, which shows a code, writes the config and the user unit. On a device of the group: `clipsync approve`.
+Also `clipsync setup --new-group NAME` (first device), `devices`, `revoke DEVICE`, `join --again`, `doctor`.
+Setup is in the terminal; there is no window for it.
+
 Start (2026-12-24, B68, decision 27 in `10`): what is on the laptop's clipboard when the daemon
 starts is not a copy. It is held until the hub has answered; if the group already has a clip,
 that one is put on the laptop and the old clipboard is not sent. Copy it again to send it.

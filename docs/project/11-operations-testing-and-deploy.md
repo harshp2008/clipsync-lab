@@ -4,6 +4,24 @@ How to run it, configure it, deploy it, test it, and read the logs. Commands wer
 against `README.md`, `deploy/README.md` and the experiment records on 2026-12-05. If a command
 here disagrees with the repo, the repo wins; fix this file.
 
+## 0. Add, list and remove devices (2026-12-24, on `feat/easy-setup`)
+
+| What | Command |
+|---|---|
+| A new laptop | `scripts/install.sh` there; then `clipsync approve` on a device of the group, and type the code |
+| A new headless box | `scripts/install.sh --relay` there; the same approval |
+| A new phone or tablet | the app, "Join a group", the hub's address; the same approval |
+| The first device of a new group | `scripts/install.sh --new-group NAME` |
+| Who is in the group | `clipsync devices` (`--json`) |
+| Take a device out, new key for the rest | `clipsync revoke DEVICE` |
+| A removed device comes back | `clipsync join --again` on it |
+| Something does not work | `clipsync doctor`: each problem with its fix |
+
+The hub that the new device reaches, and the device that approves, must run this build. An old hub answers the join
+with 403; then name a laptop of the group with `--hub`. The manual setup below keeps working. A device set up by hand
+gets into the list by itself once it runs this build; one on an old build must join again after a revoke.
+New files in the state folder (0600): `identity.json`, `members.<group>.json`, `group.<group>.json`.
+
 ## 1. Run from the repo (laptop)
 
 Run everything from the repo root (`clipsync-lab`). Running from another folder gives
@@ -134,6 +152,9 @@ One relay serves several groups; each has its own id, token and key (your group 
 | Real `adb pair` vs our pairing code | `scripts/adb_pair_check.sh` | Paired; wrong code refused (2026-12-06, platform-tools 34.0.4). Sandbox adb server on port 5299, nothing touches the phone |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
+| Join, revoke, new key, end to end | `scripts/e2e_join.sh` | Passed 2026-12-24, about 11 s: three daemons on Xvfb, a throwaway group in a sandbox |
+| The app's join against real nodes | `scripts/android_join_check.py -- ./android/gradlew …` (command in the file) | Passed 3 of 3 (2026-12-24) |
+| Shared join values | `scripts/gen_join_vectors.py` makes `tests/vectors/meshcore_join_v1.json` | Read by the Python and the Kotlin tests |
 | LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
 | xclip manual | `docs/xclip-manual-checklist.md` | Manual, on the real session |
 

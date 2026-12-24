@@ -82,6 +82,10 @@ sees ciphertext. It must also work with no internet (hotspot, plane Wi-Fi).
 | **Member** | A normal device. Can be elected hub if it is willing (`will_hub`) |
 | **Mesh / meshcore** | The generic networking layer in `meshcore/`: identity, hub election, ordering, encryption of payloads, discovery, state channel. Rule (2026-12-18): a reusable library with no clipboard dependency |
 | **clipsync** | The clipboard application in `clipsync/` that runs on top of meshcore |
+| **Join / approve** | How a device gets into a group: the new device shows a code, a device of the group types it (2026-12-24) |
+| **Code** | 8 characters on the new device's screen, valid 10 minutes, for one device |
+| **Device list** | Who is in the group, signed by its devices. Each device keeps a copy; nobody can change it unseen |
+| **Revoke** | Take a device out. The others get a new token and key by themselves |
 | **State channel** | One last-writer-wins value (the clipboard) kept in sync across devices; a newer value replaces the older one |
 | **Event channel** | Designed channel for "deliver once, queue while offline, expire" messages (notifications, later). Not built |
 | **HLC** | Hybrid logical clock: timestamp (wall ms + counter) used to order writes without synced clocks |

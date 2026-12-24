@@ -77,7 +77,9 @@ encrypted end to end between your own devices. (The skip was removed 2026-12-05.
 | Quick Settings tiles (Send clip / Get clip), invisible activity, boot receiver, Keystore | BUILT, **never run** |
 | Built-in helper (no Shizuku app): own Wireless-debugging adb client (SPAKE2 pairing, STLS connect, shell stream), own `app_process` helper, state machine, Compose setup wizard, redacted diagnostics, "Use the old Shizuku app instead" switch (`feat/embedded-helper`, 2026-12-06, `docs/design/embedded-helper.md`) | BUILT; pairing proven against the laptop's real `adb pair`; helper launch, handoff, death, app-crash re-handoff and APK-replace exit **VERIFIED on the A55 over USB adb**. The app's own pairing/connect against the phone's adbd, the wizard on screen and boot: **not run** (needs Harsh) |
 | Hub election/failback, UDP discovery in Kotlin | DESIGNED ONLY. The stub tries a fixed address list (spaces or commas in the hub address field); after a working link drops it tries the first again, which with B30 gave a working failback on the phone 2026-12-05. It does not probe while connected |
-| QR setup, "too large" notification, "Never sleeping apps" prompt, age limit on the stored value | DESIGNED ONLY |
+| "Join a group": the app shows a code, a laptop of the group types it, the settings arrive by themselves. Works through the built-in Tailscale. Then the app follows the group's device list: it takes a new group key by itself and stops when it was removed (`JoinActivity`, `mesh/`, 2026-12-24) | **VERIFIED 2026-12-24 on the tablet** in a throwaway group: join, text both ways, new key, removal, join again. Not tried on the A55 |
+| Approving another device, removing one, or scanning a QR code from the app | **not built**: use a laptop of the group |
+| "Too large" notification, "Never sleeping apps" prompt, age limit on the stored value | DESIGNED ONLY |
 | Files, contacts | Not built; generic blob path ready, wire kind reserved |
 
 ## 5. Setup after a reboot
@@ -122,8 +124,9 @@ the stored value is the one this phone sent.
 ## 8. Secrets and setup
 
 Token and E2E key wrapped with an Android Keystore key; backups off; setup screen blocks
-screenshots. v0 entry is by hand (scrcpy lets you paste from the laptop); later a QR code. The
-token crosses `ws://` in clear (B4).
+screenshots. Set up with "Join a group" (2026-12-24): type the hub's address, then the code the app shows on a laptop of
+the group (`clipsync approve`). Entry by hand still works. The device's own two long-term keys are wrapped the same way.
+The token crosses `ws://` in clear (B4).
 
 ## 9. Device test status (`docs/research/android-device-tests.md`, 17 steps)
 

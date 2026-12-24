@@ -27,9 +27,46 @@ Design: [`../design/easy-setup.md`](../design/easy-setup.md).
 | 5. End-to-end script, two daemons on Xvfb | passes | `c4cd264`, `934cda2` |
 | 6. `scripts/install.sh` | done, tested without apt and without the relay step | `e814e59` |
 | 7. Device list (signed log), `clipsync devices`, `clipsync revoke` with a new key, `clipsync join --again` | done, tested, in the end-to-end run | `97e72a7` |
-| 8. Android: "Join a group" screen, follows the device list and a new group key, stops when removed | done, tested on the laptop's JVM against real Python nodes. Approving from the app is not built | see git log, "Join a group" |
-| 9. Tablet check, then back to `family-a` | to do | |
+| 8. Android: "Join a group" screen, follows the device list and a new group key, stops when removed | done, tested on the laptop's JVM against real Python nodes. Approving from the app is not built | `b6baa71` |
+| 9. Tablet check, then back to `family-a` | done, passed | see git log, "Go key" |
 | 10. Full gate, docs, tracker | to do | |
+
+## Research, in short
+
+How others add a device, and what was taken from each. Sources with links: `docs/project/12-sources-and-provenance.md`
+section 4e (found by web search and used through the search excerpts, not read in full).
+
+| From | Taken |
+|---|---|
+| Magic Wormhole | A short one-time code, few tries, a server in the middle that is not trusted |
+| Tailscale | One command on the new device plus one approval on a trusted one |
+| KDE Connect | A long-term key pair per device |
+| Syncthing | The device list, removals included, travels to every device by itself |
+| Signal (the 2025 attack on linked devices) | Scanning is never enough: the approver sees the device's name first |
+| RFC 9382, OWASP | Both sides prove the code; a slow hash (600 000 rounds) for it |
+
+## Choices
+
+Every choice with its reason and its undo is in `docs/design/easy-setup.md` section 2 (E1 to E10); decision 29 in
+`docs/project/10-roadmap-and-decisions.md` points there. The undo of the whole run: do not merge the branch.
+
+## Tablet check (R52X708AEHK, Android 16)
+
+Driven over adb by a script outside the repo. The group `tablet-join` was made for this and deleted after.
+
+| Step | Result |
+|---|---|
+| Update with `adb install -r` | Same signing key; the app kept its settings |
+| "Join a group": address typed, code shown, `clipsync approve` on the laptop | In the group about 6 s after the approval was started, through the built-in Tailscale |
+| Text both ways | Passed |
+| Another device removed on the laptop | The tablet took the new key and was connected again in about 0.5 s; text both ways passed |
+| The tablet removed on the laptop | Sync stopped in about 1.5 s; the first screen says so |
+| Joining again after that | Passed (the next full run started from the removed state) |
+| Token or key in the tablet's system log | 4 checked, none found |
+| Restore | `scripts/phone_configure.py` as in the tablet run: `family-a`, device id `tablet`, two addresses, "hub connected (built-in Tailscale)" at 17:34:50, helper running, Samsung `mcf_continuity` back to 1 |
+
+Found there and fixed: held sideways, the keyboard covers the "Show the code" button. The keyboard's Go key now does
+the same. The tablet keeps this branch's debug build; the hub of `family-a` is an older build and ignores the new messages.
 
 ## Bugs
 
@@ -55,6 +92,10 @@ Found by this run's own tests in its new code, and fixed before the commit (no B
 * About 17:19: the same mistake a third time, against that instruction: a Python script inside a shell command,
   meant to edit three Kotlin files. The permission check refused it and nothing ran. The changes were made with
   the edit tools.
+* 17:33: the command guard blocked a command that built the app and emptied the tablet's clipboard, because it called
+  adb through a variable. The restore to `family-a`, sent at the same moment, ran without that step, with a test
+  text still on the tablet's clipboard. Nothing was sent to `family-a`: the app's log says "catch-up: nothing new",
+  then the group's own clip arrived. The commands were run again written out in full.
 * 13:55: the first three runs of `scripts/e2e_join.sh` left their six test daemons running, because the script
   stopped the wrong process id. Only those six were stopped by hand, their two sandboxes removed after a
   `findmnt` check, and the script fixed (`934cda2`).
@@ -69,6 +110,17 @@ Found by this run's own tests in its new code, and fixed before the commit (no B
 | Part 8, development run (17:27) | new vector tests: 2 passed | new vector tests: 2 passed | 212 passed, 3 skipped, 0 failed |
 | Part 8, `scripts/android_join_check.py` (app code against real nodes: join, two key changes, removal) | - | - | 3 of 3 runs passed |
 
+## Not verified
+
+* `scripts/install.sh` with a real `apt` install, and on a freshly installed machine.
+* The box: `scripts/install.sh --relay` was only tried as a dry run. The live box still runs `main`.
+* A join, a removal or a new key between two real laptops, or through the real box. Tested: one laptop with several
+  daemons, and one laptop with the tablet.
+* The A55, and any phone without the built-in Tailscale.
+* The QR code: made and read back in tests, but no app scans it yet.
+* A device that is off for days while the group's key changes more than once (tested: away for one change).
+
 ## NEEDS_DECISION
 
-None so far.
+None critical. For Harsh, when it suits: merging `feat/easy-setup`. After a merge update the box hub first; until then a
+join has to go to a laptop that runs the new build.

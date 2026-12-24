@@ -38,6 +38,7 @@ and say why. Never delete history silently.
 | 27 | **Behaviour change (Harsh approved 2026-12-23, built 2026-12-24): a starting laptop daemon does not put its old clipboard over the group's clip (B68, was O13).** At start the clipboard is held until the hub has answered (its first roster, which it sends after the stored clip). If the group already has a clip, that one wins and the laptop sends its own clipboard only after it changes; if the group has none (a restarted box), the old clipboard is sent. Accepted cost: something copied on the laptop while clipsync was off is not sent. A hub without the status feed never answers, so there the old clipboard is not sent either. Code in `clipsync/` only (`engine.py`, `state_transport.py`) | Starting the daemon replaced the phone's newest clip in 18 of 20 local starts | `2026-12-24-startup-failback-tablet.md`. **Undo:** `git revert 4e3e1bc` |
 | 28 | **Behaviour change (Harsh approved 2026-12-23, built 2026-12-24): a device that is its own hub with no other device attached goes back to the preferred hub without the 30 s debounce, and checks for it every 2 s instead of every heartbeat (was O14).** With any other device attached, and when falling over to its own hub, the 30 s wait and the 10 s heartbeat stay. Code in `meshcore/` only (`election.py`: `alone` callback, `ALONE_CHECK_S`; `coordination.py`: `HubTracker.observe(immediate=)`; `node.py`, `hub.py`: `online_ids`) | After a drop of more than a minute a clip took 37 to 38 s; now about 1 s (0.99 and 1.00 s, record) | `2026-12-24-startup-failback-tablet.md`. **Undo:** `git revert f9378f7 b96835d` (the 2 s check alone: `git revert f9378f7`) |
 | 26 | Connection checks (CC, 2026-12-23, can be undone): the attached hub is asked on the open connection; a link that is completely silent for 2 s during a check is dropped; the hub gives up a silent device after about 7 minutes; a clip still uploading is not resent; a failed clipboard write is retried for about 31 s | B53, B58, B64, B65, B66 | `2026-12-23-timing-bugs.md` |
+| 29 | Easy setup (CC, 2026-12-24, on `feat/easy-setup`; each choice E1 to E10 with its undo is in the design): the new device shows a code and a device of the group types it; P-256 key exchange proved by the code; every hub is a meeting point; a signed device list; removing a device gives the group a new token and key; the manual config keeps working | Adding a device must be one step, with no copying of keys | `docs/design/easy-setup.md` |
 
 ## 2. Open (waiting on Harsh or on evidence)
 
@@ -95,6 +96,10 @@ Win11Clip tile, PixelBoard bridge); none is built. A real 16 MB phone send needs
 **2026-12-24:** `fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23` and `fix/startup-failback-2026-12-23` are merged
 into `main` (O13 and O14 built as decisions 27 and 28). Next: update the laptop daemon, the box hub (B58, B64) and the A55
 to `main`; then the wire-format run (O15); the easy-setup run.
+
+**2026-12-24 (easy setup):** `feat/easy-setup` is built and tested, not merged. Next: Harsh's merge decision; update the
+box hub first (an old hub answers a join with 403), then the laptops and the phones; then approve and remove from the
+app, a QR scanner, and an install run on a fresh machine.
 
 **2026-12-23:** `fix/timing-bugs-2026-12-23` is next after `fix/image-sync-and-ui`: Harsh's merge decision and O13 to O16;
 then update the laptop daemon (ends B58 on the box) and the box hub (B64), and build and test the Android part.

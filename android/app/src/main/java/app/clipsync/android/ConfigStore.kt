@@ -57,7 +57,8 @@ class ConfigStore(context: Context) {
 
     val groupLog: String? get() = prefs.getString(GROUP_LOG, null)
 
-    fun saveName(name: String) = prefs.edit().putString("name", name).apply()
+    /** The name in the group's device list; null goes back to "Phone" or "Tablet". */
+    fun saveName(name: String?) = prefs.edit().putString("name", name).apply()
 
     fun field(name: String): String = prefs.getString(name, "") ?: ""
 

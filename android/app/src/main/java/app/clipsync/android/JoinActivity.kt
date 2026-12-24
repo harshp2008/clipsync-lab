@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -34,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.clipsync.android.embedded.ui.ClipsyncTheme
@@ -172,7 +174,9 @@ private fun JoinScreen(
                         typedAddress, { typedAddress = it },
                         label = { Text("Address of the hub") },
                         supportingText = { Text("The box or a laptop of the group, for example 100.101.102.103") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        // On a tablet held sideways the keyboard covers the button.
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { join(typedAddress, typedName) }),
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
