@@ -111,3 +111,27 @@ One full run per environment after Part A, code at `f9378f7`, before moving on (
 
 755 = 724 of the last record + 15 (B68) + 16 (failback). The 10 skips need Pillow; the warning is the known
 `DeprecationWarning`.
+
+## Part B: build and update the tablet
+
+| What | Value |
+|---|---|
+| Toolchain | Gradle 8.11.1, Kotlin 2.0.20, Android SDK platforms 34 and 36, build-tools 35.0.0. **JDK 25 (the system default) fails**: the build stops with "What went wrong: 25.0.5.1" (this Kotlin cannot parse that Java version). Built with `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` (OpenJDK 21) |
+| Waits | 360 s for Kairos's tests before the Kotlin run |
+| Kotlin unit tests (`./gradlew --offline testDebugUnitTest`, 11:23 to 11:24) | **204 tests, 0 failed, 2 skipped** (199 before + 5 new for B53 and B67). The B53 (`a3ae59c`) and B67 (`5bee6c0`) code compiled and passed unchanged |
+| Debug APK (`assembleDebug`) | 46,516,846 bytes, sha256 `64cec27c5ccadb1b…` (full: `64cec27c5ccadb1b696983e3f2c67748aa425508e8d845d5196001aa513b35be`). Includes a debug-only `DebugClipActivity --es variant clear` (empties the clipboard; for the end of Part C) |
+| Signing check | Installed APK pulled into a sandbox: sha256 prefix `97a15b772c0025ce` (the 18 Dec B61 build), cert SHA-256 `61c2d6f5…2b63fa`. New APK: the same cert (`apksigner verify --print-certs`, v2 scheme, 1 signer), = `~/.android/debug.keystore`. `dumpsys` signatures `c3c9c0d1` before and after |
+| Install | `adb -s R52X708AEHK install -r` at 11:26:08 to 11:26:28 IST: Success. `lastUpdateTime=2026-12-24 11:26:27` |
+| After the install | App process up; settings unchanged (hub urls box then this laptop, group `family-a`, device id `tablet`, service on, image setting not set = Original, built-in Tailscale enabled and joined); log: "embedded helper attached", "catch-up: nothing new", "helper state Running" |
+
+## Stopped here (usage limit reached at about 11:27 IST)
+
+Not done yet: **Part C** (echo test with Always PNG / Always JPEG against the test hub, the B53 Wi-Fi drop check),
+**the three-run gate** on both Python environments, and **the merge**. Nothing was merged. The tablet is still on
+family-a, settings unchanged, Samsung `mcf_continuity` not touched. A test-group sandbox with configs (no daemon
+running) is `/tmp/w11c-sandbox.zDzJXy`; the old-code export is `/tmp/w11c-sandbox.oEeQ3M`. Both still exist.
+
+Plan for Part C (already worked out): bind the test hub on `192.168.1.32:48785` and the laptop test daemon on Xvfb
+`:99`; switch Samsung's `mcf_continuity` to 0 for the test window (otherwise Samsung's own clipboard sharing copies
+tablet test clips to the A55, B54) and back to 1 afterwards; before restoring family-a, empty the tablet's clipboard
+with `variant clear`, because the catch-up read after the restore would send a test text into family-a.
