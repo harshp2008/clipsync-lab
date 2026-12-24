@@ -128,7 +128,13 @@ def write_member_config(
         # The relay serves the group with its token (it never holds the key).
         lines += ["", "[[serve_groups]]", f"id = {_q(grant['group'])}", f"token = {_q(grant['token'])}"]
     else:
-        for peer in grant.get("peers") or []:
+        peers = list(grant.get("peers") or [])
+        by, reached = grant.get("by"), grant.get("reached")
+        known_ids = {p.get("device_id") for p in peers if isinstance(p, dict)}
+        if grant.get("via") == "self" and by and reached and by not in known_ids:
+            # The approver was reached at this address: it is the first device to ask.
+            peers.insert(0, {"device_id": by, "name": by, "address": reached, "will_hub": True})
+        for peer in peers:
             if not isinstance(peer, dict) or not peer.get("device_id"):
                 continue
             if not peer.get("address") and not peer.get("addresses"):

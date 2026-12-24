@@ -230,3 +230,14 @@ def test_unit_refuses_to_replace_a_different_one(tmp_path, monkeypatch):
     rc = cs_setup.install_user_unit(tmp_path / "c.toml", "test-unit.service", dry_run=False,
                                     say=lines.append, systemctl=lambda a: 0)
     assert rc == 0 and "already installed" in lines[-2]
+
+
+def test_the_approver_becomes_a_peer_at_the_address_that_answered(tmp_path, approver):
+    run = Run(join_args(tmp_path, approver))
+    code = wait_for(run.shown_code)
+    approver.approve_join(wait_for(approver.pair_requests)[0]["room"], code)
+    assert run.wait() == 0
+    cfg = load_config(tmp_path / "cfg" / "config.toml")
+    assert [(p.device_id, p.address, p.will_hub) for p in cfg.peers] == [
+        ("laptop", f"127.0.0.1:{approver._config.port}", True)
+    ]

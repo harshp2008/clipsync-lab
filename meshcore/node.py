@@ -1001,7 +1001,11 @@ class Node:
                 device_id = f"{approver.record['id'][:56]}-{n}"
                 n += 1
             self._granted_ids.add(device_id)
-            self._pair_send(room, approver.grant_message(self.grant_for(approver.record, device_id)), local)
+            grant = self.grant_for(approver.record, device_id)
+            # Where the request was: on this device's own server (then the new device has
+            # just reached this device at that address) or on the hub it uses.
+            grant["via"] = "self" if local else "hub"
+            self._pair_send(room, approver.grant_message(grant), local)
             approver.on_done(answer(10.0))
             record = dict(approver.record, id=device_id)
             logger.info("device %s (%s) joined the group", device_id, record["kind"])

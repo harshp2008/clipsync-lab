@@ -407,3 +407,12 @@ def test_daemon_main_missing_all_backends_exits_2_with_clear_error(
     assert "xclip" in err
     assert "wl-paste" in err
     assert "install xclip or wl-clipboard" in err
+
+
+def test_b70_x11_desktop_with_both_tools_uses_xclip() -> None:
+    which = _make_which({"xclip", "wl-paste", "wl-copy"})
+    for env in ({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}, {"DISPLAY": ":5"}):
+        assert resolve_clipboard_backend(env=env, which=which) == ("xclip", "x11 session")
+    # Any sign of Wayland keeps the old answers.
+    env = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
+    assert resolve_clipboard_backend(env=env, which=which)[0] == "wayland"

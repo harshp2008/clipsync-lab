@@ -114,6 +114,8 @@ async def _one(
             elif step == "grant":
                 grant = joiner.on_grant(msg)
                 await ws.send(json.dumps(joiner.done_message()))
+                # Which hub answered, as host:port (not secret; for the new config).
+                grant["reached"] = url.split("/")[2]
                 return grant
         return None
     finally:
