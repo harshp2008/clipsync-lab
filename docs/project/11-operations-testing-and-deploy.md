@@ -112,6 +112,9 @@ screen: `DebugHelperActivity` (see `android/README.md`). The helper process is n
 `clipsync-helper` (`adb shell pidof clipsync-helper`; logcat tags `clipsync` and `clipsync-helper`).
 
 * Build: `./android/gradlew -p android clean assembleDebug testDebugUnitTest` (Gradle 8.11.1, normal `~/.gradle` cache).
+* JDK (2026-12-24): use JDK 17 to 21. With JDK 25 as the system default the build fails ("What went wrong: 25.0.5.1"); run Gradle with `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64`.
+* Debug-only test helpers: `DebugConfigActivity` (via `scripts/phone_configure.py`), `DebugClipActivity --es variant uri|raw|rawuri|html|htmluri|richtext|text` (generated test clips) and, since 2026-12-24, `--es variant clear` (empties the clipboard at the end of a test run, so the catch-up read after a restore sends no test clip).
+* Isolated device test (2026-12-24): test relay and test laptop member under Xvfb `:99` in a sandbox, tablet pointed there with `phone_configure.py`, Samsung `mcf_continuity` off for the window; steps and restore in `docs/experiments/2026-12-24-startup-failback-tablet.md`.
 * Install: `adb install -r` over USB. Test device since 2026-12-08: the tablet `R52X708AEHK` (before: A55 `RZCX809Y0FT`). Debug builds are signed with `~/.android/debug.keystore`; never rebuild with another key or `-r` fails (B16).
 * Configure the phone with `scripts/phone_configure.py`; start Shizuku first (see `05-android.md`).
 * Logs: `adb logcat -d` (no clip content is in the app's lines; `adbd` logs the commands given to `adb shell <command>`). Do not run `adb logcat -c` casually; it wipes the evidence.
@@ -127,7 +130,7 @@ One relay serves several groups; each has its own id, token and key (your group 
 | Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 636 passed x3 (2026-12-07, daemon running) |
 | Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 630 passed, 6 skipped (B17, no Pillow) x3 (2026-12-07, daemon running) |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
-| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 112 tests: 110 passed, 2 skipped (2026-12-07; before that 107/105/2 in the 2026-12-06 launch-fix run, `feat/embedded-helper`; was 94/92/2 before it; skips: InteropTest needs its script, PairingTest's real-adb case needs `scripts/adb_pair_check.sh`). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties`. Same on `main` after the merge (2026-12-07) |
+| Kotlin | `./android/gradlew -p android testDebugUnitTest` | 204 tests: 202 passed, 2 skipped (2026-12-24, JDK 21). Older: 112 tests: 110 passed, 2 skipped (2026-12-07; before that 107/105/2 in the 2026-12-06 launch-fix run, `feat/embedded-helper`; was 94/92/2 before it; skips: InteropTest needs its script, PairingTest's real-adb case needs `scripts/adb_pair_check.sh`). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties`. Same on `main` after the merge (2026-12-07) |
 | Real `adb pair` vs our pairing code | `scripts/adb_pair_check.sh` | Paired; wrong code refused (2026-12-06, platform-tools 34.0.4). Sandbox adb server on port 5299, nothing touches the phone |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |

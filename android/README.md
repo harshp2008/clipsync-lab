@@ -17,7 +17,7 @@ Debug builds can also be configured from the laptop, without typing on the phone
 
 ## Build (from the repository root)
 
-Needs JDK 17+, Android SDK platform 36 and build-tools 35.0.0, `ANDROID_HOME` set.
+Needs JDK 17 to 21 (JDK 25 fails with "What went wrong: 25.0.5.1", 2026-12-24: set `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` where 25 is the default), Android SDK platform 36 and build-tools 35.0.0, `ANDROID_HOME` set.
 
 First build the built-in Tailscale library, `app/libs/tsbridge.aar` (not committed; again after
 any change under `tsbridge/`). It needs Go and an Android NDK (`ANDROID_NDK_HOME`), and
