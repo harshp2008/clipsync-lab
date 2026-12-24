@@ -16,7 +16,7 @@ import pytest
 
 from meshcore.config import MeshConfig, PeerConfig, RelayConfig
 from meshcore.coordination import HubTracker
-from meshcore.election import Election
+from meshcore.election import ALONE_CHECK_S, Election
 from meshcore.hub import HubServer
 from meshcore.messages import Hello
 from meshcore.node import Node
@@ -186,6 +186,35 @@ def test_staying_on_its_own_hub_does_not_ask() -> None:
     assert world.asked == 0
 
 
+def test_alone_on_its_own_hub_it_checks_more_often() -> None:
+    world = World()
+    driver = own_hub(world)
+    driver._heartbeat = 10.0
+    assert driver.next_wait() == ALONE_CHECK_S
+    world.alone = False
+    assert driver.next_wait() == 10.0
+    world.alone = RuntimeError("hub stopping")
+    assert driver.next_wait() == 10.0
+
+
+def test_on_another_hub_it_checks_at_the_heartbeat() -> None:
+    world = World()
+    world.reachable.add("relay")
+    driver = election(world)
+    driver._heartbeat = 10.0
+    driver.run_once()
+    assert driver.current_hub == "relay"
+    assert driver.next_wait() == 10.0
+    assert world.asked == 0
+
+
+def test_a_short_heartbeat_is_kept() -> None:
+    world = World()
+    driver = own_hub(world)
+    driver._heartbeat = 0.5
+    assert driver.next_wait() == 0.5
+
+
 # -- real nodes -----------------------------------------------------------------
 
 
@@ -279,3 +308,15 @@ def test_a_laptop_with_a_phone_attached_waits_the_debounce(nodes) -> None:
     assert laptop.is_hub and laptop.hub_id == "laptop"
     assert wait_until(lambda: laptop.hub_id == "relay", DEBOUNCE + 3.0)
     assert time.monotonic() - back >= DEBOUNCE - 0.3
+
+
+def test_with_the_default_heartbeat_a_lone_laptop_is_back_within_a_few_seconds(nodes) -> None:
+    """The 2026-12-23 measurement: 37 to 38 s after a drop of more than a minute."""
+    network = Network()
+    laptop = nodes("laptop", network, heartbeat=10.0)
+    assert wait_until(lambda: laptop.is_hub)
+    time.sleep(0.5)  # the loop is waiting for its next check now
+    network.box_reachable = True
+    back = time.monotonic()
+    assert wait_until(lambda: laptop.hub_id == "relay" and laptop.connected, 8.0)
+    assert time.monotonic() - back < ALONE_CHECK_S + 2.0

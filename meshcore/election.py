@@ -16,6 +16,10 @@ logger = logging.getLogger("meshcore.election")
 
 # Upper bound on stop(): longer than a probe round plus a link connect.
 STOP_JOIN_TIMEOUT_S = 30.0
+# Seconds between checks while this device is its own hub with nobody attached
+# (2026-12-24). Leaving such a hub costs nobody anything, so the other hub is looked for
+# more often than at the heartbeat: after a long network drop a clip came 8 to 9 s late.
+ALONE_CHECK_S = 2.0
 
 
 class Election:
@@ -202,9 +206,21 @@ class Election:
             self._logger.info("own hub has no other device attached: switching to %s now", candidate)
         return alone
 
+    def next_wait(self) -> float:
+        """Seconds until the next check: the heartbeat, or less while alone on our own hub."""
+        if self._alone is None or self._heartbeat <= ALONE_CHECK_S:
+            return self._heartbeat
+        if self.current_hub != self._self_hello.device_id:
+            return self._heartbeat
+        try:
+            alone = bool(self._alone())
+        except Exception:  # noqa: BLE001 - unknown means not alone
+            return self._heartbeat
+        return ALONE_CHECK_S if alone else self._heartbeat
+
     def _loop(self) -> None:
         while not self._stop_event.is_set():
-            self._stop_event.wait(timeout=self._heartbeat)
+            self._stop_event.wait(timeout=self.next_wait())
             if self._stop_event.is_set():
                 break
             try:
