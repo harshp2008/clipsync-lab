@@ -49,9 +49,9 @@ EXIT_NOT_RUNNING = 2
 EXIT_NOTHING_TO_SEND = 3  # clipboard empty (``send`` only)
 EXIT_OTHER = 4
 
-COMMANDS = ("ignore-next", "send", "status", "subscribe", "rules", "pause")
+COMMANDS = ("ignore-next", "send", "status", "subscribe", "rules", "pause", "pair")
 # Commands whose reply is worth printing on success (the first two are silent).
-_PRINTS_REPLY = ("status", "rules", "pause")
+_PRINTS_REPLY = ("status", "rules", "pause", "pair")
 # Overrides the default path, for both the daemon and the commands.
 SOCKET_ENV = "CLIPSYNC_CONTROL_SOCKET"
 
@@ -310,6 +310,8 @@ _HELP = {
     "until interrupted. Flow events cover only this device's own traffic.",
     "rules": "'rules get' prints the rules; 'rules set send|receive DEVICE-ID on|off' changes "
     "one (every device is on by default).",
+    "pair": "'pair list' prints the devices waiting to join (JSON). Approving one is "
+    "'clipsync approve', which asks for its code.",
     "pause": "'pause on' stops all syncing (nothing sent, incoming ignored), 'pause off' "
     "resumes, 'pause status' tells which. It survives a restart.",
 }
@@ -361,7 +363,7 @@ def run_cli(argv: Sequence[str]) -> int:
         "3 clipboard empty (send only), 4 other error.",
     )
     parser.add_argument("--socket", help=f"control socket (default: ${SOCKET_ENV} or the runtime dir)")
-    if command in ("rules", "pause"):
+    if command in ("rules", "pause", "pair"):
         parser.add_argument("words", nargs="+", metavar="WORD", help=_HELP[command])
     try:
         args = parser.parse_args(list(argv[1:]))

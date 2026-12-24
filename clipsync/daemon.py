@@ -378,7 +378,49 @@ class ClipboardDaemon:
             return self._control_rules(args)
         if command == "pause":
             return self._control_pause(args)
+        if command == "pair":
+            return self._control_pair(args)
         return EXIT_OTHER, "unknown command"
+
+    def _control_pair(self, args: list[str]) -> tuple[int, str]:
+        """``pair list`` and ``pair approve ROOM CODE`` (docs/design/easy-setup.md).
+
+        The code is never logged: neither here nor by the control server.
+        """
+        node = getattr(self._transport, "node", None)
+        if node is None or not hasattr(node, "approve_join"):
+            return EXIT_OTHER, "joining needs a meshcore config (peers or a relay)"
+        if args == ["list"]:
+            items = []
+            for request in node.pair_requests():
+                try:
+                    record = json.loads(request["info"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                items.append({
+                    "room": request["room"],
+                    "id": str(record.get("id", ""))[:64],
+                    "name": str(record.get("name", ""))[:40],
+                    "kind": str(record.get("kind", ""))[:16],
+                    "role": str(record.get("role", ""))[:16],
+                    "via": request.get("via"),
+                })
+            return EXIT_OK, json.dumps(items, separators=(",", ":"))
+        if len(args) == 3 and args[0] == "approve":
+            from meshcore.pairing import PairingError
+
+            try:
+                record = node.approve_join(args[1], args[2])
+            except PairingError as exc:
+                return EXIT_OTHER, str(exc)
+            return EXIT_OK, json.dumps(
+                {"id": record["id"], "name": record["name"], "kind": record["kind"],
+                 "role": record["role"]},
+                separators=(",", ":"),
+            )
+        return EXIT_OTHER, "usage: pair list | pair approve ROOM CODE"
 
     def _control_clipboard(self, command: str) -> tuple[int, str]:
         with self._engine_lock:
@@ -595,6 +637,41 @@ class ClipboardDaemon:
         self._transport.close()
 
 
+SETUP_COMMANDS = ("join", "approve", "setup", "doctor")
+
+
+def _join_notifier() -> Callable[[list[dict[str, Any]]], None]:
+    """A desktop notice when a new device waits to join (names only, never a code)."""
+    seen: set[str] = set()
+    notifier: list[Any] = []
+
+    def changed(requests: list[dict[str, Any]]) -> None:
+        for request in requests:
+            room = request.get("room")
+            if not isinstance(room, str) or room in seen:
+                continue
+            seen.add(room)
+            try:
+                record = json.loads(request.get("info", ""))
+                name = "".join(c for c in str(record.get("name", "")) if c.isprintable())[:40]
+            except (TypeError, ValueError, AttributeError):
+                continue
+            logger.info("a device waits to join: %s", name or "unnamed")
+            try:
+                if not notifier:
+                    from .notices import DesktopNotifier
+
+                    notifier.append(DesktopNotifier())
+                notifier[0].show(
+                    f"{name or 'A device'} wants to join clipsync",
+                    "Run 'clipsync approve' and type the code shown on that device.",
+                )
+            except Exception:  # noqa: BLE001 - a notice must never break sync
+                pass
+
+    return changed
+
+
 def _start_control(daemon: ClipboardDaemon) -> ControlServer | None:
     """Open the control socket; without one the daemon still syncs."""
     path = socket_path()
@@ -797,6 +874,10 @@ def main(
     words = list(sys.argv[1:] if argv is None else argv)
     if words and words[0] in COMMANDS:
         return run_cli(words)
+    if words and words[0] in SETUP_COMMANDS:
+        from .setup import run_setup
+
+        return run_setup(words)
     try:
         args = _parse_args(argv)
     except SystemExit as exc:
@@ -853,6 +934,9 @@ def main(
 
         def _make_mesh_transport(cfg: DaemonConfig) -> Transport:
             node = Node(cfg.to_mesh_config())
+            # Hear about devices that wait to join, and tell the user (2026-12-24).
+            node.enable_pairing()
+            node.on_pair_waiting(_join_notifier())
             return MeshStateTransport(node)
 
         make_transport = _make_mesh_transport

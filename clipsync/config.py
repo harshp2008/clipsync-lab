@@ -64,6 +64,7 @@ _ALLOWED_KEYS = frozenset(
         "notify_images",
         "image_helper",
         "png_copy_max_megapixels",
+        "mesh",
     }
 )
 
@@ -119,6 +120,9 @@ class DaemonConfig:
     # 2026-12-18 fix run (review M1, D8): largest image (megapixels) that also gets a
     # PNG copy in native mode; 0 = never.  Protects Win11Clip, which stores PNG only.
     png_copy_max_megapixels: float = 12.6
+    # 2026-12-24: run on meshcore even with no peers and no relay yet (the first device
+    # of a group made by 'clipsync setup', or a device that joined one).
+    mesh: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.peers, tuple):
@@ -163,7 +167,7 @@ class DaemonConfig:
 
     def uses_meshcore(self) -> bool:
         """Whether this config must run on a meshcore Node (not the legacy relay)."""
-        return bool(self.peers) or self.role == "relay" or self.relay is not None
+        return bool(self.peers) or self.role == "relay" or self.relay is not None or self.mesh
 
 
 def _validate_positive_float(value: Any, name: str) -> float:
@@ -517,8 +521,11 @@ def load_config(path: str | Path) -> DaemonConfig:
                 f"'relay_url' must have scheme 'ws' or 'wss' and a non-empty host, got {relay_url_raw!r}"
             )
         relay_url = relay_url_raw
-    elif not peers and relay_obj is None and role != "relay":
+    elif not peers and relay_obj is None and role != "relay" and data.get("mesh") is not True:
         raise ConfigError("Missing required key: 'relay_url'")
+    mesh = data.get("mesh", False)
+    if not isinstance(mesh, bool):
+        raise ConfigError("'mesh' must be a bool")
 
     # token / token_file
     token = _resolve_secret(
@@ -747,6 +754,7 @@ def load_config(path: str | Path) -> DaemonConfig:
         notify_images=notify_images,
         image_helper=image_helper,
         png_copy_max_megapixels=png_copy_max_megapixels,
+        mesh=mesh,
     )
 
 
