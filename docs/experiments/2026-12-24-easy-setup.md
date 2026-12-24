@@ -7,7 +7,7 @@ Design: [`../design/easy-setup.md`](../design/easy-setup.md).
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-24, 13:07 IST to (running) |
+| Date and time | 2026-12-24, 13:07 to 17:52 IST (stopped by the usage limit from about 14:00 to 16:30) |
 | Model | Claude Opus 5.6 from 13:07, **Opus 5.5 from 13:43** (Harsh's rule of 24 Dec: 5.6 only when really needed), usage-limit stop at about 14:00, Opus 5.6 again from 16:30 |
 | Branch | `feat/easy-setup`, pushed. Not merged, no release |
 | Base | `main` at `555e929` (the startup-failback run had merged). `132b448` (docs only) merged in at 16:30 |
@@ -29,7 +29,7 @@ Design: [`../design/easy-setup.md`](../design/easy-setup.md).
 | 7. Device list (signed log), `clipsync devices`, `clipsync revoke` with a new key, `clipsync join --again` | done, tested, in the end-to-end run | `97e72a7` |
 | 8. Android: "Join a group" screen, follows the device list and a new group key, stops when removed | done, tested on the laptop's JVM against real Python nodes. Approving from the app is not built | `b6baa71` |
 | 9. Tablet check, then back to `family-a` | done, passed | see git log, "Go key" |
-| 10. Full gate, docs, tracker | to do | |
+| 10. Full gate, docs, tracker | done | this file's last commit |
 
 ## Research, in short
 
@@ -108,7 +108,18 @@ Found by this run's own tests in its new code, and fixed before the commit (no B
 | Base (record of the run before) | 755 passed | 745 passed, 10 skipped | 204, 0 failed, 2 skipped |
 | Part 7, development run (17:15; not a gate run, the Android files changed meanwhile) | 825 passed, 1 skipped | 815 passed, 11 skipped | - |
 | Part 8, development run (17:27) | new vector tests: 2 passed | new vector tests: 2 passed | 212 passed, 3 skipped, 0 failed |
-| Part 8, `scripts/android_join_check.py` (app code against real nodes: join, two key changes, removal) | - | - | 3 of 3 runs passed |
+| Part 8, `scripts/android_join_check.py` (app code against real nodes: join, two key changes, removal) | - | - | 3 of 3 runs passed, and once more on the final code |
+| `scripts/android_interop_check.py` (clips between the app code and Python), final code | - | - | 4 of 4 received |
+| **Gate, run 1** (17:35, 157 s) | 827 passed, 1 skipped | 817 passed, 11 skipped | 212 passed, 3 skipped, 0 failed |
+| **Gate, run 2** (17:38, 197 s) | 827 passed, 1 skipped | 817 passed, 11 skipped | 212 passed, 3 skipped, 0 failed |
+| **Gate, run 3** (17:41, 249 s) | 827 passed, 1 skipped | 817 passed, 11 skipped | 212 passed, 3 skipped, 0 failed |
+
+Each gate run is every test file once per Python environment, both environments at the same time, the files split over 5
+(run 1) or 8 (runs 2 and 3) pytest processes to save time. The code did not change during or after the gate; only docs
+did, and the 41 tests that read docs were run again after that (passed). A small test run of another project was going
+on at the start (one core of 22). Skips: 3.12 the QR read-back test (needs OpenCV; it passes with the system Python),
+3.13 the same and 10 that need Pillow. Kotlin: 215 tests; the 3 skipped ones need a script. `scripts/e2e_join.sh`
+passed again at the end, on 3.12.
 
 ## Not verified
 

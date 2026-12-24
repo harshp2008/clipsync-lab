@@ -5,12 +5,31 @@
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
+## Set up a new device in one step
+
+One command on the new device, one approval on a device that is already in the group. The new device
+shows a code; run `clipsync approve` on the other one and type it. No key or config file is copied.
+
+| New device | On it |
+|---|---|
+| Laptop | `scripts/install.sh` |
+| Headless box (relay) | `scripts/install.sh --relay` |
+| Phone, tablet | Open the app, "Join a group", type the hub's address |
+| The first device of all | `scripts/install.sh --new-group NAME` |
+
+`clipsync devices` lists the group, `clipsync revoke DEVICE` takes one out and gives the others a new key,
+`clipsync doctor` explains what is wrong. This is on the branch `feat/easy-setup` (2026-12-24), not in `main` yet:
+the hub and the approving device need this build. Not tried yet: a fresh machine (`apt`) and the box. How it works and
+what it protects: [`docs/design/easy-setup.md`](docs/design/easy-setup.md). Words: the
+[glossary](docs/project/README.md#5-glossary).
+
 ## Current state (2026-12-24)
 
 | Part | State |
 |---|---|
-| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (still on `a69a2ce`, the 2026-12-18 code) |
-| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-18 |
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon`, and on the old laptop (both on `main` at `555e929` since 2026-12-24) |
+| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); on `555e929` since 2026-12-24 |
+| Joining, device list, removing a device | Built on `feat/easy-setup`, tested on one laptop and with the tablet; not merged, not on the box or the laptops |
 | Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
 | Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
@@ -19,8 +38,8 @@ between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
 Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
 `fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
-tablet runs it; the live laptop daemon, the box and the A55 still run the 2026-12-18 code and are updated separately
-(`docs/project/11-operations-testing-and-deploy.md`). `docs/experiments/STATUS.md` says what is installed and verified.
+box and both laptops run it; the A55 still runs the 2026-12-18 code. `feat/easy-setup` is built on it and not merged
+(revert tag `pre-easy-setup-2026-12-24`); the tablet runs that branch's app. `docs/experiments/STATUS.md` says what is installed and verified.
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
@@ -383,8 +402,9 @@ No phone, network or real clipboard needed. Two environments are kept in the rep
 cd android && ./gradlew testDebugUnitTest      # Kotlin unit tests (needs the Android SDK)
 ```
 
-Current counts (2026-12-24): 3.12 **755 passed**; 3.13 **745 passed, 10 skipped** (the skips
-need Pillow). A branch is done after three consecutive clean runs on both (rule in
+Current counts (2026-12-24, `feat/easy-setup`): 3.12 **827 passed, 1 skipped**; 3.13 **817 passed, 11 skipped** (the
+skips need Pillow or OpenCV); Kotlin 215 tests, 3 skipped. `scripts/e2e_join.sh` checks joining and removing devices with
+real daemons. A branch is done after three consecutive clean runs on both (rule in
 `docs/project/13-agent-rules.md`). The suite covers the wire format, the sync engine (echo,
 re-copy rules, ordering, B68 start rule), meshcore (election, failover and failback, groups,
 LAN, the state channel, delivery acks), the hub, the daemon and the deploy smoke test, all

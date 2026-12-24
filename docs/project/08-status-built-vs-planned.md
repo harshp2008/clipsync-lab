@@ -41,6 +41,13 @@ test group), B53 **VERIFIED** on real Wi-Fi (clip about 1.1 s after the network 
 `fix/image-sync-and-ui` and `fix/timing-bugs-2026-12-23` (revert tag `pre-merge-2026-12-23`). The live laptop daemon,
 the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-startup-failback-tablet.md`.
 
+**2026-12-24 (easy setup):** `feat/easy-setup` (off `main` at `555e929`, revert tag `pre-easy-setup-2026-12-24`, pushed,
+not merged): join with a code, installer, signed device list, revoke with a new key. **TESTED** on loopback with real
+daemons; the app's join, new key and removal **VERIFIED** on the tablet in a throwaway group. Python 3.12: 827 passed,
+1 skipped x3; 3.13: 817 passed, 11 skipped x3; Kotlin 215 tests, 0 failed, 3 skipped. Not verified: a real `apt` install,
+the box, two real laptops, the A55. The box and both laptops run `main` (`555e929`), the tablet this branch, the A55 the
+2026-12-18 code. Record: `docs/experiments/2026-12-24-easy-setup.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```
@@ -91,6 +98,10 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Image shrink both sides (6,000,000 bytes; 16 MB on `fix/image-sync-and-ui`) | done | Laptop side checked on the real clipboard with a loopback peer; phone side on device |
 | Hub election, failover, automatic failback to preferred relay | done | TESTED loopback; checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
 | Groups and mom's isolated group | done | TESTED; example config only, nothing installed |
+| Join with a code, `clipsync approve` | done on `feat/easy-setup` | TESTED (three daemons on one laptop); VERIFIED 2026-12-24 tablet to laptop. Box and two real laptops: not yet |
+| Device list, revoke with a new key, join again | done on `feat/easy-setup` | TESTED; VERIFIED 2026-12-24 with the tablet |
+| `scripts/install.sh` | done on `feat/easy-setup` | TESTED without `apt`; `--relay` only as a dry run |
+| Approve, revoke, QR scanner in the app; a setup window on the laptop | **not built** | |
 | LAN discovery / hotspot | done | TESTED loopback; real hotspot test owed |
 | State channel (no lost copy in handover) | done | TESTED (S1 to S14, smoke) |
 | Deploy units | written | `systemd-analyze verify` only |
