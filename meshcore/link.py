@@ -28,6 +28,8 @@ from meshcore.messages import (
     CONTROL_CLIP_ACK,
     CONTROL_CLIP_HELD,
     CONTROL_LEAVING,
+    CONTROL_PAIR_MSG,
+    CONTROL_PAIR_WAITING,
     CONTROL_ROSTER,
     CONTROL_STATUS_FLOW,
     CONTROL_STATUS_ROSTER,
@@ -83,16 +85,34 @@ def ws_connect(url: str, token: str, **kwargs: Any) -> Any:
     return _ws_connect(url, extra_headers=headers, **kwargs)
 
 
+def ws_connect_open(url: str, **kwargs: Any) -> Any:
+    """Open a client connection without a token (a new device's ``/pair`` request)."""
+    if _NEW_API:
+        return _ws_connect(url, **_NO_PROXY, **kwargs)
+    return _ws_connect(url, **kwargs)
+
+
+def _bare_path(path: str | None) -> str:
+    return (path or "/").split("?", 1)[0]
+
+
 def ws_serve(
     handler: Callable[..., Any],
     *,
     authorize: Callable[[str | None], bool],
+    open_paths: frozenset[str] = frozenset(),
     **kwargs: Any,
 ) -> Any:
-    """Serve ``handler``, answering 403 when ``authorize(header)`` is false."""
+    """Serve ``handler``, answering 403 when ``authorize(header)`` is false.
+
+    A request for one of ``open_paths`` needs no token; the handler must check it
+    itself (:func:`ws_path`).
+    """
     if _NEW_API:
 
         def process_request(connection: Any, request: Any) -> Any:
+            if _bare_path(request.path) in open_paths:
+                return None
             if authorize(request.headers.get("Authorization")):
                 return None
             return connection.respond(HTTPStatus.FORBIDDEN, "")
@@ -100,11 +120,45 @@ def ws_serve(
     else:
 
         async def process_request(path: str, request_headers: Any) -> Any:
+            if _bare_path(path) in open_paths:
+                return None
             if authorize(request_headers.get("Authorization")):
                 return None
             return (HTTPStatus.FORBIDDEN, [], b"")
 
     return _ws_serve(handler, process_request=process_request, **kwargs)
+
+
+def ws_path(ws: Any) -> str:
+    """The path of a server-side connection, without its query."""
+    path = ws.request.path if _NEW_API else getattr(ws, "path", "/")
+    return _bare_path(path)
+
+
+def ws_remote_host(ws: Any) -> str:
+    """The peer's IP address of a server-side connection ("" when unknown)."""
+    address = getattr(ws, "remote_address", None)
+    if isinstance(address, (tuple, list)) and address:
+        return str(address[0])
+    return ""
+
+
+def ws_refused_status(exc: BaseException) -> int | None:
+    """The HTTP status of a refused handshake (403 from a hub that predates ``/pair``)."""
+    status = getattr(exc, "status_code", None)  # legacy InvalidStatusCode
+    if status is None:
+        response = getattr(exc, "response", None)  # 13+ InvalidStatus
+        status = getattr(response, "status_code", None)
+    return int(status) if isinstance(status, int) else None
+
+
+def ws_limit_size(ws: Any, max_size: int) -> None:
+    """Lower the largest message one server-side connection may send (``/pair``)."""
+    protocol = getattr(ws, "protocol", None)
+    if _NEW_API and protocol is not None and hasattr(protocol, "max_size"):
+        protocol.max_size = max_size
+    elif hasattr(ws, "max_size"):
+        ws.max_size = max_size
 
 
 def ws_auth_header(ws: Any) -> str:
@@ -246,8 +300,11 @@ class Link:
         on_status: Callable[[dict[str, Any]], None] | None = None,
         on_ack: Callable[[dict[str, Any]], None] | None = None,
         keepalive: float | None = None,
+        on_pair: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._url: str = url
+        # pair_waiting and pair_msg from the hub (meshcore.rendezvous), passed on as they are.
+        self._on_pair: Callable[[dict[str, Any]], None] | None = on_pair
         # Seconds between pings, to notice a connection that is dead without a close.
         self._keepalive: float | None = keepalive
         self._on_ack: Callable[[dict[str, Any]], None] | None = on_ack
@@ -655,6 +712,12 @@ class Link:
                             if ack is not None and self._on_ack is not None:
                                 try:
                                     self._on_ack(ack)
+                                except Exception:
+                                    pass
+                        elif msg_type in (CONTROL_PAIR_WAITING, CONTROL_PAIR_MSG):
+                            if self._on_pair is not None:
+                                try:
+                                    self._on_pair(payload)
                                 except Exception:
                                     pass
                         elif msg_type == CONTROL_LEAVING:

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
+import queue
 import re
 from pathlib import Path
 import threading
@@ -47,12 +49,18 @@ from meshcore.election import Election
 from meshcore.hub import HubServer
 from meshcore.link import Link, LinkError, probe_hub
 from meshcore.messages import (
+    CONTROL_PAIR_MSG,
+    CONTROL_PAIR_SEND,
+    CONTROL_PAIR_SUB,
+    CONTROL_PAIR_WAITING,
     Hello,
     STATE_MAGIC,
     decode_state_frame_ex,
     encode_state_frame,
     encode_state_sync,
 )
+from meshcore.pairing import Approver, PairingError
+
 from meshcore.status import (
     ROLE_DEVICE_HUB,
     ROLE_RELAY,
@@ -63,6 +71,8 @@ from meshcore.status import (
 __all__ = ["Node", "NodeError"]
 
 logger = logging.getLogger("meshcore.node")
+
+_PAIR_SUB = json.dumps({"type": CONTROL_PAIR_SUB, "v": 1}, separators=(",", ":"))
 
 # Seconds between a member's pings to its hub (a dead link is noticed after three of these).
 LINK_KEEPALIVE_S = 20.0
@@ -189,6 +199,15 @@ class Node:
 
         self._receive_callbacks: list[Callable[[str | None, bytes], None]] = []
         self._hub_changed_callbacks: list[Callable[[str], None]] = []
+
+        # Joining with a code (docs/design/easy-setup.md): off until the app enables it.
+        self._pair_enabled: bool = False
+        self._pair_lock = threading.Lock()
+        self._pair_local: dict[str, dict[str, Any]] = {}  # waiting on our own server
+        self._pair_remote: dict[str, dict[str, Any]] = {}  # waiting on the hub we use
+        self._pair_inbox: dict[str, queue.Queue[dict[str, Any]]] = {}
+        self._pair_callbacks: list[Callable[[list[dict[str, Any]]], None]] = []
+        self._granted_ids: set[str] = set()  # given out here, maybe not connected yet
 
         self._started: bool = False
         self._stopped: bool = False
@@ -459,6 +478,7 @@ class Node:
             on_status=self._emit_status,
             local_acks=self._acks,
             on_delivery=self._handle_ack,
+            on_pair=self._on_local_pair,
         )
         self._hub.start()
 
@@ -821,6 +841,175 @@ class Node:
         elif event["event"] == "ack":
             self._delivery.acked(event["id"], event["from"])
 
+    # -- joining with a code ----------------------------------------------------------
+
+    def enable_pairing(self) -> None:
+        """Hear about devices waiting to join (on our own server and on the hub we use)."""
+        self._pair_enabled = True
+        with self._link_lock:
+            link = self._link
+        if link is not None and link.connected:
+            try:
+                link.send_control(_PAIR_SUB)
+            except LinkError:
+                pass
+
+    def on_pair_waiting(self, callback: Callable[[list[dict[str, Any]]], None]) -> None:
+        """Call ``callback(requests)`` whenever the list of waiting devices changes."""
+        self._pair_callbacks.append(callback)
+
+    def pair_requests(self) -> list[dict[str, Any]]:
+        """Devices waiting to join: ``{"room", "alg", "pk", "info", "via"}``."""
+        with self._pair_lock:
+            out = [dict(r, via="self") for r in self._pair_local.values()]
+            out += [
+                dict(r, via="hub") for k, r in self._pair_remote.items() if k not in self._pair_local
+            ]
+        return out
+
+    def _on_pair_event(self, event: Any, local: bool) -> None:
+        if not isinstance(event, dict):
+            return
+        kind = event.get("type")
+        if kind == CONTROL_PAIR_WAITING:
+            requests = event.get("requests")
+            if not isinstance(requests, list):
+                return
+            table = {
+                r["room"]: r for r in requests[:16]
+                if isinstance(r, dict) and isinstance(r.get("room"), str)
+            }
+            with self._pair_lock:
+                if local:
+                    self._pair_local = table
+                else:
+                    self._pair_remote = table
+            current = self.pair_requests()
+            for cb in list(self._pair_callbacks):
+                try:
+                    cb(current)
+                except Exception:
+                    logger.debug("pair callback failed", exc_info=True)
+        elif kind == CONTROL_PAIR_MSG:
+            room, msg = event.get("room"), event.get("msg")
+            with self._pair_lock:
+                inbox = self._pair_inbox.get(room) if isinstance(room, str) else None
+            if inbox is not None and isinstance(msg, dict):
+                inbox.put(msg)
+
+    def _on_local_pair(self, event: dict[str, Any]) -> None:
+        self._on_pair_event(event, local=True)
+
+    def _on_remote_pair(self, event: dict[str, Any]) -> None:
+        self._on_pair_event(event, local=False)
+
+    def _pair_send(self, room: str, msg: dict[str, Any], local: bool) -> None:
+        if local:
+            if self._hub is None:
+                raise PairingError("this device's server is not running")
+            self._hub.pair_send_local(room, msg)
+            return
+        with self._link_lock:
+            link = self._link
+        if link is None or not link.connected:
+            raise PairingError("not connected to the hub")
+        text = json.dumps({"type": CONTROL_PAIR_SEND, "room": room, "msg": msg}, separators=(",", ":"))
+        try:
+            link.send_control(text)
+        except LinkError as exc:
+            raise PairingError("not connected to the hub") from exc
+
+    def grant_for(self, record: dict[str, Any], device_id: str) -> dict[str, Any]:
+        """What a new device needs to run in this group. Holds the group secrets."""
+        cfg = self._config
+        peers: list[dict[str, Any]] = []
+        for p in cfg.peers:
+            if p.device_id == device_id:
+                continue
+            peers.append({
+                "device_id": p.device_id, "name": p.name, "address": p.address,
+                "addresses": [
+                    {"kind": a.kind, "host": a.host, **({"port": a.port} if a.port else {})}
+                    for a in p.addresses
+                ],
+                "will_hub": p.will_hub,
+            })
+        if cfg.will_hub and not _is_loopback(cfg.bind) and cfg.bind not in ("0.0.0.0", "::"):
+            host = f"[{cfg.bind}]" if ":" in cfg.bind else cfg.bind
+            peers.append({
+                "device_id": cfg.device_id, "name": cfg.name, "address": f"{host}:{cfg.port}",
+                "addresses": [], "will_hub": True,
+            })
+        grant: dict[str, Any] = {
+            "v": 1,
+            "group": cfg.group_id,
+            "token": cfg.token,
+            "device_id": device_id,
+            "peers": peers,
+            "relay": (
+                {"address": cfg.relay.address, "device_id": cfg.relay.device_id}
+                if cfg.relay is not None else None
+            ),
+            "by": cfg.device_id,
+        }
+        # A relay passes clips along unread: it never gets the key (docs/design/easy-setup.md).
+        if record.get("role") != "relay" and cfg.e2e_key is not None:
+            grant["e2e_key"] = cfg.e2e_key
+        return grant
+
+    def _taken_ids(self) -> set[str]:
+        taken = {self.device_id} | {p.device_id for p in self._config.peers}
+        if self._config.relay is not None:
+            taken.add(self._config.relay.device_id)
+        known = self.known_devices
+        if known is not None:
+            taken |= {d.id for d in known.entries()}
+        return taken | self._granted_ids
+
+    def approve_join(self, room: str, code: str, *, timeout: float = 30.0) -> dict[str, Any]:
+        """Let the device waiting in ``room`` in, if ``code`` is its code.
+
+        Returns its record (with the id it was given). Raises
+        :class:`meshcore.pairing.PairingError` (``WrongCode`` for a wrong code).
+        """
+        if self.is_relay:
+            raise PairingError("a relay cannot approve: approve on a device of the group")
+        with self._pair_lock:
+            local = room in self._pair_local
+            request = self._pair_local.get(room) or self._pair_remote.get(room)
+            if request is None:
+                raise PairingError("that device is not waiting any more")
+            if room in self._pair_inbox:
+                raise PairingError("that device is being approved already")
+            inbox: queue.Queue[dict[str, Any]] = queue.Queue()
+            self._pair_inbox[room] = inbox
+        try:
+            approver = Approver(request, code)
+
+            def answer(wait: float) -> dict[str, Any]:
+                try:
+                    return inbox.get(timeout=wait)
+                except queue.Empty:
+                    raise PairingError("the new device did not answer") from None
+
+            self._pair_send(room, approver.accept_message(), local)
+            approver.on_confirm(answer(timeout))
+            device_id = approver.record["id"]
+            taken = self._taken_ids()
+            n = 2
+            while device_id in taken:
+                device_id = f"{approver.record['id'][:56]}-{n}"
+                n += 1
+            self._granted_ids.add(device_id)
+            self._pair_send(room, approver.grant_message(self.grant_for(approver.record, device_id)), local)
+            approver.on_done(answer(10.0))
+            record = dict(approver.record, id=device_id)
+            logger.info("device %s (%s) joined the group", device_id, record["kind"])
+            return record
+        finally:
+            with self._pair_lock:
+                self._pair_inbox.pop(room, None)
+
     def roster(self) -> list[Hello]:
         """Return the current cluster roster sorted by coordination.order."""
         if self.is_relay:
@@ -1004,6 +1193,7 @@ class Node:
                     on_status=self._handle_client_status,
                     on_ack=self._handle_ack,
                     keepalive=self.link_keepalive,
+                    on_pair=self._on_remote_pair,
                 )
                 # The callback runs on the link worker thread *inside* connect(),
                 # while Node still holds _link_lock, so it must be given the link
@@ -1047,6 +1237,13 @@ class Node:
             link.send_control(encode_state_sync())
         except Exception:
             return
+        if self._pair_enabled:
+            try:
+                link.send_control(_PAIR_SUB)
+            except Exception:
+                pass
+        with self._pair_lock:
+            self._pair_remote = {}  # a new hub: what the old one listed is gone
         # Opt in to the status feed, with the roster we remember (an old hub ignores this).
         known = self.known_devices
         try:

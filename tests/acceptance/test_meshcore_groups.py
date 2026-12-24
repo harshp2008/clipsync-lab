@@ -900,6 +900,8 @@ def test_g7_dependency_allowlist() -> None:
         "status.py",  # 2026-12-06: known-device roster, stdlib only (feat/status-routing)
         "delivery.py",  # 2026-12-08: delivery acks, stdlib only (feat/ordering-and-acks)
         "pairing.py",  # 2026-12-24: join with a code; crypto through meshcore.crypto (feat/easy-setup)
+        "rendezvous.py",  # 2026-12-24: the hub's /pair broker, stdlib only
+        "enroll.py",  # 2026-12-24: the new device's side; websockets only through link.py
     }
     for path in files:
         roots = _import_roots(path.read_text(encoding="utf-8"), str(path))

@@ -26,6 +26,14 @@ CONTROL_ACK_READY = "ack_ready"
 CONTROL_CLIP_HELD = "clip_held"
 CONTROL_CLIP_ACK = "clip_ack"
 ACK_VERSION = 1  # the highest version spoken here; the range is 1 to this
+# Joining with a code (docs/design/easy-setup.md), opt-in like the status feed: a member
+# sends pair_sub, then the hub tells it who waits (pair_waiting) and passes the messages of
+# the exchange (pair_send from the member, pair_msg to it). Old hubs ignore pair_sub.
+CONTROL_PAIR_SUB = "pair_sub"
+CONTROL_PAIR_WAITING = "pair_waiting"
+CONTROL_PAIR_SEND = "pair_send"
+CONTROL_PAIR_MSG = "pair_msg"
+PAIR_PATH = "/pair"  # where a new device, which has no token yet, opens its request
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
 STATE_MAGIC = b"\x00mc2s\x00"
@@ -325,6 +333,8 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
         return (msg_type, dict(data))
     if msg_type in (CONTROL_ACK_SUB, CONTROL_ACK_READY, CONTROL_CLIP_HELD, CONTROL_CLIP_ACK):
         return (msg_type, dict(data))  # meshcore.delivery validates the fields
+    if msg_type in (CONTROL_PAIR_SUB, CONTROL_PAIR_WAITING, CONTROL_PAIR_SEND, CONTROL_PAIR_MSG):
+        return (msg_type, dict(data))  # meshcore.rendezvous validates the fields
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")
 

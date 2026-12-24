@@ -25,7 +25,20 @@ from meshcore.delivery import (
     parse_clip_id,
 )
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES, GroupConfig
-from meshcore.link import ws_auth_header, ws_is_closed, ws_serve
+from meshcore.link import (
+    ws_auth_header,
+    ws_is_closed,
+    ws_limit_size,
+    ws_path,
+    ws_remote_host,
+    ws_serve,
+)
+from meshcore.rendezvous import (
+    FIRST_MESSAGE_S,
+    MAX_JOINER_MESSAGE_CHARS,
+    ROOM_LIFETIME_S,
+    PairBroker,
+)
 from meshcore.coordination import (
     MAX_CLOCK_AHEAD_S,
     MAX_STATE_KEYS_PER_GROUP,
@@ -39,7 +52,10 @@ from meshcore.messages import (
     CONTROL_CLIP_ACK,
     CONTROL_HELLO,
     CONTROL_LEAVING,
+    CONTROL_PAIR_SEND,
+    CONTROL_PAIR_SUB,
     CONTROL_STATE_SYNC,
+    PAIR_PATH,
     CONTROL_STATUS_SUB,
     Hello,
     STATE_MAGIC,
@@ -75,6 +91,8 @@ DEAD_PEER_PROBE_S = 30  # and ask again this often
 
 # Clips per group whose confirmations are remembered (memory only).
 _MAX_DELIVERIES = 32
+
+_LOCAL_MEMBER = "local"  # the hub's own device, as a member of the pair broker
 
 __all__ = [
     "DEFAULT_MAX_FRAME_BYTES",
@@ -175,6 +193,7 @@ class HubServer:
         on_status: Callable[[dict[str, Any]], None] | None = None,
         local_acks: bool = False,
         on_delivery: Callable[[dict[str, Any]], None] | None = None,
+        on_pair: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         if not isinstance(host, str) or len(host) == 0:
             raise ValueError("host must be a non-empty string")
@@ -270,6 +289,11 @@ class HubServer:
         self._deliveries: dict[str, dict[StateVersion, dict[str, Any]]] = {
             g.id: {} for g in self._groups
         }
+
+        # New devices waiting to join (docs/design/easy-setup.md). Touched only on the
+        # loop thread. The hub's own device gets its events through on_pair.
+        self._pair = PairBroker()
+        self._on_pair = on_pair
 
         self._lock = threading.Lock()
         self._clients_lock = threading.Lock()
@@ -391,6 +415,66 @@ class HubServer:
                 self._state_sent_versions.clear()
                 self._status_ws.clear()
                 self._ack_ws.clear()
+
+    # -- joining with a code (meshcore.rendezvous) ------------------------------------
+
+    def _local_pair_event(self, text: str) -> None:
+        if self._on_pair is None:
+            return
+        try:
+            self._on_pair(json.loads(text))
+        except Exception:
+            logger.debug("pair callback failed", exc_info=True)
+
+    def pair_send_local(self, room: str, msg: dict[str, Any]) -> None:
+        """The hub's own device answers a waiting device. Never raises."""
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._pair.from_member, _LOCAL_MEMBER, room, msg)
+
+    async def _pair_handler(self, ws: Any) -> None:
+        """A new device's request on ``/pair``: no token, everything limited."""
+        if self._stopping:
+            await ws.close(1001, "Server shutdown")
+            return
+        ws_limit_size(ws, MAX_JOINER_MESSAGE_CHARS)
+        queue: asyncio.Queue[bytes | str] = asyncio.Queue()
+        sender_task = asyncio.create_task(self._client_sender(ws, queue))
+        loop = asyncio.get_running_loop()
+        try:
+            try:
+                first = await asyncio.wait_for(ws.recv(), FIRST_MESSAGE_S)
+            except Exception:
+                return
+            why = self._pair.open(ws, ws_remote_host(ws), first, queue.put_nowait)
+            if why is not None:
+                await ws.close(1008, why)
+                return
+            deadline = loop.time() + ROOM_LIFETIME_S
+            while True:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    break
+                try:
+                    text = await asyncio.wait_for(ws.recv(), remaining)
+                except asyncio.TimeoutError:
+                    break
+                if not self._pair.from_joiner(ws, text):
+                    break
+            await ws.close(1000, "")
+        except websockets.exceptions.ConnectionClosed:
+            pass
+        except Exception:
+            logger.debug("pair connection failed", exc_info=True)
+        finally:
+            self._pair.joiner_gone(ws)
+            # Let what was queued for it (a last grant) go out before the sender stops.
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(queue.join(), 2.0)
+            sender_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sender_task
 
     def _signal_stop(self) -> None:
         if self._stop_event is not None and not self._stop_event.is_set():
@@ -948,6 +1032,7 @@ class HubServer:
                     self._server = await ws_serve(
                         self._handler,
                         authorize=authorize,
+                        open_paths=frozenset({PAIR_PATH}),
                         host=self._host,
                         port=self._port,
                         max_size=self._max_frame_bytes,
@@ -975,6 +1060,8 @@ class HubServer:
             self._running = True
             self._stopping = False
             self._stop_event = asyncio.Event()
+            if self._on_pair is not None:
+                self._pair.subscribe(_LOCAL_MEMBER, self._local_pair_event)
             self._started_event.set()
         except BaseException as exc:
             self._start_error = exc
@@ -1062,6 +1149,9 @@ class HubServer:
             pass
 
     async def _handler(self, ws: Any, *args: Any) -> None:
+        if ws_path(ws) == PAIR_PATH:
+            await self._pair_handler(ws)
+            return
         auth = ws_auth_header(ws)
         token_candidate = auth[7:] if isinstance(auth, str) and auth.startswith("Bearer ") else ""
         bound_group_id: str | None = None
@@ -1272,6 +1362,12 @@ class HubServer:
                                 with self._clients_lock:
                                     self._ack_ws.add(ws)
                                 queue.put_nowait(encode_ack_ready(min(wanted, ACK_VERSION)))
+                        elif msg_type == CONTROL_PAIR_SUB:
+                            if ws in self._hello_by_ws:
+                                self._pair.subscribe(ws, queue.put_nowait)
+                        elif msg_type == CONTROL_PAIR_SEND:
+                            if ws in self._hello_by_ws:
+                                self._pair.from_member(ws, data.get("room"), data.get("msg"))
                         elif msg_type == CONTROL_CLIP_ACK:
                             acked = parse_clip_id(data.get("id"))
                             device_id = self._device_id_of(ws)
@@ -1333,6 +1429,7 @@ class HubServer:
                 self._state_sent_versions.pop(ws, None)
                 self._status_ws.discard(ws)
                 self._ack_ws.discard(ws)
+            self._pair.member_gone(ws)
             sender_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sender_task
