@@ -124,14 +124,66 @@ One full run per environment after Part A, code at `f9378f7`, before moving on (
 | Install | `adb -s R52X708AEHK install -r` at 11:26:08 to 11:26:28 IST: Success. `lastUpdateTime=2026-12-24 11:26:27` |
 | After the install | App process up; settings unchanged (hub urls box then this laptop, group `family-a`, device id `tablet`, service on, image setting not set = Original, built-in Tailscale enabled and joined); log: "embedded helper attached", "catch-up: nothing new", "helper state Running" |
 
-## Stopped here (usage limit reached at about 11:27 IST)
+The run hit the usage limit at about 11:27 IST, right after this part, and went on at 11:31 IST.
 
-Not done yet: **Part C** (echo test with Always PNG / Always JPEG against the test hub, the B53 Wi-Fi drop check),
-**the three-run gate** on both Python environments, and **the merge**. Nothing was merged. The tablet is still on
-family-a, settings unchanged, Samsung `mcf_continuity` not touched. A test-group sandbox with configs (no daemon
-running) is `/tmp/w11c-sandbox.zDzJXy`; the old-code export is `/tmp/w11c-sandbox.oEeQ3M`. Both still exist.
+## Part C: echo test on the tablet, isolated
 
-Plan for Part C (already worked out): bind the test hub on `192.168.1.32:48785` and the laptop test daemon on Xvfb
-`:99`; switch Samsung's `mcf_continuity` to 0 for the test window (otherwise Samsung's own clipboard sharing copies
-tablet test clips to the A55, B54) and back to 1 afterwards; before restoring family-a, empty the tablet's clipboard
-with `variant clear`, because the catch-up read after the restore would send a test text into family-a.
+### Rig
+
+| What | Value |
+|---|---|
+| Test group | `test-20261224`, token and key from `scripts/gen_secrets.py`'s `generate()`, written only to 0600 files in `/tmp/w11c-sandbox.zDzJXy` (mode 700); never printed |
+| Test hub | `clipsync.daemon` relay, first on `192.168.1.32:48785` (Wi-Fi LAN), later on `100.78.225.111:48785` (this laptop's tailnet address, see B69) |
+| Test laptop | `clipsync.daemon` member `testlaptop`, xclip backend on **Xvfb `:99`**, without `WAYLAND_DISPLAY` and the session D-Bus, own state dir and control socket in the sandbox, `notify_images = false`; its paste setting set the same as the tablet's in each round |
+| Watching | `clipsync subscribe` on the test laptop (every `in` / `out` / `arrived` flow), the tablet's content-free log lines (`logcat -d`, never `-c`) |
+| Samsung clipboard sharing | `settings put system mcf_continuity 0` for the test window (11:32 to 11:50), back to `1` at 11:50. Reason: with it on, Samsung shares the tablet's clips with the A55 on the same account (B54), and the A55's clipsync would then send them into family-a |
+| Tablet before | hub `ws://100.102.147.28:48765/` then `ws://100.78.225.111:48765/`, group `family-a`, device id `tablet`, background sync on, image setting not set (Original), built-in Tailscale enabled and joined, built-in helper (not Shizuku) |
+| Pointed at the test group | `scripts/phone_configure.py <sandbox>/tablet.toml --device-id tablet` at 11:32:24; "hub connected (direct)" at 11:32:26 |
+| Image setting | Set with the app's own button (Original → Always PNG → Always JPEG), found with `uiautomator dump`, checked in the app's prefs each time; the Shizuku switch below it was checked unchanged |
+
+### Echo tests (each watched for 60 s)
+
+| # | Setting (tablet and laptop) | Direction, clip | Result |
+|---|---|---|---|
+| E1 | Always PNG | laptop → tablet, 364,294-byte JPEG (generated noise) | **PASS.** Tablet: "hub clip received: image/jpeg", "clipboard set: image/jpeg … (image/png)", "not sent (own clip): image/png". Laptop: one `out`, `arrived` from the tablet 0.26 s later, no `in` |
+| E2 | Always PNG | tablet → laptop, 362,189-byte debug JPEG | **PASS.** Laptop: one `in` from the tablet (about 0.5 s), its clipboard offers `image/png` (+ `x-clipsync-own`, `x-clipsync-original`), no `out`; tablet received nothing back |
+| E3 | Always JPEG | laptop → tablet, 601,264-byte PNG | **PASS.** Tablet stored JPEG (167,632 bytes), "not sent (own clip)". Laptop: one `out`, `arrived` 0.18 s later, no `in` |
+| E4 | Always JPEG | tablet → laptop, 700,632-byte debug PNG | **PASS.** Laptop: one `in`, clipboard `image/jpeg` (bytes start `ff d8 ff`), no `out`; nothing back to the tablet |
+
+B68 seen live: when the test laptop daemon was restarted for the JPEG round, with the tablet's image on its clipboard and that
+clip on the hub, it logged "clipboard at the start not sent: the group already has a clip".
+
+### B53 on the real tablet (Wi-Fi off with `svc wifi disable`, test laptop copies 1 s before `enable`)
+
+| Drop | Path | `svc wifi enable` | Wi-Fi connected again | Clip on the tablet | After the network was back |
+|---|---|---|---|---|---|
+| none | built-in Tailscale | | | | 0.08 s copy to received (two clocks) |
+| 15 s | LAN (`192.168.1.32`) | 11:39:21.44 | | never (B69) | not measurable |
+| 15 s | built-in Tailscale | 11:46:09.24 | 11:46:12.34 | 11:46:13.43 | **1.09 s** |
+| 40 s | built-in Tailscale | 11:47:52.61 | 11:47:55.58 | 11:47:56.71 | **1.13 s** |
+
+The 2026-12-08 record saw about 10 s on the built-in path. In the 40 s run OkHttp gave the old socket up after 31 s
+(its 30 s ping) and the tablet reconnected 1.1 s after the network was back; in the 15 s run it reconnected without a
+"disconnected" line. Wi-Fi was on at the end ("Wi-Fi is enabled").
+
+### B69 (new, not clipsync): laptop and tablet on one access-point radio cannot reach each other
+
+After the first Wi-Fi drop the tablet joined BSSID `C0:D7:AA:D4:F2:73` (5 GHz, channel 161), which is the
+radio this laptop is on (a mesh node at `192.168.1.2`, not the main router `6c:22:f7:…`). From then on the laptop and
+the tablet could not reach each other (ping both ways 0 of N, TCP connect timeout), while each reached the router,
+the mesh node and other hosts (`.1`, `.2`, `.3`, `.5`). A second Wi-Fi off/on joined the same radio again. Before the drop
+the LAN path worked (E1 to E4 at 11:33 to 11:38). This looks like client isolation on that radio; it is the home
+network, not clipsync, and it was not changed. Effect: a phone and the laptop on that radio cannot use a LAN hub;
+the tailnet path still works. The rest of the test ran on the tailnet address.
+
+### Clean-up and restore
+
+| Step | Result |
+|---|---|
+| Tablet clipboard | Emptied with `DebugClipActivity --es variant clear` (11:50:03, "debug clip cleared") while still on the test group; nothing was sent. Reason: after a restore the app's catch-up read sends the clipboard, and a text written by clipsync has no "own" mark |
+| Hidden display | Xvfb `:99` stopped (its clipboard ends with it); the test daemons and the subscriber stopped; ports 48785/48786 free |
+| Image setting | Back to Original (stored as `image_paste_format = native`; before, the key was absent, which means the same) |
+| Restore | `scripts/phone_configure.py ~/.config/clipsync/phone-box.toml --fallback-config ~/.config/clipsync/member-laptop.toml --device-id tablet` (`--check` first, non-secret output only) at 11:50:31: "hub connected (built-in Tailscale)" at 11:50:33, then family-a's current clip arrived and was written; nothing sent |
+| Tablet after | hub `ws://100.102.147.28:48765/` then `ws://100.78.225.111:48765/`, group `family-a`, device id `tablet`, background sync on, Original, built-in Tailscale enabled and joined, Wi-Fi on, `mcf_continuity = 1` |
+| Live daemon | No log line at all between 11:31 and 11:51 |
+| Not cleared | Samsung Keyboard's clipboard history on the tablet may hold the four test images and the test texts (`CLIPSYNC-TEST-baseline`, `-wifi-15`, `-wifi-40`); it is only reachable through the keyboard UI. Left for Harsh |
