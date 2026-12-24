@@ -34,13 +34,38 @@ class MeshStateTransport:
         # 2026-12-18: image announces travel on the data channel (see clipsync.notices).
         self._announce_listeners: list[Callable[[Announce, str | None], None]] = []
         self._node.on_receive(self._on_node_data)
+        # What group_has_clip() answers (B68).
+        self._clip_seen = False
+        self._hub_answered = False
+        self._node.on_status(self._on_node_status)
 
     def _on_node_clip(self, key: str, version: StateVersion, payload: bytes) -> None:
         if key == self._key:
+            self._clip_seen = True
             frame = _Received(payload)
             frame.version = version
             with self._inbox_lock:
                 self._inbox.append(frame)
+
+    def _on_node_status(self, event: dict[str, Any]) -> None:
+        # A hub answers state_sync with its stored clip and then, on the same connection,
+        # with its first roster (meshcore/node.py _on_link_connected). Rosters of our own
+        # hub server name this device as the hub (or no hub): they tell nothing new.
+        if event.get("event") == "roster":
+            hub = event.get("hub")
+            if isinstance(hub, dict) and hub.get("id") not in (None, self._node.device_id):
+                self._hub_answered = True
+
+    def group_has_clip(self) -> bool | None:
+        """Whether the group held a clip when this device joined it.
+
+        ``None`` until a hub has answered: not connected yet, or this device is its own
+        hub, or its hub does not know the status feed.
+        """
+        answered = self._hub_answered  # before _clip_seen: the clip comes first
+        if self._clip_seen:
+            return True
+        return False if answered else None
 
     def _on_node_data(self, sender_id: str | None, payload: bytes) -> None:
         info = parse_announce(payload)
