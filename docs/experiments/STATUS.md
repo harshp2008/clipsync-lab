@@ -9,6 +9,14 @@ Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
+## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
+
+* Box hub, main laptop daemon and old laptop daemon all run `555e929`. Box backup `/root/clipsync-opt-backup-20261224-083655.tar.gz`.
+* The main laptop's daemon now runs from the detached worktree `~/.local/share/clipsync-live-main`, like the old laptop's.
+* Checks passed: text both ways main laptop <-> tablet, image to the tablet, old laptop -> main + tablet, B68 live, B58 gone (box quiet).
+
+**To do:** phone check on this build (phone was not on USB); clear `CLIPSYNC-TEST-` clips. **Bugs:** none new.
+
 ## DONE (2026-12-24, startup clipboard, failback, tablet; `2026-12-24-startup-failback-tablet.md`, branch `fix/startup-failback-2026-12-23`)
 
 * Revert point: tag `pre-startup-failback-2026-12-23` (= `e3f967b`).
