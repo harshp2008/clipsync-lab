@@ -16,8 +16,12 @@ SANDBOX="$(mktemp -d /tmp/w11c-sandbox.XXXXXX)"
 PIDS=()
 
 cleanup() {
+    # The daemons run under a subshell, so $! is not their pid: stop every process
+    # whose command line names this sandbox (only this run's processes do).
+    pkill -f -- "$SANDBOX/" 2>/dev/null || true
     for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
     sleep 0.5
+    pkill -9 -f -- "$SANDBOX/" 2>/dev/null || true
     for pid in "${PIDS[@]}"; do kill -9 "$pid" 2>/dev/null || true; done
     if findmnt -R "$SANDBOX" >/dev/null 2>&1; then
         echo "e2e: something is mounted under $SANDBOX, not removing it" >&2
