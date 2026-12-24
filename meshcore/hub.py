@@ -9,6 +9,7 @@ import hmac
 from http import HTTPStatus
 import json
 import logging
+import socket
 import threading
 import time
 from typing import Any, Callable, Iterable
@@ -63,6 +64,15 @@ logger = logging.getLogger("meshcore.hub")
 # few milliseconds; these only matter for a peer that never answers the close.
 _SHUTDOWN_STEP_TIMEOUT_S = 1.0
 
+# A device that left without a close (Wi-Fi range, power) is given up after about this
+# long; until then it counts as online and its clips pile up in memory (B64). The devices
+# ping every 20 or 30 s, so the hub only ever asks a phone that is asleep, and rarely,
+# because every question wakes it. The kernel does this, so a pong that waits behind a
+# large frame is no problem.
+DEAD_PEER_TIMEOUT_S = 420
+DEAD_PEER_IDLE_S = 300  # nothing received for this long: start asking
+DEAD_PEER_PROBE_S = 30  # and ask again this often
+
 # Clips per group whose confirmations are remembered (memory only).
 _MAX_DELIVERIES = 32
 
@@ -103,6 +113,28 @@ def _server_connections(server: Any) -> list[Any]:
     if conns is None:
         conns = getattr(server, "websockets", None)
     return list(conns or ())
+
+
+def _watch_dead_peer(ws: Any) -> None:
+    """Let the kernel end the connection when the peer's machine stops answering."""
+    transport = getattr(ws, "transport", None)
+    sock = transport.get_extra_info("socket") if transport is not None else None
+    if sock is None:
+        return
+    tcp = socket.IPPROTO_TCP
+    options = [
+        (socket.SOL_SOCKET, "SO_KEEPALIVE", 1),
+        (tcp, "TCP_KEEPIDLE", DEAD_PEER_IDLE_S),
+        (tcp, "TCP_KEEPINTVL", DEAD_PEER_PROBE_S),
+        (tcp, "TCP_KEEPCNT", max(1, (DEAD_PEER_TIMEOUT_S - DEAD_PEER_IDLE_S) // DEAD_PEER_PROBE_S)),
+        # The keepalive above only runs while nothing is waiting to be sent.
+        (tcp, "TCP_USER_TIMEOUT", DEAD_PEER_TIMEOUT_S * 1000),
+    ]
+    for level, name, value in options:
+        option = getattr(socket, name, None)  # not every system has them all
+        if option is not None:
+            with contextlib.suppress(OSError):
+                sock.setsockopt(level, option, value)
 
 
 def _ws_state_name(ws: Any) -> str:
@@ -1042,6 +1074,7 @@ class HubServer:
             await ws.close(1001, "Server shutdown")
             return
 
+        _watch_dead_peer(ws)
         queue: asyncio.Queue[bytes | str] = asyncio.Queue()
         with self._clients_lock:
             self._clients[ws] = queue

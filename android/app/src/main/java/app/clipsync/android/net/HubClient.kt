@@ -65,7 +65,9 @@ class HubClient(
         private set
     private val http = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
+        // Only the opening handshake: OkHttp switches it off on an open WebSocket. With 0 a hub
+        // that never answered the upgrade left us "connecting" for good (B67).
+        .readTimeout(HANDSHAKE_TIMEOUT_S, TimeUnit.SECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
     private val timer = Executors.newSingleThreadScheduledExecutor()
@@ -235,6 +237,22 @@ class HubClient(
         }
     }
 
+    /**
+     * The device is on another network, or back after having none. The old connection may still look
+     * alive, but after an outage TCP waits about as long again as it lasted before it sends anything
+     * (B53). What was under way is sent again on the new connection.
+     */
+    @Synchronized
+    fun networkChanged() {
+        if (closed) return
+        retry?.cancel(false)
+        socket?.cancel()
+        socket = null
+        connected = false
+        attempt = 0
+        start()
+    }
+
     /** Leave the current address and start again from the preferred one. */
     @Synchronized
     fun reconnect() {
@@ -331,6 +349,7 @@ class HubClient(
 
     private companion object {
         val BACKOFF_SECONDS = longArrayOf(1, 2, 5, 10, 30)
+        const val HANDSHAKE_TIMEOUT_S = 10L
     }
 }
 

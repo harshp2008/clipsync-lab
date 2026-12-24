@@ -117,6 +117,8 @@ class Node:
             if probe_url is not None
             else (lambda url, timeout: probe_hub(url, config.token, timeout))
         )
+        # An injected probe replaces the whole check, the one on the open link included.
+        self._check_link: bool = probe_url is None
         self._discovery_socket_factory: Callable[[], DiscoverySocket] | None = (
             discovery_socket_factory
         )
@@ -776,7 +778,11 @@ class Node:
         """Resend the unconfirmed own clip, or give up on a silent link, when due."""
         if not self._acks or not (self.is_hub or self._hub_acks):
             return
-        due = self._delivery.tick()
+        # Without _link_lock: a reconnect can hold it for seconds, and the app polls its
+        # clipboard on this thread.
+        link = self._link
+        uploading = link is not None and not self.is_hub and link.uploading
+        due = self._delivery.tick(uploading)
         if due is None:
             return
         action, version, frame = due
@@ -785,8 +791,6 @@ class Node:
                 self._delivery.sent(version)
                 self._hub.retransmit_local(frame, self._config.group_id)
             return
-        with self._link_lock:
-            link = self._link
         if link is None or not link.connected:
             return  # the reconnect resends it
         if action == RETRANSMIT:
@@ -829,12 +833,30 @@ class Node:
         if not self._can_reach(self.device_id, target_id):
             return False
 
+        # The hub we are attached to is asked on that connection. Only when it does not
+        # answer there is a new one opened, like for every other device (B58).
+        with self._link_lock:
+            attached = self._check_link and target_id == self._current_hub
+            link = self._link if attached else None
+        if link is not None and link.alive(timeout):
+            return True
+
         if self._config.relay is not None and target_id == self._config.relay.device_id:
             try:
                 url = format_ws_url(self._config.relay.address)
             except ValueError:
                 return False
-            return self._probe_url(url, timeout)
+            if not self._probe_url(url, timeout):
+                return False
+            # The first connect can fail although the probe got through, and nothing else
+            # tries again while the elected hub stays the same (B62). A link that exists
+            # reconnects by itself.
+            if target_id == self._desired_hub:
+                with self._link_lock:
+                    missing = self._link is None
+                if missing:
+                    self._ensure_link(target_id)
+            return True
 
         peer = self._peer_by_id.get(target_id)
         if peer is None:
@@ -1025,6 +1047,10 @@ class Node:
             pass
 
         for key, entry in self._state_register.items():
+            # A hub accepts a clip only from its author. Uploading what others copied
+            # (a photo, say) was thrown away there, and held up our own next clip (B63).
+            if entry.version.author != self.device_id:
+                continue
             if entry.frame_bytes is not None:
                 frame = entry.frame_bytes
             else:

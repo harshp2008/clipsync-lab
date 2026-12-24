@@ -35,6 +35,7 @@ and say why. Never delete history silently.
 | 21 | Routing rules and pause live in a state file, not in `config.toml`; a rule is on by default; the sender sets an optional `to` list and the receiver also drops what it switched off (2026-12-06) | A UI changes them at run time; the hub is not trusted for this | `docs/design/status-protocol.md` |
 | D9 | The hub does not deflate frames per receiver (`compression=None`); approved by Harsh 2026-12-18 03:48 | Deflate ran at about 1.8 MB/s per receiver, one after another; 8 MB went from 36 s to 13 s | `2026-12-18-fix-run.md` |
 | 25 | `meshcore/` is a reusable sync library with no clipboard dependency; new networking work goes there (Harsh, 2026-12-18) | He wants it for notification sync, file sync and other projects. Existing leaks are listed in `2026-12-18-fix-run.md`, not yet refactored | 14 |
+| 26 | Connection checks (CC, 2026-12-23, can be undone): the attached hub is asked on the open connection; a link that is completely silent for 2 s during a check is dropped; the hub gives up a silent device after about 7 minutes; a clip still uploading is not resent; a failed clipboard write is retried for about 31 s | B53, B58, B64, B65, B66 | `2026-12-23-timing-bugs.md` |
 
 ## 2. Open (waiting on Harsh or on evidence)
 
@@ -49,6 +50,10 @@ and say why. Never delete history silently.
 | O9 | Laptop: react to clipboard change events instead of polling content (B23) | Only if the 3 s window or the unseen re-copy bothers in use; it is a new subsystem | Harsh |
 | O11 | Remove the Shizuku path and the Shizuku-API dependency? | Only after the built-in helper ran through a reboot and a new network on the phone | Harsh (needs-Harsh list in `2026-12-06-embedded-helper.md`) |
 | O12 | Turn on R8 for release (APK 3.4 MB -> 21.6 MB unminified after Compose) | Yes, as its own change with a phone check (reflection in the helper is `@Keep`) | CC |
+| O13 | A starting laptop daemon sends its old clipboard over a newer clip (B68). This also shows that the HLC does not cover the case in O2 | Take the hub's clip at the start; send the laptop's only after it changes (a copy made while the daemon was off is then not sent) | Harsh |
+| O14 | After more than about a minute offline a clip takes 37 to 38 s, because the laptop made itself the hub and waits 30 s to go back | No wait for a device that is alone on its own hub (failover design) | Harsh |
+| O15 | After a reconnect the hub sends its stored clip again, also to a device that has it | Send the known version first (wire change) | Harsh |
+| O16 | `2be5dab` changes the timing of 8 tests; the flake rule allows 3 | Keep it: 6 of them fail with a slow hub | Harsh |
 | O10 | Is plain text made only of `file:` paths, with a file list beside it, a file copy (B28)? | Yes: skip it, as with the GNOME marker | Harsh |
 
 ## 3. Superseded
@@ -84,6 +89,9 @@ Built 2026-12-06 on `feat/status-routing` (not merged): the per-device send/rece
 decision; his 2 hand paste checks; the echo test on the new build (reaches the A55, needs his word). Ideas he gave
 for later are in `14-backlog.md` (hybrid direct/hub, laptop as hub, hotspot mode, Bluetooth pairing, catch-up log,
 Win11Clip tile, PixelBoard bridge); none is built. A real 16 MB phone send needs a wire change (chunks or no base64).
+
+**2026-12-23:** `fix/timing-bugs-2026-12-23` is next after `fix/image-sync-and-ui`: Harsh's merge decision and O13 to O16;
+then update the laptop daemon (ends B58 on the box) and the box hub (B64), and build and test the Android part.
 
 Gateway (MCP) items are tracked separately in `~/Documents/project-tracker.md`.
 

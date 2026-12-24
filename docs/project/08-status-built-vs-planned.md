@@ -26,6 +26,12 @@ Laptop desktop notice, one item with JPEG + PNG, and one Win11Clip entry are now
 3.13: 695 passed, 10 skipped (no Pillow) x3; Kotlin 199 tests, 0 failed, 2 skipped. Not verified: Brave and a PNG-only phone app (need Harsh), echo test on this build
 (reaches the A55). Record: `docs/experiments/2026-12-18-fix-run.md`.
 
+**2026-12-23:** `fix/timing-bugs-2026-12-23` (off `fix/image-sync-and-ui`, revert tag `pre-timing-bugs-2026-12-23`, not
+pushed, not merged, installed nowhere) is **TESTED** in Python on loopback only: B52, B53, B58 and B62 to B66 fixed, B47 and B11
+likely fixed. Python 3.12: 724 passed x3; 3.13: 714 passed, 10 skipped (no Pillow) x3. The Android fixes for B53 and
+B67 are written but **not built**. Not verified: the real box, real Wi-Fi, the phones. B68 needs a decision.
+Record: `docs/experiments/2026-12-23-timing-bugs.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```

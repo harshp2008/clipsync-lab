@@ -49,6 +49,8 @@ SLOW_BYTES_PER_S = 1_000_000
 # was resent after 17 s and took 34 to 36 s instead of about 17 s). Phones on the built-in
 # Tailscale download at about 1 MB/s shared; this allows a quarter of that.
 HELD_BYTES_PER_S = 250_000
+# How often a clip that is still uploading is looked at again.
+UPLOAD_POLL_S = 1.0
 
 RETRANSMIT = "retransmit"
 RECONNECT = "reconnect"
@@ -151,6 +153,7 @@ class DeliveryTracker:
         self._retried = False
         self._reconnected = False
         self._heard = False
+        self._uploading = False
         self._acked: set[str] = set()
         self._waiting: set[str] | None = None
 
@@ -181,6 +184,7 @@ class DeliveryTracker:
         with self._lock:
             self._deadline = None
             self._heard = False
+            self._uploading = False
 
     def held(self, version: StateVersion, waiting: Iterable[str]) -> None:
         with self._lock:
@@ -215,8 +219,12 @@ class DeliveryTracker:
         with self._lock:
             self._clear()
 
-    def tick(self) -> tuple[str, StateVersion, Any] | None:
-        """``(action, version, item)`` when something is due now."""
+    def tick(self, uploading: bool = False) -> tuple[str, StateVersion, Any] | None:
+        """``(action, version, item)`` when something is due now.
+
+        ``uploading``: what was sent is still leaving this device, and moving. The hub cannot
+        have answered yet, so nothing is due; the wait starts again once it has left (B65).
+        """
         with self._lock:
             if self._version is None:
                 return None
@@ -225,6 +233,14 @@ class DeliveryTracker:
                 self._clear()
                 return None
             if self._deadline is None or now < self._deadline:
+                return None
+            if uploading:
+                self._uploading = True
+                self._deadline = now + UPLOAD_POLL_S
+                return None
+            if self._uploading:
+                self._uploading = False
+                self._deadline = now + self._retry_after
                 return None
             self._deadline = None
             if not self._retried:

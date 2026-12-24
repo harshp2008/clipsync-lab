@@ -5,6 +5,7 @@ import app.clipsync.android.net.HubConfig
 import app.clipsync.android.wire.Fernet
 import app.clipsync.android.wire.SyncState
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -68,6 +69,51 @@ class HubClientTest {
                     onFallback!!.sayGoodbye()
                     // The fallback still accepts: only the order of the attempts helps (B30).
                     assertNotNull("went back to the address that dropped it", preferred.accepted.poll(15, TimeUnit.SECONDS))
+                }
+            } finally {
+                client.close()
+            }
+        }
+    }
+
+    private fun client(port: Int): HubClient {
+        val key = Base64.getUrlEncoder().encodeToString(ByteArray(32))
+        return HubClient(
+            HubConfig(listOf("ws://127.0.0.1:$port/"), "t", key, "phone", "Phone", "g"),
+            SyncState("phone", Fernet(key)),
+            onRemoteClip = {},
+        )
+    }
+
+    /** B53: the old connection still looks alive, so only a new one brings a held clip at once. */
+    @Test
+    fun aChangedNetworkMeansANewConnection() {
+        FakeHub().use { hub ->
+            val client = client(hub.port)
+            try {
+                client.start()
+                assertNotNull(hub.accepted.poll(15, TimeUnit.SECONDS))
+                Thread.sleep(300) // let the client see the upgrade
+                client.retryNow() // a connection that is up stays
+                assertNull(hub.accepted.poll(500, TimeUnit.MILLISECONDS))
+                client.networkChanged()
+                assertNotNull("kept the old connection", hub.accepted.poll(5, TimeUnit.SECONDS))
+            } finally {
+                client.close()
+            }
+        }
+    }
+
+    /** B67: a hub (or a path) that takes the connection and never answers the upgrade. */
+    @Test
+    fun anUnansweredHandshakeIsGivenUp() {
+        ServerSocket(0, 10, InetAddress.getLoopbackAddress()).use { silent ->
+            val client = client(silent.localPort)
+            try {
+                silent.soTimeout = 20_000
+                client.start()
+                silent.accept().use {
+                    silent.accept().close() // throws if the client never tries again
                 }
             } finally {
                 client.close()
