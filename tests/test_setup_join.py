@@ -95,7 +95,7 @@ def test_join_writes_a_working_config_and_never_prints_a_secret(tmp_path, approv
     assert TOKEN not in config.read_text() and KEY not in config.read_text()
     output = "\n".join(run.lines)
     assert TOKEN not in output and KEY not in output
-    identity = tmp_path / "state" / cs_setup.IDENTITY_FILE
+    identity = tmp_path / "state" / "identity.json"
     assert identity.stat().st_mode & 0o777 == 0o600
 
 
@@ -175,6 +175,69 @@ def test_approve_with_a_wrong_code_then_nothing_waits(tmp_path, approver):
         assert run.wait() == 0
     finally:
         server.close()
+
+
+def test_devices_revoke_and_join_again(tmp_path, approver):
+    from clipsync.daemon import ClipboardDaemon
+
+    def serve(node, name):
+        holder = type("T", (), {"node": node})
+        fake = type("D", (), {"_transport": holder})()
+        server = ControlServer(
+            tmp_path / name, lambda line: ClipboardDaemon._control_group(fake, line.split()[1:])
+        )
+        server.start()
+        return server, ["--socket", str(tmp_path / name)]
+
+    def command(*argv):
+        lines: list[str] = []
+        return cs_setup.run_setup(list(argv), say=lines.append), "\n".join(lines)
+
+    server, sock = serve(approver, "a.sock")
+    joined = None
+    servers = [server]
+    try:
+        run = Run(join_args(tmp_path, approver))
+        code = wait_for(run.shown_code)
+        approver.approve_join(wait_for(approver.pair_requests)[0]["room"], code)
+        assert run.wait() == 0
+        joined = Node(load_config(tmp_path / "cfg" / "config.toml").to_mesh_config())
+        joined.enable_pairing()
+        joined.start()
+        wait_for(lambda: joined.connected and "old-laptop" in joined._log.devices)
+        wait_for(lambda: "old-laptop" in [d["id"] for d in approver.list_devices() if d["online"]])
+
+        status, text = command("devices", *sock)
+        assert status == 0 and "old-laptop" in text and "this device" in text
+        assert command("revoke", "nobody", "--yes", *sock)[0] == cs_setup.EXIT_USAGE
+        status, text = command("revoke", "old-laptop", *sock)
+        assert status != 0 and "old-laptop" in approver._log.devices  # nobody said yes
+        status, text = command("revoke", "old-laptop", "--yes", *sock)
+        assert status == 0, text
+        wait_for(lambda: joined.removed)
+        server, joined_sock = serve(joined, "b.sock")
+        servers.append(server)
+        assert "clipsync join --again" in command("devices", *joined_sock)[1]
+        wait_for(lambda: approver._config.token != TOKEN and approver.is_hub)
+
+        run = Run(join_args(tmp_path, approver, "--again"))
+        code = wait_for(run.shown_code)
+        approver.approve_join(wait_for(approver.pair_requests)[0]["room"], code)
+        assert run.wait() == 0, run.lines
+        cfg = load_config(tmp_path / "cfg" / "config.toml")
+        assert cfg.device_id == "old-laptop"  # the same key, so the same id
+        assert cfg.token == approver._config.token and cfg.e2e_key == approver._config.e2e_key
+        assert len(list((tmp_path / "cfg").glob("*.old-*"))) == 3
+        joined.stop()
+        joined = Node(cfg.to_mesh_config())
+        joined.enable_pairing()
+        joined.start()
+        wait_for(lambda: joined.connected and joined.hub_id == "laptop" and not joined.removed)
+    finally:
+        for server in servers:
+            server.close()
+        if joined is not None:
+            joined.stop()
 
 
 def test_setup_new_group_then_doctor(tmp_path, monkeypatch):

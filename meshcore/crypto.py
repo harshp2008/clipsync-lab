@@ -45,6 +45,12 @@ def _get_fernet_classes() -> tuple[Any, Any]:
         raise MeshCryptoError(f"cryptography.fernet unavailable: {exc}") from exc
 
 
+def new_group_key() -> str:
+    """A fresh key for :class:`GroupCipher`."""
+    fernet, _ = _get_fernet_classes()
+    return fernet.generate_key().decode("ascii")
+
+
 class GroupCipher:
     """Fernet-based cipher for member-to-member payload encryption."""
 

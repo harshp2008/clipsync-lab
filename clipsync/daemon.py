@@ -380,7 +380,28 @@ class ClipboardDaemon:
             return self._control_pause(args)
         if command == "pair":
             return self._control_pair(args)
+        if command == "group":
+            return self._control_group(args)
         return EXIT_OTHER, "unknown command"
+
+    def _control_group(self, args: list[str]) -> tuple[int, str]:
+        """``group list`` and ``group revoke ID`` (docs/design/easy-setup.md)."""
+        node = getattr(self._transport, "node", None)
+        if node is None or not hasattr(node, "list_devices"):
+            return EXIT_OTHER, "a device list needs a meshcore config (peers or a relay)"
+        if node.removed:
+            return EXIT_OTHER, "this device was removed from the group: clipsync join --again"
+        if args == ["list"]:
+            return EXIT_OK, json.dumps(node.list_devices(), separators=(",", ":"))
+        if len(args) == 2 and args[0] == "revoke":
+            from meshcore.pairing import PairingError
+
+            try:
+                return EXIT_OK, json.dumps({"id": args[1], "cut_off": node.revoke(args[1])},
+                                           separators=(",", ":"))
+            except PairingError as exc:
+                return EXIT_OTHER, str(exc)
+        return EXIT_OTHER, "usage: group list | group revoke ID"
 
     def _control_pair(self, args: list[str]) -> tuple[int, str]:
         """``pair list`` and ``pair approve ROOM CODE`` (docs/design/easy-setup.md).
@@ -637,7 +658,7 @@ class ClipboardDaemon:
         self._transport.close()
 
 
-SETUP_COMMANDS = ("join", "approve", "setup", "doctor")
+SETUP_COMMANDS = ("join", "approve", "setup", "doctor", "devices", "revoke")
 
 
 def _join_notifier() -> Callable[[list[dict[str, Any]]], None]:

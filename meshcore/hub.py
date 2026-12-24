@@ -9,6 +9,7 @@ import hmac
 from http import HTTPStatus
 import json
 import logging
+import secrets
 import socket
 import threading
 import time
@@ -25,6 +26,7 @@ from meshcore.delivery import (
     parse_clip_id,
 )
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES, GroupConfig
+from meshcore.crypto import verify_signature
 from meshcore.link import (
     ws_auth_header,
     ws_is_closed,
@@ -46,17 +48,23 @@ from meshcore.coordination import (
     StateVersion,
     order,
 )
+from meshcore.members import LogError, MemberLog, MemberStore, group_challenge, token_hash
 from meshcore.messages import (
     ACK_VERSION,
     CONTROL_ACK_SUB,
     CONTROL_CLIP_ACK,
+    CONTROL_GROUP_HEAD,
+    CONTROL_GROUP_HELLO,
+    CONTROL_GROUP_LOG,
+    CONTROL_GROUP_SUB,
     CONTROL_HELLO,
     CONTROL_LEAVING,
     CONTROL_PAIR_SEND,
     CONTROL_PAIR_SUB,
     CONTROL_STATE_SYNC,
-    PAIR_PATH,
     CONTROL_STATUS_SUB,
+    GROUP_PATH,
+    PAIR_PATH,
     Hello,
     STATE_MAGIC,
     StateFrame,
@@ -99,6 +107,14 @@ __all__ = [
     "HubServer",
     "RELAY_MAX_FRAME_BYTES",
 ]
+
+
+# After a new group key: how long connections with the old token stay, so that the new
+# device list on their queue still goes out.
+_OLD_TOKEN_GRACE_S = 1.0
+# Limits of the /group path, which needs no token.
+_MAX_GROUP_REQUESTS = 8
+_GROUP_REQUEST_S = 10.0
 
 
 def _cancel_pending_tasks(loop: asyncio.AbstractEventLoop) -> None:
@@ -194,6 +210,8 @@ class HubServer:
         local_acks: bool = False,
         on_delivery: Callable[[dict[str, Any]], None] | None = None,
         on_pair: Callable[[dict[str, Any]], None] | None = None,
+        members: dict[str, MemberStore] | None = None,
+        first_log: Callable[[MemberLog], bool] | None = None,
     ) -> None:
         if not isinstance(host, str) or len(host) == 0:
             raise ValueError("host must be a non-empty string")
@@ -295,6 +313,20 @@ class HubServer:
         self._pair = PairBroker()
         self._on_pair = on_pair
 
+        # The signed device list of each group (meshcore.members). Once a group has one,
+        # its newest token decides who gets in, not the configured one.
+        self._members: dict[str, MemberStore] = {g.id: MemberStore(g.id) for g in self._groups}
+        if members is not None:
+            self._members.update(members)
+        self._first_log = first_log
+        self._member_callbacks: list[tuple[MemberStore, Any]] = []
+        self._group_ws: set[Any] = set()
+        # Connections made with a token that was replaced since: about to be closed.
+        self._stale_ws: set[Any] = set()
+        self._group_requests = 0
+        # Devices that asked to be listed (None: the hub's own): (group, message).
+        self._askers: dict[Any, tuple[str, str]] = {}
+
         self._lock = threading.Lock()
         self._clients_lock = threading.Lock()
         # Close tasks of drop_clients(), held so they are not collected half way.
@@ -355,6 +387,15 @@ class HubServer:
             self._thread.start()
 
         self._started_event.wait()
+        if self._start_error is None:
+            for group in self._groups:
+                store = self._members[group.id]
+
+                def changed(old: MemberLog, new: MemberLog, group_id: str = group.id) -> None:
+                    self._from_any_thread(self._members_changed, group_id, old, new)
+
+                store.on_change(changed)
+                self._member_callbacks.append((store, changed))
         if self._start_error is not None:
             if self._thread is not None and self._thread.is_alive():
                 self._thread.join()
@@ -392,6 +433,9 @@ class HubServer:
             self._running = False
             loop = self._loop
             thread = self._thread
+            for store, callback in self._member_callbacks:
+                store.off_change(callback)
+            self._member_callbacks.clear()
 
         if loop is not None and loop.is_running():
             with contextlib.suppress(RuntimeError):
@@ -415,6 +459,180 @@ class HubServer:
                 self._state_sent_versions.clear()
                 self._status_ws.clear()
                 self._ack_ws.clear()
+                self._group_ws.clear()
+                self._askers.clear()
+                self._stale_ws.clear()
+
+    # -- the device list (meshcore.members) --------------------------------------------
+
+    def _from_any_thread(self, call: Callable[..., None], *args: Any) -> None:
+        loop = self._loop
+        if loop is not None and loop.is_running():
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(call, *args)
+
+    def _group_of_token(self, auth: str | None) -> str | None:
+        """The group whose current token an Authorization header carries."""
+        if not isinstance(auth, str) or not auth.startswith("Bearer "):
+            return None
+        token = auth[7:].encode("utf-8", "replace")
+        for g in self._groups:
+            newest = self._members[g.id].log.token_hash
+            if newest is None:
+                same = hmac.compare_digest(token, g.token.encode("utf-8"))
+            else:
+                same = hmac.compare_digest(token_hash(auth[7:]), newest)
+            if same:
+                return g.id
+        return None
+
+    def _log_text(self, group_id: str) -> str:
+        log = self._members[group_id].log
+        return json.dumps({"type": CONTROL_GROUP_LOG, "v": 1, "entries": log.entries}, separators=(",", ":"))
+
+    def _offer_log(self, group_id: str, entries: Any) -> bool:
+        """A member's device list. True when it carried ours on (everyone is told then)."""
+        if not isinstance(entries, list):
+            return False
+        configured = next(token_hash(g.token) for g in self._groups if g.id == group_id)
+        first = self._first_log or (lambda log: configured in log.tokens)
+        try:
+            return self._members[group_id].offer(entries, first=first)
+        except LogError as exc:
+            logger.warning("device list for %s refused: %s", group_id, exc)
+            return False
+
+    def _group_message(self, ws: Any, group_id: str, kind: str, data: dict[str, Any], queue: Any) -> None:
+        store = self._members[group_id]
+        if kind == CONTROL_GROUP_SUB:
+            self._group_ws.add(ws)
+            log = store.log
+            if len(log) and data.get("head") != log.head:
+                queue.put_nowait(self._log_text(group_id))
+            else:
+                queue.put_nowait(json.dumps(
+                    {"type": CONTROL_GROUP_HEAD, "v": 1, "n": len(log), "head": log.head},
+                    separators=(",", ":"),
+                ))
+            # Whoever waits to be listed: maybe this one can do it.
+            for asker, (asked_group, text) in self._askers.items():
+                if asker != ws and asked_group == group_id:
+                    queue.put_nowait(text)
+        elif kind == CONTROL_GROUP_LOG:
+            if not self._offer_log(group_id, data.get("entries")):
+                queue.put_nowait(self._log_text(group_id))
+        elif kind == CONTROL_GROUP_HELLO:
+            text = json.dumps(
+                {"type": CONTROL_GROUP_HELLO, "v": 1, "info": data.get("info"), "p": data.get("p")},
+                separators=(",", ":"),
+            )
+            if len(text) > MAX_JOINER_MESSAGE_CHARS:
+                return
+            self._askers[ws] = (group_id, text)
+            self._pass_asker_on(ws)
+
+    def _pass_asker_on(self, ws: Any) -> None:
+        """Tell the others that a device (None: the hub's own) asks to be listed."""
+        group_id, text = self._askers[ws]
+        for other in list(self._group_ws):
+            target = self._clients.get(other)
+            if other != ws and target is not None and self._group_by_ws.get(other) == group_id:
+                target.put_nowait(text)
+        if ws is not None and self._device_id is not None and self._group_id == group_id:
+            self._local_pair_event(text)
+
+    def ask_to_be_listed_local(self, info: str, proof: str) -> None:
+        """The hub's own device asks the members to put it in the list."""
+        message = {"info": info, "p": proof}
+        self._from_any_thread(
+            self._group_message, None, self._group_id, CONTROL_GROUP_HELLO, message, None
+        )
+
+    def _members_changed(self, group_id: str, old: MemberLog, new: MemberLog) -> None:
+        """Pass a new device list on; after a new key, shut the old token out."""
+        rekeyed = bool(old.tokens) and new.token_hash != old.token_hash
+        # A list that arrives whole (this hub had none) can already hold a new token.
+        rekeyed = rekeyed or (not old.tokens and len(new.tokens) > 1)
+        with self._clients_lock:
+            clients = {ws: q for ws, q in self._clients.items() if self._group_by_ws.get(ws) == group_id}
+        gone = {ws for ws in clients if (self._device_id_of(ws) or "") in new.removed}
+        text = self._log_text(group_id)
+        for ws, queue in clients.items():
+            if ws in self._group_ws and ws not in gone:
+                queue.put_nowait(text)
+        if None in self._askers and self._group_id == group_id:
+            # The hub's own device asked for this new list before the others had it.
+            if self._device_id in new.devices:
+                del self._askers[None]
+            else:
+                self._pass_asker_on(None)
+        if not rekeyed:
+            return
+        logger.info("the key of group %s was replaced", group_id)
+        if self._device_id is None:
+            # A relay holds clips it cannot read; nobody can any more. (The hub's own
+            # device keeps its register and encrypts it again, see Node.)
+            self._state_registers[group_id] = StateRegister(MAX_STATE_KEYS_PER_GROUP)
+            self._deliveries[group_id].clear()
+        self._stale_ws |= set(clients)
+        self._close_soon(gone, 0.0)
+        # The others have the list on their queue: they come back with the new token.
+        self._close_soon(set(clients) - gone, _OLD_TOKEN_GRACE_S)
+
+    def _close_soon(self, clients: set[Any], delay: float) -> None:
+        async def close(ws: Any) -> None:
+            await asyncio.sleep(delay)
+            with contextlib.suppress(Exception):
+                await ws.close(1008, "The group's key was replaced")
+
+        for ws in clients:
+            task = asyncio.create_task(close(ws))
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
+
+    async def _group_handler(self, ws: Any) -> None:
+        """A listed device whose token was replaced while it was away (``/group``).
+
+        It proves itself with its own key, gets the list, and may send a longer one. A
+        device that was taken out gets the list up to that point, so it knows.
+        """
+        if self._stopping or self._group_requests >= _MAX_GROUP_REQUESTS:
+            await ws.close(1013, "busy")
+            return
+        self._group_requests += 1
+        try:
+            await asyncio.wait_for(self._group_exchange(ws), _GROUP_REQUEST_S)
+            await ws.close(1000, "")
+        except Exception:  # a timeout, a closed connection, or nonsense
+            logger.debug("group request failed", exc_info=True)
+            with contextlib.suppress(Exception):
+                await ws.close(1008, "invalid request")
+        finally:
+            self._group_requests -= 1
+
+    async def _group_exchange(self, ws: Any) -> None:
+        ws_limit_size(ws, MAX_JOINER_MESSAGE_CHARS)
+        nonce = secrets.token_hex(32)
+        await ws.send(json.dumps({"type": "group_challenge", "v": 1, "nonce": nonce}))
+        asked = json.loads(await ws.recv())
+        group_id, key = asked["group"], asked["key"]
+        store = self._members[group_id]
+        log = store.log
+        until = log.removal_of(key)
+        if until is None and log.device_by_key(key) is None:
+            await ws.send(json.dumps({"type": "group_unknown", "v": 1}))
+            return
+        if not verify_signature(key, asked["sig"], group_challenge(group_id, nonce)):
+            raise ValueError("bad signature")
+        entries = log.entries if until is None else log.entries[:until]
+        await ws.send(json.dumps({"type": CONTROL_GROUP_LOG, "v": 1, "entries": entries}))
+        if until is not None:
+            return
+        ws_limit_size(ws, self._max_frame_bytes)
+        more = json.loads(await ws.recv())
+        if isinstance(more, dict) and more.get("type") == CONTROL_GROUP_LOG:
+            self._offer_log(group_id, more.get("entries"))
+        await ws.send(json.dumps({"type": "group_done", "v": 1}))
 
     # -- joining with a code (meshcore.rendezvous) ------------------------------------
 
@@ -1014,12 +1232,7 @@ class HubServer:
 
     async def _serve(self) -> None:
         def authorize(auth: str | None) -> bool:
-            if not isinstance(auth, str) or not auth.startswith("Bearer "):
-                return False
-            token_candidate = auth[7:]
-            return any(
-                hmac.compare_digest(token_candidate, g.token) for g in self._groups
-            )
+            return self._group_of_token(auth) is not None
 
         try:
             # A test (or a real restart) may bind the same fixed port immediately
@@ -1032,7 +1245,7 @@ class HubServer:
                     self._server = await ws_serve(
                         self._handler,
                         authorize=authorize,
-                        open_paths=frozenset({PAIR_PATH}),
+                        open_paths=frozenset({PAIR_PATH, GROUP_PATH}),
                         host=self._host,
                         port=self._port,
                         max_size=self._max_frame_bytes,
@@ -1152,13 +1365,10 @@ class HubServer:
         if ws_path(ws) == PAIR_PATH:
             await self._pair_handler(ws)
             return
-        auth = ws_auth_header(ws)
-        token_candidate = auth[7:] if isinstance(auth, str) and auth.startswith("Bearer ") else ""
-        bound_group_id: str | None = None
-        for g in self._groups:
-            if hmac.compare_digest(token_candidate, g.token):
-                bound_group_id = g.id
-                break
+        if ws_path(ws) == GROUP_PATH:
+            await self._group_handler(ws)
+            return
+        bound_group_id = self._group_of_token(ws_auth_header(ws))
 
         if bound_group_id is None:
             await ws.close(1008, "Unauthorized")
@@ -1177,6 +1387,8 @@ class HubServer:
         sender_task = asyncio.create_task(self._client_sender(ws, queue))
         try:
             async for message in ws:
+                if ws in self._stale_ws:
+                    continue  # its token was replaced; it is being closed
                 msg_len = (
                     len(message)
                     if isinstance(message, (bytes, bytearray, memoryview))
@@ -1368,6 +1580,9 @@ class HubServer:
                         elif msg_type == CONTROL_PAIR_SEND:
                             if ws in self._hello_by_ws:
                                 self._pair.from_member(ws, data.get("room"), data.get("msg"))
+                        elif msg_type in (CONTROL_GROUP_SUB, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO):
+                            if ws in self._hello_by_ws:
+                                self._group_message(ws, bound_group_id, msg_type, data, queue)
                         elif msg_type == CONTROL_CLIP_ACK:
                             acked = parse_clip_id(data.get("id"))
                             device_id = self._device_id_of(ws)
@@ -1429,6 +1644,9 @@ class HubServer:
                 self._state_sent_versions.pop(ws, None)
                 self._status_ws.discard(ws)
                 self._ack_ws.discard(ws)
+                self._group_ws.discard(ws)
+                self._askers.pop(ws, None)
+                self._stale_ws.discard(ws)
             self._pair.member_gone(ws)
             sender_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

@@ -1,7 +1,7 @@
 # Easy setup: join, approve, device list, revoke
 
 Written 2026-12-24, before the code. Status of each part: see the last section.
-Sources: [`../project/12-sources-and-provenance.md`](../project/12-references.md), section 4e.
+Sources: [`../project/12-sources-and-provenance.md`](../project/12-sources-and-provenance.md), section 4e.
 
 **Goal.** Adding a device is one step: one command (or one tap) on the new device and one approval on a
 device that is already in the group. Nobody copies a key, a token or a config file.
@@ -37,7 +37,7 @@ $ clipsync join                              $ clipsync approve K7QX-M2PA
 | E5 | Device list | A signed, append-only log. It is also the catch-up log for devices that were offline | Delete `members.*.json`: back to the shared token only |
 | E6 | Revoke | Removes the device and replaces the group token and the e2e key. The new ones are sealed to each remaining device | - |
 | E7 | Old builds | Keep working with their manual config until the first revoke. New messages are new control types, which old builds ignore | - |
-| E8 | Applying a new key | The daemon re-executes itself after saving it (same process id, about a second) | - |
+| E8 | Applying a new key | The node saves it, closes its connections and opens them again with the new one (about a second, the program keeps running). The first plan, re-executing the daemon, was dropped: this works for any app on meshcore | - |
 | E9 | Setup | `scripts/install.sh`, then `clipsync join` or `clipsync setup`. `clipsync doctor` explains problems | The manual config stays supported |
 
 ## 3. The pairing exchange ("meshcore pair 1")
@@ -53,7 +53,7 @@ only on J's screen, valid for 10 minutes, for one join, and burnt after 5 wrong 
 | 2 | H to members `pair_waiting` | who is waiting: room, key, `info`. No code |
 | 3 | A to J `accept` | A's one-time public key, `mac_a` |
 | 4 | J to A `confirm` | `mac_j`, J's signature over the transcript. Or `reject` with the tries left |
-| 5 | A to J `grant` | sealed: group id, token, e2e key, J's final id, the device log, hub addresses |
+| 5 | A to J `grant` | sealed: group id, token, e2e key, J's final id, the device log (J is in it already), hub addresses |
 | 6 | J to A `done` | J has saved it |
 
 ```
@@ -81,40 +81,58 @@ P-256 and not X25519: Android has X25519 key agreement only from API 33, the app
 
 ## 4. The device log
 
-One log per group, held by every device and by the hub. Each entry is signed and names the hash of the entry
-before it.
+One log per group, held by every device and by the hub (`meshcore/members.py`; the node's part is
+`meshcore/membership.py`). Each entry is signed and names the hash of the entry before it.
 
 | Entry | Content |
 | --- | --- |
-| `create` | the first device, SHA-256 of the group token |
+| `create` | the first device, SHA-256 of the group token. Beside it a proof that the writer holds the e2e key |
 | `add` | the new device |
-| `remove` | the id, SHA-256 of the new token, and for each remaining device `{token, e2e key}` sealed to its key (a relay: the token only) |
+| `remove` | the id, SHA-256 of the new token, and for each remaining device `{token, e2e key}` sealed to its key |
 
-A device record is `id, name, kind, role, sign key, box key, addrs, will_hub`. Entries travel as the base64 of
-the exact JSON bytes plus an ECDSA P-256 signature, so no canonical form is needed.
+A device record is `id, name, kind, role, sign key, box key, addrs, will_hub`. Relays are not listed: they
+have no say, and the hub needs only the hash of the token. Entries travel as the base64 of the exact JSON
+bytes plus an ECDSA P-256 signature, so no canonical form is needed.
 
-- An entry counts only if its number is the last one plus 1, its `prev` matches, and its signer is a device
-  (not a relay) in the group at that point. So the hub cannot add devices or hand out a key of its own.
+- An entry counts only if its number is the last one plus 1, its `prev` matches, and its signer is in the
+  group at that point. So the hub cannot add devices or hand out a key of its own.
+- A device without a log accepts a first one only with the proof of the e2e key, which the hub does not have.
 - The hub lets in whoever holds the token whose SHA-256 is newest in the log. It needs no new secret.
 - With an empty log a hub accepts a log that contains the hash of its own configured token.
 - Two devices that change the list at the same time: the hub takes the first and sends it to the second,
   which redoes its change on top.
+- Two logs that grew apart (two hubs that did not meet): the member goes over to the hub's log, unless a
+  device was removed on its own side or the tokens differ. A device missing there asks to be added again.
+- A token changed by hand in the config wins: the old log and its key are put aside (`*.old`).
 
-New control messages: `group_sub` (member: I know logs, my last entry is ...), `group_head`, `group_log`,
-`pair_waiting`, `pair_msg`. They mention no clipboard.
+| Message | From, to | Content |
+| --- | --- | --- |
+| `group_sub` | member to hub | I know logs; my newest entry is `head` |
+| `group_head` | hub to member | the hub has the same log, or none |
+| `group_log` | both ways | the whole log (at most 500 entries) |
+| `group_hello` | member to hub to members | a device with a manual config asks to be listed, with a proof of the e2e key |
+
+They mention no clipboard. The first device of a new build that meets an empty hub starts the log.
 
 **Offline during a change.** The device comes back with the old token and gets 403. It then opens the path
-`/group`, signs the hub's random challenge with its own key, and receives the entries it missed. If one of
-them carries a key for it, it goes on with that. If it was removed, it says so and stops trying.
+`/group`, signs the hub's random challenge with its own key, and receives the log. If it carries a key for
+the device, it goes on with that. If the device was removed, it gets the log only up to its removal, says so
+and stops. The same path takes a longer log from a device, for a hub that was off during the change.
 
-**Devices with a manual config.** They have no key pair in the log. When a new build sees a log it is not in,
-it sends its record through the group's encrypted channel (which proves that it holds both group secrets), and
-a listed device adds it. Old builds cannot; `clipsync devices` shows them as "manual". A revoke warns that
-they will be cut off and need `clipsync join`.
+**Devices with a manual config** list themselves with `group_hello` as soon as they run a new build; nobody
+has to do anything. Old builds cannot: `clipsync devices` shows them as "manual config". A revoke names
+them first, because they will be cut off and need `clipsync join`. An old build can be revoked too: then
+only the key changes, which shuts it out all the same.
+
+**When revoke is refused.** If the hub is an old build (it would keep letting the old token in), and if the
+group has a relay that is not reachable now (it would not learn of the change).
 
 **What revoke cannot do.** It does not erase what the device already received, and an offline device that
-has not caught up yet keeps the old key until it does. If the hub is an old build, revoke is refused: that
-hub would keep letting the old token in.
+has not caught up yet keeps the old key until it does. A relay cannot be revoked: it never had the key;
+stop its service.
+
+**Joining again.** `clipsync join --again` keeps the old config aside (`*.old-<time>`) and joins with a new
+code. The device keeps its id, because its signing key is the same.
 
 ## 5. Files
 
@@ -123,12 +141,12 @@ In the state directory (`~/.local/state/meshcore`), all mode 0600:
 | File | Content |
 | --- | --- |
 | `identity.json` | this device's two private keys |
-| `group.<id>.json` | token and e2e key from pairing or the last rotation; they win over `config.toml` |
+| `group.<id>.json` | token and e2e key of the last change; they win over the config's |
 | `members.<id>.json` | the log (no secrets) |
 
-`~/.config/clipsync/config.toml` written by `clipsync join` holds no secret, only `managed = true`, the ids,
-`bind = "auto"` and `discovery = true`. Other devices and the relay come from the log at each start.
-`bind = "auto"` is the Tailscale address, else the LAN address, else loopback. Never `0.0.0.0` (B4).
+Written by `clipsync join`, all mode 0600: `~/.config/clipsync/config.toml` (no secret; `mesh = true`, the ids,
+the relay and peers from the grant, `will_hub = false`, `bind = "127.0.0.1"`), and next to it `config.token`
+and `config.key`. A relay's config holds the group token, as before, and never the key.
 
 ## 6. Setup by device type
 
@@ -154,6 +172,9 @@ a channel that carries small messages, so it could also run over Bluetooth itsel
 - A real PAKE behind `alg`.
 - An invite direction (code made on the trusted device) for a new device nobody is sitting at.
 - A camera scanner inside the app.
-- Merging two logs that grew apart on two hubs that never met. Today the first one a device knows wins and
-  `clipsync doctor` reports the other.
+- A joined laptop does not become the hub (`will_hub = false`, listening on loopback): safe by default, but
+  it does not take over when the box is off. To let it: `clipsync join --bind <its Tailscale address>` and
+  `will_hub = true` in the config.
+- Merging two logs with a removal on each side. The devices then stay on their own log, and the warning is
+  in the daemon's log.
 - The token still travels in clear over `ws://` on a LAN without Tailscale (B4).

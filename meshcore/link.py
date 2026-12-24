@@ -28,6 +28,9 @@ from meshcore.messages import (
     CONTROL_CLIP_ACK,
     CONTROL_CLIP_HELD,
     CONTROL_LEAVING,
+    CONTROL_GROUP_HEAD,
+    CONTROL_GROUP_HELLO,
+    CONTROL_GROUP_LOG,
     CONTROL_PAIR_MSG,
     CONTROL_PAIR_WAITING,
     CONTROL_ROSTER,
@@ -246,14 +249,17 @@ def relay_url(port: int, host: str = "127.0.0.1") -> str:
     return f"ws://{host}:{port}/"
 
 
-def probe_hub(url: str, token: str, timeout: float) -> bool:
+def probe_hub(
+    url: str, token: str, timeout: float, on_refused: Callable[[], None] | None = None
+) -> bool:
     """Return True when the hub answers an authenticated handshake within ``timeout``.
 
     The probe performs a real WebSocket connect and immediately closes it, so
     the hub never sees an invalid upgrade and does not log a failed handshake
     for every election round. The whole operation is bounded by ``timeout``, so
     the election's probe-timeout semantics are unchanged. Kept here so the
-    probe has one named seam and its timeout is easy to test.
+    probe has one named seam and its timeout is easy to test. ``on_refused`` is called
+    when a hub is there but does not accept the token.
     """
     async def _connect_and_close() -> None:
         ws = await ws_connect(
@@ -269,7 +275,9 @@ def probe_hub(url: str, token: str, timeout: float) -> bool:
     try:
         asyncio.run(asyncio.wait_for(_connect_and_close(), timeout))
         return True
-    except Exception:
+    except Exception as exc:
+        if on_refused is not None and ws_refused_status(exc) == 403:
+            on_refused()
         return False
 
 
@@ -301,10 +309,13 @@ class Link:
         on_ack: Callable[[dict[str, Any]], None] | None = None,
         keepalive: float | None = None,
         on_pair: Callable[[dict[str, Any]], None] | None = None,
+        on_refused: Callable[[], None] | None = None,
     ) -> None:
         self._url: str = url
         # pair_waiting and pair_msg from the hub (meshcore.rendezvous), passed on as they are.
         self._on_pair: Callable[[dict[str, Any]], None] | None = on_pair
+        # The hub is there but does not take the token. Must not wait.
+        self._on_refused: Callable[[], None] | None = on_refused
         # Seconds between pings, to notice a connection that is dead without a close.
         self._keepalive: float | None = keepalive
         self._on_ack: Callable[[dict[str, Any]], None] | None = on_ack
@@ -714,7 +725,10 @@ class Link:
                                     self._on_ack(ack)
                                 except Exception:
                                     pass
-                        elif msg_type in (CONTROL_PAIR_WAITING, CONTROL_PAIR_MSG):
+                        elif msg_type in (
+                            CONTROL_PAIR_WAITING, CONTROL_PAIR_MSG,
+                            CONTROL_GROUP_HEAD, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO,
+                        ):
                             if self._on_pair is not None:
                                 try:
                                     self._on_pair(payload)
@@ -733,6 +747,8 @@ class Link:
                             except Exception:
                                 pass
             except Exception as exc:
+                if self._on_refused is not None and ws_refused_status(exc) == 403:
+                    self._on_refused()
                 if first_attempt:
                     first_attempt = False
                     self._connect_error = exc

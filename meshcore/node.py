@@ -48,7 +48,11 @@ from meshcore.discovery import (
 from meshcore.election import Election
 from meshcore.hub import HubServer
 from meshcore.link import Link, LinkError, probe_hub
+from meshcore.membership import Membership
 from meshcore.messages import (
+    CONTROL_GROUP_HEAD,
+    CONTROL_GROUP_HELLO,
+    CONTROL_GROUP_LOG,
     CONTROL_PAIR_MSG,
     CONTROL_PAIR_SEND,
     CONTROL_PAIR_SUB,
@@ -59,7 +63,7 @@ from meshcore.messages import (
     encode_state_frame,
     encode_state_sync,
 )
-from meshcore.pairing import Approver, PairingError
+from meshcore.pairing import ROLE_DEVICE, Approver, PairingError
 
 from meshcore.status import (
     ROLE_DEVICE_HUB,
@@ -101,7 +105,7 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-class Node:
+class Node(Membership):
     """Facade managing elected hub role, client link, and payload routing."""
 
     def __init__(
@@ -125,7 +129,11 @@ class Node:
         self._probe_url: Callable[[str, float], bool] = (
             probe_url
             if probe_url is not None
-            else (lambda url, timeout: probe_hub(url, config.token, timeout))
+            else (
+                lambda url, timeout: probe_hub(
+                    url, self._config.token, timeout, lambda: self._refused(url)
+                )
+            )
         )
         # An injected probe replaces the whole check, the one on the open link included.
         self._check_link: bool = probe_url is None
@@ -141,6 +149,8 @@ class Node:
             if config.state_dir is not None
             else default_state_dir()
         )
+        self._init_members(state_dir)
+        config = self._config  # maybe with a newer token and key
         self._last_good: LastGoodStore = LastGoodStore(state_dir / "last_good.json")
         self._discovery: Discovery | None = None
 
@@ -387,7 +397,10 @@ class Node:
     def start(self) -> None:
         """Start hub server listener, election, and hub connection tracking. Idempotent."""
         with self._lifecycle_lock:
+            self._wanted = True
             if self._started:
+                return
+            if self._check_removed():
                 return
 
             # Security gate before starting any network thread
@@ -428,7 +441,7 @@ class Node:
             except BaseException:
                 # Leave nothing half-started: release the hub port and let a
                 # later start() try again instead of silently doing nothing.
-                self.stop()
+                self._stop_services()
                 raise
 
     def _start_services(self) -> None:
@@ -450,6 +463,7 @@ class Node:
                 hub_role=ROLE_RELAY,
                 status_id=self._config.device_id,
                 status_name=self._config.name,
+                members=self._members,
             )
             self._hub.start()
             return
@@ -479,6 +493,8 @@ class Node:
             local_acks=self._acks,
             on_delivery=self._handle_ack,
             on_pair=self._on_local_pair,
+            members=self._members,
+            first_log=self._is_our_log,
         )
         self._hub.start()
 
@@ -544,6 +560,11 @@ class Node:
 
     def stop(self) -> None:
         """Stop link, election, discovery, and hub server, and release listening port. Idempotent."""
+        with self._lifecycle_lock:
+            self._wanted = False
+        self._stop_services()
+
+    def _stop_services(self) -> None:
         with self._lifecycle_lock:
             if self._stopped or not self._started:
                 self._stopped = True
@@ -844,13 +865,16 @@ class Node:
     # -- joining with a code ----------------------------------------------------------
 
     def enable_pairing(self) -> None:
-        """Hear about devices waiting to join (on our own server and on the hub we use)."""
+        """Hear about devices waiting to join (on our own server and on the hub we use),
+        and take part in the group's signed device list."""
         self._pair_enabled = True
+        self._enable_members()
         with self._link_lock:
             link = self._link
         if link is not None and link.connected:
             try:
                 link.send_control(_PAIR_SUB)
+                self._subscribe_list(link)
             except LinkError:
                 pass
 
@@ -898,10 +922,16 @@ class Node:
                 inbox.put(msg)
 
     def _on_local_pair(self, event: dict[str, Any]) -> None:
-        self._on_pair_event(event, local=True)
+        if event.get("type") == CONTROL_GROUP_HELLO:
+            self._on_list_event(event)
+        else:
+            self._on_pair_event(event, local=True)
 
     def _on_remote_pair(self, event: dict[str, Any]) -> None:
-        self._on_pair_event(event, local=False)
+        if event.get("type") in (CONTROL_GROUP_HEAD, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO):
+            self._on_list_event(event)
+        else:
+            self._on_pair_event(event, local=False)
 
     def _pair_send(self, room: str, msg: dict[str, Any], local: bool) -> None:
         if local:
@@ -951,6 +981,7 @@ class Node:
                 if cfg.relay is not None else None
             ),
             "by": cfg.device_id,
+            "log": self._log.entries,
         }
         # A relay passes clips along unread: it never gets the key (docs/design/easy-setup.md).
         if record.get("role") != "relay" and cfg.e2e_key is not None:
@@ -964,7 +995,7 @@ class Node:
         known = self.known_devices
         if known is not None:
             taken |= {d.id for d in known.entries()}
-        return taken | self._granted_ids
+        return taken | self._granted_ids | set(self._log.devices)
 
     def approve_join(self, room: str, code: str, *, timeout: float = 30.0) -> dict[str, Any]:
         """Let the device waiting in ``room`` in, if ``code`` is its code.
@@ -996,18 +1027,31 @@ class Node:
             approver.on_confirm(answer(timeout))
             device_id = approver.record["id"]
             taken = self._taken_ids()
+            before = self._log.last_id_of(approver.record["sign"])
+            if before is not None:  # the same device again: it keeps its id
+                device_id = before
+                taken.discard(before)
             n = 2
             while device_id in taken:
                 device_id = f"{approver.record['id'][:56]}-{n}"
                 n += 1
             self._granted_ids.add(device_id)
+            record = dict(approver.record, id=device_id)
+            # Into the device list first, so that the list in the grant has it.
+            if record["role"] == ROLE_DEVICE and self._identity is not None:
+                try:
+                    self._add_to_list(record)
+                except PairingError as exc:
+                    if self._log.removal_of(record["sign"]) is not None:
+                        raise  # it would read that it is removed, and stop
+                    # Not lost: it asks to be listed itself once it is connected.
+                    logger.info("device %s is not in the device list yet: %s", device_id, exc)
             grant = self.grant_for(approver.record, device_id)
             # Where the request was: on this device's own server (then the new device has
             # just reached this device at that address) or on the hub it uses.
             grant["via"] = "self" if local else "hub"
             self._pair_send(room, approver.grant_message(grant), local)
             approver.on_done(answer(10.0))
-            record = dict(approver.record, id=device_id)
             logger.info("device %s (%s) joined the group", device_id, record["kind"])
             return record
         finally:
@@ -1198,6 +1242,7 @@ class Node:
                     on_ack=self._handle_ack,
                     keepalive=self.link_keepalive,
                     on_pair=self._on_remote_pair,
+                    on_refused=lambda url=target_url: self._refused(url),
                 )
                 # The callback runs on the link worker thread *inside* connect(),
                 # while Node still holds _link_lock, so it must be given the link
@@ -1244,6 +1289,7 @@ class Node:
         if self._pair_enabled:
             try:
                 link.send_control(_PAIR_SUB)
+                self._subscribe_list(link)
             except Exception:
                 pass
         with self._pair_lock:

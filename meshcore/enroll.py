@@ -12,17 +12,20 @@ more such function (docs/design/easy-setup.md, section 7).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import shutil
 import subprocess
 from typing import Any, Callable, Iterable
 
+from meshcore.crypto import PrivateKey
 from meshcore.link import ws_connect_open, ws_refused_status
-from meshcore.messages import PAIR_PATH
+from meshcore.members import group_challenge
+from meshcore.messages import CONTROL_GROUP_LOG, GROUP_PATH, PAIR_PATH
 from meshcore.pairing import Joiner, PairingError, WrongCode
 
-__all__ = ["JoinError", "join", "tailscale_candidates"]
+__all__ = ["JoinError", "catch_up", "join","tailscale_candidates"]
 
 logger = logging.getLogger("meshcore.enroll")
 
@@ -34,7 +37,7 @@ class JoinError(Exception):
     """Joining failed. The text is safe to show."""
 
 
-def _url(candidate: str) -> str:
+def _url(candidate: str, path: str = PAIR_PATH) -> str:
     host = candidate.strip()
     for prefix in ("ws://", "wss://"):
         if host.startswith(prefix):
@@ -46,7 +49,7 @@ def _url(candidate: str) -> str:
         has_port = host.count(":") == 1
     if not has_port:
         host = f"{host}:{DEFAULT_PORT}"
-    return f"ws://{host}{PAIR_PATH}"
+    return f"ws://{host}{path}"
 
 
 def tailscale_candidates(
@@ -160,6 +163,40 @@ async def _join(
         "no clipsync hub answered at " + ", ".join(u.split("/")[2] for u in urls)
         + ". Name one with --hub HOST[:PORT] (a laptop of the group, or the box)"
     )
+
+
+async def _catch_up(url: str, group_id: str, key: PrivateKey, entries: list[Any]) -> list[Any] | None:
+    ws = await ws_connect_open(
+        url, open_timeout=_CONNECT_TIMEOUT_S, max_size=1 << 24, ping_interval=None
+    )
+    try:
+        nonce = json.loads(await ws.recv())["nonce"]
+        await ws.send(json.dumps({
+            "type": "group_auth", "v": 1, "group": group_id, "key": key.public,
+            "sig": key.sign(group_challenge(group_id, nonce)),
+        }))
+        answer = json.loads(await ws.recv())
+        theirs = answer.get("entries")
+        if answer.get("type") != CONTROL_GROUP_LOG or not isinstance(theirs, list):
+            return None
+        longer = entries if len(entries) > len(theirs) else []
+        with contextlib.suppress(Exception):  # a removed device has been hung up on
+            await ws.send(json.dumps({"type": CONTROL_GROUP_LOG, "v": 1, "entries": longer}))
+            await ws.recv()
+        return theirs
+    finally:
+        await ws.close()
+
+
+def catch_up(
+    address: str, group_id: str, key: PrivateKey, entries: list[Any], *, timeout: float = 10.0
+) -> list[Any] | None:
+    """Exchange device lists with a hub that refuses this device's (old) token.
+
+    Returns the hub's list, or ``None`` when the hub does not know this device. Raises on
+    a connection that fails, an old build included.
+    """
+    return asyncio.run(asyncio.wait_for(_catch_up(_url(address, GROUP_PATH), group_id, key, entries), timeout))
 
 
 def join(

@@ -33,6 +33,12 @@ CONTROL_PAIR_SUB = "pair_sub"
 CONTROL_PAIR_WAITING = "pair_waiting"
 CONTROL_PAIR_SEND = "pair_send"
 CONTROL_PAIR_MSG = "pair_msg"
+# The signed device list (meshcore.members, docs/design/easy-setup.md section 4).
+CONTROL_GROUP_SUB = "group_sub"
+CONTROL_GROUP_HEAD = "group_head"
+CONTROL_GROUP_LOG = "group_log"
+CONTROL_GROUP_HELLO = "group_hello"
+GROUP_PATH = "/group"  # where a listed device with an old token catches up
 PAIR_PATH = "/pair"  # where a new device, which has no token yet, opens its request
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
@@ -335,6 +341,8 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
         return (msg_type, dict(data))  # meshcore.delivery validates the fields
     if msg_type in (CONTROL_PAIR_SUB, CONTROL_PAIR_WAITING, CONTROL_PAIR_SEND, CONTROL_PAIR_MSG):
         return (msg_type, dict(data))  # meshcore.rendezvous validates the fields
+    if msg_type in (CONTROL_GROUP_SUB, CONTROL_GROUP_HEAD, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO):
+        return (msg_type, dict(data))  # meshcore.members validates the entries
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")
 

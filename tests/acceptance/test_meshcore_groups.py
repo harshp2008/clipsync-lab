@@ -902,6 +902,8 @@ def test_g7_dependency_allowlist() -> None:
         "pairing.py",  # 2026-12-24: join with a code; crypto through meshcore.crypto (feat/easy-setup)
         "rendezvous.py",  # 2026-12-24: the hub's /pair broker, stdlib only
         "enroll.py",  # 2026-12-24: the new device's side; websockets only through link.py
+        "members.py",  # 2026-12-24: signed device list; crypto through meshcore.crypto
+        "membership.py",  # 2026-12-24: the node's part in that list, stdlib only
     }
     for path in files:
         roots = _import_roots(path.read_text(encoding="utf-8"), str(path))
