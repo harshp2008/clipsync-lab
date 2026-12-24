@@ -35,16 +35,29 @@ class ConfigStore(context: Context) {
         )
     }
 
-    /** An empty token or key keeps the stored one. */
+    /**
+     * An empty token or key keeps the stored one. A new token, or another group, starts without a
+     * device list: the old one belongs to the old settings.
+     */
     fun save(urls: String, token: String, key: String, deviceId: String, groupId: String) {
         val edit = prefs.edit()
             .putString("urls", urls.trim())
             .putString("device_id", deviceId.trim().ifEmpty { "phone" })
             .putString("group_id", groupId.trim().ifEmpty { "default" })
+        if (token.isNotBlank() || groupId.trim() != field("group_id")) edit.remove(GROUP_LOG)
         if (token.isNotBlank()) edit.putString("token", wrap(token.trim()))
         if (key.isNotBlank()) edit.putString("e2e_key", wrap(key.trim()))
         edit.apply()
     }
+
+    /** The group's device list (public keys and names, no secret) with the token and key it goes with. */
+    fun saveGroup(log: String, token: String, key: String) {
+        prefs.edit().putString(GROUP_LOG, log).putString("token", wrap(token)).putString("e2e_key", wrap(key)).commit()
+    }
+
+    val groupLog: String? get() = prefs.getString(GROUP_LOG, null)
+
+    fun saveName(name: String) = prefs.edit().putString("name", name).apply()
 
     fun field(name: String): String = prefs.getString(name, "") ?: ""
 
@@ -88,5 +101,6 @@ class ConfigStore(context: Context) {
 
     private companion object {
         const val ALIAS = "clipsync-config"
+        const val GROUP_LOG = "group_log"
     }
 }

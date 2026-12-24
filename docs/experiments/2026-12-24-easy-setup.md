@@ -26,8 +26,8 @@ Design: [`../design/easy-setup.md`](../design/easy-setup.md).
 | 4. `clipsync join`, `approve`, `setup`, `doctor`, QR code | done, tested | `b0bcc8a` |
 | 5. End-to-end script, two daemons on Xvfb | passes | `c4cd264`, `934cda2` |
 | 6. `scripts/install.sh` | done, tested without apt and without the relay step | `e814e59` |
-| 7. Device list (signed log), `clipsync devices`, `clipsync revoke` with a new key, `clipsync join --again` | done, tested, in the end-to-end run | see git log, "revoke" |
-| 8. Android: "Join a group", approve, device list | to do | |
+| 7. Device list (signed log), `clipsync devices`, `clipsync revoke` with a new key, `clipsync join --again` | done, tested, in the end-to-end run | `97e72a7` |
+| 8. Android: "Join a group" screen, follows the device list and a new group key, stops when removed | done, tested on the laptop's JVM against real Python nodes. Approving from the app is not built | see git log, "Join a group" |
 | 9. Tablet check, then back to `family-a` | to do | |
 | 10. Full gate, docs, tracker | to do | |
 
@@ -66,6 +66,8 @@ Found by this run's own tests in its new code, and fixed before the commit (no B
 |---|---|---|---|
 | Base (record of the run before) | 755 passed | 745 passed, 10 skipped | 204, 0 failed, 2 skipped |
 | Part 7, development run (17:15; not a gate run, the Android files changed meanwhile) | 825 passed, 1 skipped | 815 passed, 11 skipped | - |
+| Part 8, development run (17:27) | new vector tests: 2 passed | new vector tests: 2 passed | 212 passed, 3 skipped, 0 failed |
+| Part 8, `scripts/android_join_check.py` (app code against real nodes: join, two key changes, removal) | - | - | 3 of 3 runs passed |
 
 ## NEEDS_DECISION
 

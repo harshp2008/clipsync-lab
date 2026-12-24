@@ -32,6 +32,7 @@ import app.clipsync.android.helper.ClipHelperService
 import app.clipsync.android.helper.IClipHelper
 import app.clipsync.android.helper.IClipSink
 import app.clipsync.android.net.HubClient
+import app.clipsync.android.net.HubConfig
 import app.clipsync.android.tailnet.AndroidTailnetPrefs
 import app.clipsync.android.tailnet.Tailnet
 import app.clipsync.android.tailnet.TailnetController
@@ -355,7 +356,6 @@ class SyncService : Service() {
             stopSelf()
             return
         }
-        val state = SyncState(config.deviceId, Fernet(config.e2eKey))
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(IMAGE_CHANNEL, "Image sync", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "A short note while a big image is on its way, or when one could not be synced"
@@ -373,6 +373,65 @@ class SyncService : Service() {
             show = ::showImageNotice,
             hide = { getSystemService(NotificationManager::class.java).cancel(IMAGE_NOTIFICATION) },
         )
+        connect(config)
+        followTailnetSetting()
+        // With the built-in node, wait a little for it, so the Tailscale app is only the fallback.
+        if (tailnet == null) startHub.run() else main.postDelayed(startHub, TAILNET_WAIT_MS)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
+        // Exported on purpose: SystemUI sends this one under its own uid, and a "not exported"
+        // receiver never got it on the A55. Only the system may send it (protected broadcast).
+        val unlockFilter = IntentFilter(Intent.ACTION_USER_PRESENT)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlocked, unlockFilter, Context.RECEIVER_EXPORTED)
+        else registerReceiver(unlocked, unlockFilter)
+        embedded = !HelperStore(this).useShizuku
+        if (embedded) {
+            HelperLink.addListener(embeddedListener)
+            HelperManager.get(this).addListener(managerChanged)
+            HelperManager.get(this).start()
+        } else {
+            Shizuku.addBinderReceivedListenerSticky(shizukuStarted)
+            Shizuku.addBinderDeadListener(shizukuDied)
+        }
+    }
+
+    /**
+     * The group has a new key (a device was removed): go on with it. In place, because Android does
+     * not let a service in the background start itself again.
+     */
+    private fun onNewGroupKey() {
+        if (destroyed) return
+        val config = ConfigStore(this).load() ?: return
+        Log.i(TAG, "the group has a new key: connecting with it")
+        client?.close()
+        connect(config)
+        attached?.let { helper ->
+            runCatching { attachSink(helper) }.onFailure { Log.w(TAG, "attach failed: ${it.javaClass.simpleName}") }
+        }
+        if (hubStarted) client?.start()
+    }
+
+    /** Another device took this one out of the group. */
+    private fun onRemovedFromGroup() {
+        if (destroyed) return
+        Log.i(TAG, "this device was removed from the group: sync stopped")
+        ConfigStore(this).serviceEnabled = false
+        val open = PendingIntent.getActivity(this, 3, Intent(this, JoinActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        getSystemService(NotificationManager::class.java).notify(
+            REMOVED_NOTIFICATION,
+            Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_clip)
+                .setContentTitle("Removed from the group")
+                .setContentText("Clipboard sync is off. Tap to join again.")
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build(),
+        )
+        stopSelf()
+    }
+
+    /** The connection to the hub and what depends on the group's key. */
+    private fun connect(config: HubConfig) {
+        val state = SyncState(config.deviceId, Fernet(config.e2eKey))
         inbound = InboundClips(
             state,
             write = ::writeClip,
@@ -414,25 +473,13 @@ class SyncService : Service() {
                 // gave it our copy first) is no news here.
                 if (client?.isCurrentImage(info.id) != true) notices?.incoming(info, sender)
             },
+            member = GroupStore(this).member(
+                config,
+                rekeyed = { main.post { onNewGroupKey() } },
+                removed = { main.post { onRemovedFromGroup() } },
+            ),
+            onNote = { Log.w(TAG, it) },
         )
-        followTailnetSetting()
-        // With the built-in node, wait a little for it, so the Tailscale app is only the fallback.
-        if (tailnet == null) startHub.run() else main.postDelayed(startHub, TAILNET_WAIT_MS)
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
-        // Exported on purpose: SystemUI sends this one under its own uid, and a "not exported"
-        // receiver never got it on the A55. Only the system may send it (protected broadcast).
-        val unlockFilter = IntentFilter(Intent.ACTION_USER_PRESENT)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlocked, unlockFilter, Context.RECEIVER_EXPORTED)
-        else registerReceiver(unlocked, unlockFilter)
-        embedded = !HelperStore(this).useShizuku
-        if (embedded) {
-            HelperLink.addListener(embeddedListener)
-            HelperManager.get(this).addListener(managerChanged)
-            HelperManager.get(this).start()
-        } else {
-            Shizuku.addBinderReceivedListenerSticky(shizukuStarted)
-            Shizuku.addBinderDeadListener(shizukuDied)
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -565,6 +612,7 @@ class SyncService : Service() {
         private const val NOTIFICATION = 1
         private const val IMAGE_CHANNEL = "images"
         private const val IMAGE_NOTIFICATION = 2
+        private const val REMOVED_NOTIFICATION = 9 // 7 and 8 are taken (Tailscale, helper pairing)
         private const val TAILNET_WAIT_MS = 10_000L
 
         fun start(context: Context) = context.startForegroundService(Intent(context, SyncService::class.java))
