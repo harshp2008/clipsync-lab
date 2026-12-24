@@ -511,8 +511,16 @@ class Node:
             preferred_id=preferred_id,
             on_hub_changed=self._handle_hub_changed,
             logger=logging.getLogger("meshcore.election"),
+            alone=self._alone_on_own_hub,
         )
         self._election.start()
+
+    def _alone_on_own_hub(self) -> bool:
+        """This device is the hub and no other device of its group is attached to it."""
+        hub = self._hub
+        if hub is None or not self.is_hub:
+            return False
+        return hub.online_ids(self._config.group_id) <= {self.device_id}
 
     def stop(self) -> None:
         """Stop link, election, discovery, and hub server, and release listening port. Idempotent."""

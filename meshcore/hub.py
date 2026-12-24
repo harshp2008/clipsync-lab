@@ -454,6 +454,10 @@ class HubServer:
             "role": self._hub_role,
         }
 
+    def online_ids(self, group_id: str) -> set[str]:
+        """Ids of the devices of ``group_id`` connected now, the hub's own device included."""
+        return self._online_ids(group_id)
+
     def _online_ids(self, group_id: str) -> set[str]:
         """Ids of the devices connected now, the hub's own device included."""
         with self._clients_lock:

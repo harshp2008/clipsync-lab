@@ -35,6 +35,7 @@ class Election:
         preferred_id: str | None = None,
         on_hub_changed: Callable[[str], None] | None = None,
         logger: logging.Logger | None = None,
+        alone: Callable[[], bool] | None = None,
     ) -> None:
         self._self_hello: Hello = self_hello
         self._peers: list[Hello | Device] = list(peers)
@@ -46,6 +47,9 @@ class Election:
         self._debounce: float = debounce
         self._preferred_id: str | None = preferred_id
         self._on_hub_changed: Callable[[str], None] | None = on_hub_changed
+        # Whether this device is its own hub with no other device attached (2026-12-24).
+        # Then leaving its hub costs nobody a reconnect, so the debounce is skipped.
+        self._alone: Callable[[], bool] | None = alone
         self._logger: logging.Logger = logger if logger is not None else logging.getLogger("meshcore.election")
 
         self._tracker: HubTracker = HubTracker(self._clock, debounce=self._debounce)
@@ -167,7 +171,7 @@ class Election:
                 self._forced_logged_for = None
 
             old_hub = self._tracker.current_hub
-            self._tracker.observe(candidate)
+            self._tracker.observe(candidate, immediate=self._leave_own_hub_now(old_hub, candidate))
             new_hub = self._tracker.current_hub
 
             changed = (new_hub is not None and new_hub != old_hub) or (old_hub is None and new_hub is not None)
@@ -178,6 +182,25 @@ class Election:
                 callback(new_hub)
             except Exception:
                 pass
+
+    def _leave_own_hub_now(self, current: str | None, candidate: str | None) -> bool:
+        """Skip the debounce: we are our own hub, alone, and another hub answers.
+
+        The debounce protects attached devices from a hub that flaps. With nobody attached
+        there is nobody to protect, and waiting only delays the clips (37 to 38 s after a
+        network drop of more than a minute, 2026-12-23 record). Any attached device keeps
+        the full wait.
+        """
+        own = self._self_hello.device_id
+        if self._alone is None or current != own or candidate in (None, own):
+            return False
+        try:
+            alone = bool(self._alone())
+        except Exception:  # noqa: BLE001 - unknown means not alone: keep the wait
+            return False
+        if alone:
+            self._logger.info("own hub has no other device attached: switching to %s now", candidate)
+        return alone
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():

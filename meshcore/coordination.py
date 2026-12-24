@@ -341,18 +341,19 @@ class HubTracker:
     def current_hub(self) -> str | None:
         return self._current_hub
 
-    def observe(self, candidate_hub: str | None) -> None:
+    def observe(self, candidate_hub: str | None, *, immediate: bool = False) -> None:
         """Observe a candidate hub.
 
         - observe(None) is ignored.
         - First non-None observation takes effect immediately.
         - Same candidate as current cancels any pending candidate.
-        - Different candidate requires continuous observation for >= debounce seconds.
+        - Different candidate requires continuous observation for >= debounce seconds,
+          unless ``immediate`` (the caller knows that a switch now costs nobody anything).
         """
         if candidate_hub is None:
             return
 
-        if self._current_hub is None:
+        if self._current_hub is None or (immediate and candidate_hub != self._current_hub):
             self._current_hub = candidate_hub
             self._pending_hub = None
             self._pending_since = None
