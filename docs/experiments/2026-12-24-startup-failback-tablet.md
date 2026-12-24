@@ -6,15 +6,16 @@ Done by Claude Code, unattended, from Harsh's prompt `CC-clipsync-startup-failba
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-24, 10:20 IST to (end time at the bottom) |
+| Date and time | 2026-12-24, 10:20 IST to about 13:20 IST (usage-limit stop 11:27 to 11:31) |
 | Model | Claude Opus 5.5 (`claude-opus-5-5`), effort high. The prompt asked for Opus 5.6; the start script launched this session with `--model claude-opus-5-5` |
 | Branch | `fix/startup-failback-2026-12-23` (worktree `~/Documents/GITHUB PROJECTS/clipsync-lab-tablet-run`) |
 | Base | `e3f967b` (= `origin/fix/timing-bugs-2026-12-23`) |
 | Revert point | tag `pre-startup-failback-2026-12-23` (= `e3f967b`), made and pushed by the first start at 02:18 |
+| Merged / pushed / installed | **Merged into `main`** (see "Merge"); branch, `main` and tag `pre-merge-2026-12-23` pushed; installed on the tablet only |
+| Android toolchain | Gradle 8.11.1, Kotlin 2.0.20, SDK platforms 34 and 36, build-tools 35.0.0, **OpenJDK 21** (`/usr/lib/jvm/java-21-openjdk-amd64`); the system JDK 25.0.5.1 fails |
 | Laptop | Main laptop, HP Laptop 15-fd1xxx, Intel Core Ultra 7 155H (22 threads), 22 GiB RAM, Ubuntu 24.04.5 LTS, kernel 7.0.0-56-generic, Wayland |
 | `.venv-3.12` | Python 3.12.3, websockets 10.4, cryptography 51.0.1, Pillow 13.0.0, pytest 9.2.0 |
 | `.venv-3.13` | Python 3.13.17, websockets 15.0.1, cryptography 51.0.1, no Pillow, pytest 9.2.0 |
-| Android | see Part B |
 | Not touched | This laptop's real clipboard, its live daemon (`clipsync-daemon`, pid 8621 at `a69a2ce`), the old laptop, the box hub, group `family-a` (apart from restoring the tablet to it), the A55, GNOME settings, the MCP gateway, the tablet's Tailscale setup |
 
 ### Earlier starts of this run
@@ -247,3 +248,19 @@ O16 (the flake rule against `2be5dab`).
   failback change cannot show on the tablet (the app is never a hub).
 * Samsung Keyboard clipboard history on the tablet may still hold the test clips (needs the keyboard UI).
 * B69's cause (likely client isolation on that mesh radio) is a guess from the symptoms.
+
+## Merge
+
+Everything was green (3x3 suites, Kotlin, tablet install, echo test), so:
+
+| Step | Result |
+|---|---|
+| Revert tag | `pre-merge-2026-12-23` on the old `main` (`9150d03`) |
+| Merges (in this worktree, `--no-ff`) | `4da3fb5` `fix/image-sync-and-ui`, `2385224` `fix/timing-bugs-2026-12-23`, `3030f4c` `fix/startup-failback-2026-12-23`; no conflicts; the tree of `main` equals the branch's |
+| Suites on `main` | 3.12 12:57:30 to 13:01:37: **755 passed** (247.06 s); 3.13 13:01:37 to 13:06:10: **745 passed, 10 skipped, 1 warning** (272.42 s) |
+| Pushed | `main`, the tag, all three branches |
+
+Undo the merge without rewriting history: `git revert -m 1 3030f4c 2385224 4da3fb5` on `main`. Moving `main` back to
+the tag `pre-merge-2026-12-23` is the other way, but it rewrites the remote `main`, so only with Harsh's word.
+
+This section and the last docs commit are on `main` only (the branch ends at `a39b30c`).

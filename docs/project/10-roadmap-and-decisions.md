@@ -92,6 +92,10 @@ decision; his 2 hand paste checks; the echo test on the new build (reaches the A
 for later are in `14-backlog.md` (hybrid direct/hub, laptop as hub, hotspot mode, Bluetooth pairing, catch-up log,
 Win11Clip tile, PixelBoard bridge); none is built. A real 16 MB phone send needs a wire change (chunks or no base64).
 
+**2026-12-24:** `fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23` and `fix/startup-failback-2026-12-23` are merged
+into `main` (O13 and O14 built as decisions 27 and 28). Next: update the laptop daemon, the box hub (B58, B64) and the A55
+to `main`; then the wire-format run (O15); the easy-setup run.
+
 **2026-12-23:** `fix/timing-bugs-2026-12-23` is next after `fix/image-sync-and-ui`: Harsh's merge decision and O13 to O16;
 then update the laptop daemon (ends B58 on the box) and the box hub (B64), and build and test the Android part.
 

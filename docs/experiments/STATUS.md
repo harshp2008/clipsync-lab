@@ -16,8 +16,17 @@ Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
   sends its own clipboard only after it changes.
 * Failback (`b96835d`, `f9378f7`, approved): alone on its own hub a device checks every 2 s and goes back without the
   30 s wait. Clip after a 75 s / 100 s drop: 0.99 s / 1.00 s (old code on this laptop 39.08 s / 37.96 s).
-* Part A, one run each: 3.12 755 passed; 3.13 745 passed, 10 skipped (no Pillow).
-* Parts B (build, tablet install) and C (echo test on the tablet): see the record.
+* 3.12 755 passed x3; 3.13 745 passed, 10 skipped (no Pillow) x3; Kotlin 204 tests, 0 failed, 2 skipped (JDK 21; JDK 25 fails).
+* Android B53 and B67 built; tablet updated (APK `64cec27c`, same debug key). Echo test Always PNG and Always JPEG, both
+  directions: **PASS** on the tablet in an isolated test group. B53 on real Wi-Fi: clip 1.09 s / 1.13 s after a 15 s / 40 s
+  drop. Tablet restored to family-a.
+* **Merged into `main`** (`--no-ff`: `fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`, this branch); tag
+  `pre-merge-2026-12-23` = old main `9150d03`.
+
+**To do:** update the live laptop daemon, the box hub and the A55 to `main` (not done: out of scope); Harsh's 2 hand paste
+checks; clear test clips from Samsung Keyboard history on the tablet; check the router's client isolation (B69); O15, O16.
+**Bugs:** B68 fixed; B53 (Android) and B67 built and checked; B69 new (home network, not clipsync); B11, B47 likely fixed;
+B49, B57, Win11Clip B59 open.
 
 ## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`, not pushed, not merged, not installed)
 

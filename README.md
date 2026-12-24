@@ -9,7 +9,7 @@ between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
 | Part | State |
 |---|---|
-| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (on `a69a2ce`, `fix/image-sync-and-ui`) |
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (still on `a69a2ce`, the 2026-12-18 code) |
 | Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-18 |
 | Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
@@ -18,9 +18,9 @@ between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 | Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 
 Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
-`fix/startup-failback-2026-12-23`) is merged into `main` only when its run says so; see `docs/experiments/STATUS.md`
-for what is merged, installed and verified. The live daemon, the box and the A55 are updated separately
-(`docs/project/11-operations-testing-and-deploy.md`).
+`fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
+tablet runs it; the live laptop daemon, the box and the A55 still run the 2026-12-18 code and are updated separately
+(`docs/project/11-operations-testing-and-deploy.md`). `docs/experiments/STATUS.md` says what is installed and verified.
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,

@@ -35,8 +35,11 @@ Record: `docs/experiments/2026-12-23-timing-bugs.md`.
 **2026-12-24:** `fix/startup-failback-2026-12-23` (off `fix/timing-bugs-2026-12-23`, revert tag
 `pre-startup-failback-2026-12-23`): B68 fixed (decision 27) and failback without the wait when alone on one's own hub
 (decision 28), both **TESTED** on loopback; a clip after a 75 or 100 s network drop now about 1 s (was 37 to 39 s).
-Python 3.12: 755 passed; 3.13: 745 passed, 10 skipped. Android build, tablet install, echo test and merge: see
-`docs/experiments/2026-12-24-startup-failback-tablet.md`.
+Python 3.12: 755 passed x3; 3.13: 745 passed, 10 skipped x3; Kotlin 204 tests, 0 failed, 2 skipped. Android B53 and
+B67 built; the tablet runs the new build: echo test with Always PNG and Always JPEG **VERIFIED** on the tablet (isolated
+test group), B53 **VERIFIED** on real Wi-Fi (clip about 1.1 s after the network returns). **Merged into `main`** with
+`fix/image-sync-and-ui` and `fix/timing-bugs-2026-12-23` (revert tag `pre-merge-2026-12-23`). The live laptop daemon,
+the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-startup-failback-tablet.md`.
 
 ## 1. Branches (state on 2026-12-05, before the merge)
 
@@ -84,7 +87,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Phone to laptop text, other app in front | done | VERIFIED 2026-12-05 (needs Shizuku running) |
 | Images laptop to phone | done | VERIFIED 2026-12-05 (generated clips) |
 | Images phone to laptop (content URI, JPEG, WebP, over 1 MB) | done | VERIFIED 2026-12-05 (debug-tool clips); **real apps not yet** |
-| Native image format, one item with a PNG copy; Always PNG / JPEG | done (2026-12-18, not merged) | Echo and timing checked on A55, tablet, laptop; real-app paste owed |
+| Native image format, one item with a PNG copy; Always PNG / JPEG | done (merged 2026-12-24) | Echo and timing checked on A55, tablet, laptop; echo test again on the 2026-12-24 build (tablet): PASS; real-app paste owed |
 | Image shrink both sides (6,000,000 bytes; 16 MB on `fix/image-sync-and-ui`) | done | Laptop side checked on the real clipboard with a loopback peer; phone side on device |
 | Hub election, failover, automatic failback to preferred relay | done | TESTED loopback; checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
 | Groups and mom's isolated group | done | TESTED; example config only, nothing installed |
