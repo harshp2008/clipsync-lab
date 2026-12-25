@@ -155,3 +155,10 @@ updates about every 2 days, so additions must be very light.
 ## 10. The review's nice-to-haves (N1 to N7)
 
 See `docs/experiments/2026-12-18-image-sync-review.md`, section "Nice to have".
+
+## 11. Material 3 Expressive look for the Android app (Harsh, 2026-12-25)
+
+All mobile apps follow M3 Expressive with UScreen Pro's green as the brand colour. The audit
+(`docs/experiments/2026-12-25-m3-expressive-audit.md`) lists 14 gaps and a fix order: material3 1.5.0 and
+`MaterialExpressiveTheme` with the green scheme; warnings out of the error colour; the main screen in Compose; then
+list choices, loading indicator, top app bars and motion.
