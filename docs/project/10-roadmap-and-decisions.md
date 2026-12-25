@@ -39,6 +39,7 @@ and say why. Never delete history silently.
 | 28 | **Behaviour change (Harsh approved 2026-12-23, built 2026-12-24): a device that is its own hub with no other device attached goes back to the preferred hub without the 30 s debounce, and checks for it every 2 s instead of every heartbeat (was O14).** With any other device attached, and when falling over to its own hub, the 30 s wait and the 10 s heartbeat stay. Code in `meshcore/` only (`election.py`: `alone` callback, `ALONE_CHECK_S`; `coordination.py`: `HubTracker.observe(immediate=)`; `node.py`, `hub.py`: `online_ids`) | After a drop of more than a minute a clip took 37 to 38 s; now about 1 s (0.99 and 1.00 s, record) | `2026-12-24-startup-failback-tablet.md`. **Undo:** `git revert f9378f7 b96835d` (the 2 s check alone: `git revert f9378f7`) |
 | 26 | Connection checks (CC, 2026-12-23, can be undone): the attached hub is asked on the open connection; a link that is completely silent for 2 s during a check is dropped; the hub gives up a silent device after about 7 minutes; a clip still uploading is not resent; a failed clipboard write is retried for about 31 s | B53, B58, B64, B65, B66 | `2026-12-23-timing-bugs.md` |
 | 30 | A list of local files whose plain text only names those files (the list, `file:` URIs or the paths) is a file copy and is not synced, like a GNOME file copy (was O10; CC took the recommended answer on 2026-12-25). Number 29 is on `feat/easy-setup`, not merged yet | B28 | `2026-12-25-small-bugs-failure-tests.md`. **Undo:** revert the `fix(clipsync): B28` commit |
+| 31 | The single-relay mode is removed rather than kept beside meshcore: a config with `relay_url` is refused and told to use `[relay]` or `[[peers]]`. `clipsync-relay` and `clipsync-peer` are gone; a relay is `role = "relay"` (CC, 2026-12-25; the roadmap planned it as P7 once Android was proven). Undo: revert the removal commit | One transport and one crypto module to secure and test |
 
 ## 2. Open (waiting on Harsh or on evidence)
 
@@ -64,7 +65,7 @@ and say why. Never delete history silently.
 | Old idea | Replaced by | Why |
 |---|---|---|
 | Chat spec of the coordination layer (two sources of truth) | `docs/experiments/coordination-v2.md` | Chat spec duplicated state |
-| Single-relay mode (legacy `relay_server`, `peer.py`) | meshcore groups | B6, to delete in P7 |
+| Single-relay mode (legacy `relay_server`, `peer.py`, `relay_url`) | meshcore groups | Removed 2026-12-25 (B6, decision 31) |
 | Port 8765 | TCP 48765 / UDP 48766 | B1 |
 | Android reads clipboard in background | Shizuku helper | OS limit |
 | Clipboard tags to carry the origin device | Side channel | Mutter takes over the clipboard |
@@ -83,7 +84,7 @@ and say why. Never delete history silently.
 7. Files and contacts (Quick Share).
 8. Device-graph UI (panel).
 9. Self-contained helper (no Shizuku restart after reboot): **built 2026-12-06 on `feat/embedded-helper`** (not merged); launch hang-up bug B45 fixed and the app's own wireless-debugging launch, auto-restart and force-stop resume seen on the phone 2026-12-06; helper process checked on the phone over USB; the app's own pairing/connect, wizard and boot need Harsh.
-10. Cleanup P7 (B6) and the auth fix (B4).
+10. Cleanup P7: the legacy path is removed (2026-12-25, B6); archiving merged branches is left. The auth fix (B4).
 11. Cross-OS later.
 
 Built 2026-12-06 on `feat/status-routing` (not merged): the per-device send/receive switches and the pause switch (daemon side only), and the status feed for the device-graph UI. Still to do: the Android side (`kind`, `status_sub`, `to`, the switches), the graph UI, a forget-device command. Decide whether to merge `feat/status-routing`.

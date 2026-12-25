@@ -28,9 +28,10 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 * B34.
 * B28.
 * B15.
+* B6/P7: the single-relay path and the duplicate crypto are removed.
 
 **To do**
-* B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
+* Hub-failure tests (backlog section 2), the three-run gate, docs, PR.
 
 **Bugs**
 * B31: found still open for a link that keeps coming and going. Fixed.
@@ -73,6 +74,45 @@ it reports, it does not resend; if only the pong is lost, a caller that retries 
 large download ahead of the pong can make it raise although the payload arrived.
 The one user in the product, the image announce, stays best effort (`confirm=False`).
 
+## B6 / P7: the single-relay path is removed
+
+The item said: delete it if nothing still uses it, and prove it. The project's own condition (handbook `02`, `09`) was
+"once the Android client is proven", and it is (P1 verified, P2 text verified, the box verified).
+
+**Proof that nothing installed used it**
+
+| Where | What was checked | Result |
+|---|---|---|
+| Code (gortex `find_usages`) | `RelayTransport`, `RelayServer`, `NodeTransport`, `FernetCodec` | used only by `daemon.build_transport` (the `relay_url` branch), `relay_cli`, nothing, and `config` + `daemon.build_codec` |
+| Main laptop | the live unit's command; key names (no values) in `~/.config/clipsync/*.toml`; user units | runs `clipsync.daemon` with `member-laptop.toml`; no file has `relay_url`; nothing starts `clipsync-relay` or `clipsync-peer` |
+| Deploy files and box | `deploy/*.service`, `deploy/box/` | both units run `clipsync.daemon`; the box is `role = "relay"` (meshcore `HubServer`) |
+| Android | `git grep` in the app | no single-relay mode |
+| Old laptop | not read | the deploy record shows it as mesh device `old-laptop` |
+
+What did use it: its own two commands, their tests, and the README quickstart.
+
+**Removed:** `clipsync/relay_server.py`, `relay_transport.py`, `relay_cli.py`, `peer.py`, `mesh_transport.py`,
+`crypto.py`; the `relay_url` key; the `clipsync-relay` and `clipsync-peer` commands; the `codec` argument of
+`SyncEngine` and `ClipboardDaemon`; the 8 MiB image limit of that path.
+
+**What behaves differently**
+
+* A config with `relay_url` is refused (exit 2) and told to use `[relay]` or `[[peers]]`.
+* `e2e_key` is now checked with meshcore's cipher (the same Fernet key).
+* A hub on a non-loopback address with no `e2e_key` was allowed by the removed mode. The mesh node refuses it, and did
+  so with a traceback; it is now one line and exit 2 (found while porting, test first).
+* `--once` with an unreachable relay exits 0 and reports `"sent":0`; the removed mode exited 1. Left as it is.
+* Seen while porting, not changed: a member that reaches nobody becomes its own hub even with `will_hub = false`
+  (meshcore's forced election).
+
+**Tests.** The wrappers' tests were also the main tests of `HubServer` and `Link`, so they were ported, not deleted:
+`test_hub_plain.py`, `test_link_plain.py`, `acceptance/test_hub_plain_acceptance.py`. The daemon and resilience
+acceptance tests run over a real hub and mesh members now. Deleted with the code: `test_relay_cli.py`,
+`test_relay_integration.py`, `test_peer.py`, `test_crypto.py`, `acceptance/test_peer_acceptance.py`, and single cases
+for the codec, the relay command, the old config and the thin wrappers. Several of the edited acceptance files say
+they must not be edited by the job that implements them; this job retires what they tested. The frozen state-channel
+tests S1 to S14 are untouched. New: `test_b6_single_relay_removed.py` (all but one case failed before).
+
 ## Choices and how to undo them
 
 | Choice | Undo |
@@ -81,3 +121,4 @@ The one user in the product, the image announce, stays best effort (`confirm=Fal
 | B15: confirm with a ping (not an application acknowledgement, which is a wire change); `publish()` confirms by default, the image announce does not | revert the `fix(meshcore): B15` commit |
 | B28 / O10: skip a file list whose text only names its files; plain paths count too (O10 spoke of `file:` paths only) | revert the `fix(clipsync): B28` commit |
 | B34: `[relay] address` over `bind`; refuse a hub on loopback or `0.0.0.0` (before, it was sent to the phone) | revert the `fix(scripts): B34` commit |
+| B6: remove the mode instead of keeping it beside meshcore (decision 31); the key is refused by name, not ignored | revert the `refactor(clipsync): B6` commit |

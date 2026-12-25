@@ -1,13 +1,14 @@
-"""Unit tests for clipsync.relay_server (RelayServer).
+"""Unit tests for meshcore.hub.HubServer with one token and plain clients.
 
-Verifies the contract in docs/design/interfaces.md § "relay_server.py / relay_transport.py":
-- RELAY_MAX_FRAME_BYTES formula derivation from MAX_IMAGE_BYTES
-- Constructor validation (strict loopback host, non-empty token, valid port and frame sizes)
-- Server lifecycle (start, stop idempotency, context manager, port conflict OSError)
-- Handshake authentication (valid Bearer token, rejection of missing or wrong token with HTTP 403)
-- Verbatim payload forwarding without echo (raw bytes, non-JSON data, text)
-- Frame size enforcement (offender closed with code 1009, bystander unaffected, legal frames follow)
-- Client disconnection on server shutdown (close code 1001)
+- the default frame budget
+- constructor validation (non-empty host and token, valid port and frame sizes)
+- server lifecycle (start, stop idempotency, context manager, port conflict OSError)
+- handshake authentication (valid Bearer token; missing or wrong token gets HTTP 403)
+- verbatim payload forwarding without echo (raw bytes, non-JSON data, text)
+- frame size enforcement (offender closed with 1009, bystander unaffected)
+- client disconnection on server shutdown (close code 1001)
+
+Until 2026-12-25 these ran against clipsync's HubServer, a subclass (B6).
 """
 
 from __future__ import annotations
@@ -23,8 +24,7 @@ from websockets.exceptions import ConnectionClosed
 
 from meshcore import link
 from meshcore.link import ws_is_closed, ws_is_open
-from clipsync.protocol import MAX_IMAGE_BYTES
-from clipsync.relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
+from meshcore.hub import DEFAULT_MAX_FRAME_BYTES, HubServer
 
 TOKEN = "unit-test-relay-token"
 LOOPBACK = "127.0.0.1"
@@ -66,57 +66,43 @@ async def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> bo
 # -- Constant and Constructor Validation ------------------------------------
 
 
-def test_relay_max_frame_bytes_formula() -> None:
-    """RELAY_MAX_FRAME_BYTES matches the base64 expansion formula with slack."""
-    # 2026-12-18: the protocol cap went to 16 MiB for the mesh; the legacy relay
-    # keeps its 8 MiB budget (LEGACY_IMAGE_BYTES), pinned by the acceptance tests.
-    from clipsync.imagefit import LEGACY_IMAGE_BYTES
+def test_default_frame_budget_holds_an_8_mib_payload() -> None:
+    """meshcore's default budget is 8 MiB of payload in base64, plus slack.
 
-    expected = 4 * ((LEGACY_IMAGE_BYTES + 2) // 3) + 8192
-    assert RELAY_MAX_FRAME_BYTES == expected
-    assert RELAY_MAX_FRAME_BYTES > LEGACY_IMAGE_BYTES
+    clipsync raises it for its own nodes (clipsync/imagefit.py).
+    """
+    assert DEFAULT_MAX_FRAME_BYTES == 4 * ((8 * 1024 * 1024 + 2) // 3) + 8192
 
 
 def test_constructor_defaults_and_validation() -> None:
-    """RelayServer validates host, token, port, and size parameters on init."""
+    """HubServer validates host, token, port, and size parameters on init."""
     # Valid defaults
-    server = RelayServer(token=TOKEN)
+    server = HubServer(token=TOKEN)
     assert server.host == LOOPBACK
     assert server.port == 0
     assert server.running is False
-    assert server._max_frame_bytes == RELAY_MAX_FRAME_BYTES
+    assert server._max_frame_bytes == DEFAULT_MAX_FRAME_BYTES
 
-    # Loopback-only enforcement
-    for bad_host in (
-        "0.0.0.0",
-        "::",
-        "localhost",
-        "192.168.1.100",
-        "10.0.0.1",
-        "example.com",
-        "relay.local",
-        "",
-    ):
-        with pytest.raises(ValueError, match="host must be '127.0.0.1'"):
-            RelayServer(token=TOKEN, host=bad_host)
+    with pytest.raises(ValueError, match="host must be a non-empty string"):
+        HubServer(token=TOKEN, host="")
 
     # Token must be a non-empty string
     with pytest.raises(ValueError, match="token must be a non-empty string"):
-        RelayServer(token="")
+        HubServer(token="")
     with pytest.raises(ValueError, match="token must be a non-empty string"):
-        RelayServer(token=None)  # type: ignore[arg-type]
+        HubServer(token=None)  # type: ignore[arg-type]
 
     # Port range validation
     with pytest.raises(ValueError, match="port must be an int"):
-        RelayServer(token=TOKEN, port=-1)
+        HubServer(token=TOKEN, port=-1)
     with pytest.raises(ValueError, match="port must be an int"):
-        RelayServer(token=TOKEN, port=65536)
+        HubServer(token=TOKEN, port=65536)
 
     # Frame size limit validation
     with pytest.raises(ValueError, match="max_frame_bytes must be a positive int"):
-        RelayServer(token=TOKEN, max_frame_bytes=0)
+        HubServer(token=TOKEN, max_frame_bytes=0)
     with pytest.raises(ValueError, match="max_frame_bytes must be a positive int"):
-        RelayServer(token=TOKEN, max_frame_bytes=-1)
+        HubServer(token=TOKEN, max_frame_bytes=-1)
 
 
 # -- Lifecycle & Port Binding -----------------------------------------------
@@ -124,7 +110,7 @@ def test_constructor_defaults_and_validation() -> None:
 
 def test_lifecycle_start_stop_idempotent() -> None:
     """Server starts in background thread, binds a port, and stop is idempotent."""
-    server = RelayServer(token=TOKEN, port=0)
+    server = HubServer(token=TOKEN, port=0)
     assert server.running is False
     assert server.port == 0
 
@@ -149,8 +135,8 @@ def test_lifecycle_start_stop_idempotent() -> None:
 
 
 def test_context_manager() -> None:
-    """RelayServer context manager starts on enter and stops on exit."""
-    server = RelayServer(token=TOKEN, port=0)
+    """HubServer context manager starts on enter and stops on exit."""
+    server = HubServer(token=TOKEN, port=0)
     assert server.running is False
     with server as s:
         assert s is server
@@ -161,9 +147,9 @@ def test_context_manager() -> None:
 
 def test_port_conflict_raises_oserror() -> None:
     """Starting a second server on an already-bound port raises OSError."""
-    with RelayServer(token=TOKEN, port=0) as server1:
+    with HubServer(token=TOKEN, port=0) as server1:
         bound_port = server1.port
-        server2 = RelayServer(token=TOKEN, port=bound_port)
+        server2 = HubServer(token=TOKEN, port=bound_port)
         with pytest.raises(OSError):
             server2.start()
         assert server2.running is False
@@ -175,7 +161,7 @@ def test_port_conflict_raises_oserror() -> None:
 
 def test_handshake_auth_valid_token() -> None:
     """A client presenting the valid Bearer token connects and registers."""
-    with RelayServer(token=TOKEN) as server:
+    with HubServer(token=TOKEN) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
             async with _connect(url, _auth_headers()) as ws:
@@ -187,7 +173,7 @@ def test_handshake_auth_valid_token() -> None:
 
 def test_handshake_auth_missing_token_refused() -> None:
     """A connection without Authorization header is rejected during handshake (403)."""
-    with RelayServer(token=TOKEN) as server:
+    with HubServer(token=TOKEN) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
             with pytest.raises(_REFUSED) as exc_info:
@@ -201,7 +187,7 @@ def test_handshake_auth_missing_token_refused() -> None:
 
 def test_handshake_auth_wrong_token_refused() -> None:
     """A connection with an incorrect token is rejected during handshake (403)."""
-    with RelayServer(token=TOKEN) as server:
+    with HubServer(token=TOKEN) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
             bad_headers = [
@@ -224,7 +210,7 @@ def test_handshake_auth_wrong_token_refused() -> None:
 
 def test_forwarding_verbatim_and_no_echo() -> None:
     """Server forwards raw bytes and text verbatim to peers without echoing to sender."""
-    with RelayServer(token=TOKEN) as server:
+    with HubServer(token=TOKEN) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
             headers = _auth_headers()
@@ -264,7 +250,7 @@ def test_forwarding_verbatim_and_no_echo() -> None:
 def test_oversize_frame_closes_offender_with_1009() -> None:
     """Oversize frame closes offender with code 1009; bystander receives nothing."""
     limit = 256
-    with RelayServer(token=TOKEN, max_frame_bytes=limit) as server:
+    with HubServer(token=TOKEN, max_frame_bytes=limit) as server:
         async def _test() -> None:
             url = _ws_url(server.port)
             headers = _auth_headers()
@@ -309,8 +295,8 @@ def test_oversize_frame_closes_offender_with_1009() -> None:
 
 
 def test_stop_drops_connected_clients() -> None:
-    """RelayServer.stop() closes all active client connections with code 1001."""
-    server = RelayServer(token=TOKEN)
+    """HubServer.stop() closes all active client connections with code 1001."""
+    server = HubServer(token=TOKEN)
     server.start()
     try:
         async def _test() -> None:

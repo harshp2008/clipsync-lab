@@ -18,8 +18,8 @@ python3 -m clipsync.daemon --config ~/.config/clipsync/relay.toml          # rel
 python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml  # laptop member
 ```
 
-The two commands for a running daemon are in section 7. Console scripts exist after `pip install -e .` in a virtual environment (Ubuntu's own Python refuses `--user`): `clipsync` (daemon),
-`clipsync-relay` (legacy single relay), `clipsync-peer` (legacy second device).
+The two commands for a running daemon are in section 7. Console scripts exist after `pip install -e .` in a virtual environment (Ubuntu's own Python refuses `--user`): `clipsync` (the daemon; a relay is
+the same command with `role = "relay"`).
 Only one daemon per set of ports; a leftover test daemon blocks the next run (Ctrl+C it).
 
 ## 2. Config reference (TOML)
@@ -46,13 +46,13 @@ Only one daemon per set of ports; a leftover test daemon blocks the next run (Ct
 The daemon refuses to start while any `CHANGE-ME` placeholder remains (exit 2).
 Secrets live in `~/.config/clipsync/` with mode 0600 and never go in git.
 
-## 3. Exit codes (daemon and `clipsync-relay`)
+## 3. Exit codes
 
 | Code | Meaning | systemd behaviour |
 |---|---|---|
 | 0 | Clean stop | Not restarted |
 | 1 | Transport or startup error | Restart after 10 s |
-| 2 | Config or command-line error (including missing clipboard tools, `DISPLAY` unset for xclip) | Restart after 10 s |
+| 2 | Config or command-line error (including missing clipboard tools, `DISPLAY` unset for xclip, a remote hub with no `e2e_key`) | Member unit: not restarted. Relay unit: restart after 10 s |
 | 3 | A listen TCP port is already taken | **Not restarted** (`RestartPreventExitStatus=3`) |
 
 A taken UDP discovery port is only a warning; the daemon runs without discovery.

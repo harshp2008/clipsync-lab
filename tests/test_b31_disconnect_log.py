@@ -56,7 +56,7 @@ class _Time:
 
 def _daemon(transport: _Hubless, time_: _Time) -> ClipboardDaemon:
     cfg = DaemonConfig(
-        device_id="lap", relay_url="ws://127.0.0.1:8765/", token="tok", poll_interval=0.2
+        device_id="lap", token="tok", poll_interval=0.2
     )
     return ClipboardDaemon(cfg, clipboard=FakeClipboard(), transport=transport, clock=time_)
 
@@ -164,7 +164,7 @@ def test_a_member_refused_by_the_hub_does_not_flood_the_log(tmp_path) -> None:
         )
     )
     cfg = DaemonConfig(
-        device_id="lap", relay_url="ws://127.0.0.1:8765/", token=token, poll_interval=0.05
+        device_id="lap", token=token, poll_interval=0.05
     )
     daemon = ClipboardDaemon(cfg, clipboard=FakeClipboard(), transport=MeshStateTransport(node))
     stop = threading.Event()

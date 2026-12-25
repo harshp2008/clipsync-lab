@@ -47,7 +47,7 @@ DEPLOY = REPO_ROOT / "deploy"
 
 OLD_CONFIG = (
     'device_id = "laptop"\n'
-    'relay_url = "ws://127.0.0.1:9/"\n'
+    'relay = {address = "127.0.0.1:9"}\n'
     'token = "old-style-token"\n'
 )
 

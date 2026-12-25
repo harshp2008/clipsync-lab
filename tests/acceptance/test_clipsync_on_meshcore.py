@@ -3,9 +3,12 @@
 Contract: ``docs/design/coordination-v2.md`` sections 0, 3, 4, 6, 10, 13 and
 ``docs/design/meshcore-phase2a.md``.
 
-A8-A9 are thin integration tests: real clipsync daemons (`FakeClipboard`, never the
-real clipboard) on in-process meshcore Nodes over loopback. A10 is the dependency /
-thin-wrapper gate.
+A8-A9 are integration tests: real clipsync daemons (`FakeClipboard`, never the
+real clipboard) on in-process meshcore Nodes over loopback. A10 is the dependency
+gate.
+
+2026-12-25 (B6): the single-relay mode and its wrappers were removed, and with them the
+A9 old-config case and the A10 thin-wrapper case.  A8 uses the adapter the daemon uses.
 
 Owner: orchestrator (written and committed before the implementation job; do not
 edit during it).
@@ -24,13 +27,10 @@ import pytest
 from clipsync.clipboard import FakeClipboard
 from clipsync.config import DaemonConfig, load_config
 from clipsync.daemon import ClipboardDaemon, main as daemon_main
-from clipsync.mesh_transport import NodeTransport
-from clipsync.protocol import text_payload
-from clipsync.relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
-from clipsync.relay_transport import RelayTransport
-from meshcore.config import DEFAULT_MAX_FRAME_BYTES, MeshConfig, PeerConfig
+from clipsync.protocol import decode_frame, text_payload
+from clipsync.state_transport import MeshStateTransport
+from meshcore.config import MeshConfig, PeerConfig, RelayConfig
 from meshcore.hub import HubServer
-from meshcore.link import Link
 from meshcore.node import Node
 from tests.ports import free_port
 
@@ -111,22 +111,6 @@ def pump_until(daemons: list[ClipboardDaemon], predicate, timeout: float = 8.0) 
     return bool(predicate())
 
 
-def write_old_config(path: Path, **overrides) -> Path:
-    values = {
-        "device_id": "laptop",
-        "relay_url": "ws://127.0.0.1:9/",
-        "token": TOKEN,
-    }
-    values.update(overrides)
-    lines = []
-    for key, value in values.items():
-        if value is None:
-            continue
-        lines.append(f"{key} = {value!r}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return path
-
-
 # -- A8: three clipsync daemons on meshcore --------------------------------
 
 
@@ -140,7 +124,7 @@ def test_a8_three_clipsync_daemons_sync_and_survive_failover() -> None:
                 ClipboardDaemon(
                     DaemonConfig(device_id=node.device_id, token=TOKEN),
                     clipboard=clip,
-                    transport=NodeTransport(node),
+                    transport=MeshStateTransport(node),
                 )
             )
         for daemon in daemons:
@@ -177,43 +161,46 @@ def test_a8_three_clipsync_daemons_sync_and_survive_failover() -> None:
         stop_nodes(nodes)
 
 
-# -- A9: old configs still take the old single-relay path -------------------
+# -- A9: the CLI on meshcore -------------------------------------------------
 
 
-def test_a9_old_config_and_single_relay_still_work(tmp_path: Path) -> None:
-    path = write_old_config(tmp_path / "old.toml")
-    config = load_config(path)
-    assert config.device_id == "laptop"
-    assert config.relay_url == "ws://127.0.0.1:9/"
-    assert config.peers == ()
-    assert config.name is None
-    assert config.perm is None
-    assert config.temp_rank is None
-    assert config.will_hub is True
-    assert config.bind == "127.0.0.1"
-    assert config.port == 48765
-    # New config fields map into the meshcore config; old ones keep working.
-    mesh = config.to_mesh_config()
-    assert mesh.device_id == "laptop"
-    assert mesh.name == "laptop"
-    assert mesh.token == TOKEN
-    assert mesh.peers == ()
-
-    with RelayServer(token=TOKEN, port=0) as server:
-        url = f"ws://127.0.0.1:{server.port}/"
-        peer = RelayTransport(url, TOKEN, reconnect=False)
-        peer.connect()
+def test_a9_once_delivers_a_clip_through_a_relay(tmp_path: Path) -> None:
+    """``--once`` against a ``[relay]`` config: the clip reaches another member."""
+    with HubServer(token=TOKEN, port=0) as server:
+        receiver = Node(
+            MeshConfig(
+                device_id="phone",
+                name="Phone",
+                token=TOKEN,
+                will_hub=False,
+                port=free_port(),
+                relay=RelayConfig(f"127.0.0.1:{server.port}"),
+                state_dir=str(tmp_path / "phone"),
+                reconnect_delay=RECONNECT_DELAY,
+            )
+        )
+        got: list[bytes] = []
+        receiver.on_clip(lambda _key, _version, payload: got.append(payload))
+        receiver.start()
         try:
-            path = write_old_config(tmp_path / "old-relay.toml", relay_url=url)
-            clip = FakeClipboard(payload=text_payload("old config still syncs"))
+            assert wait_until(lambda: receiver.connected)
+            path = tmp_path / "once.toml"
+            path.write_text(
+                f'device_id = "laptop"\ntoken = "{TOKEN}"\nwill_hub = false\n'
+                f'port = {free_port()}\nstate_dir = "{tmp_path / "laptop"}"\n'
+                f'relay = {{address = "127.0.0.1:{server.port}"}}\n',
+                encoding="utf-8",
+            )
+            clip = FakeClipboard(payload=text_payload("once still syncs"))
             rc = daemon_main(
                 ["--config", str(path), "--once"],
                 clipboard_factory=lambda _cfg: clip,
             )
             assert rc == 0
-            assert wait_until(lambda: len(peer.recv()) >= 1)
+            assert wait_until(lambda: bool(got)), "--once exited without delivering the clip"
+            assert decode_frame(got[-1]).payload == text_payload("once still syncs")
         finally:
-            peer.close()
+            receiver.stop()
 
 
 def test_a9_mesh_config_fields_load_and_map(tmp_path: Path) -> None:
@@ -311,28 +298,3 @@ def test_a10_meshcore_never_imports_apps_and_core_is_stdlib_only() -> None:
             extra = roots - stdlib - {"meshcore"}
             assert not extra, f"pure meshcore module {path} imports {extra}"
     assert {"config.py", "election.py", "messages.py", "node.py"} <= {p.name for p in files}
-
-
-def test_a10_relay_server_and_transport_are_thin_wrappers() -> None:
-    assert RELAY_MAX_FRAME_BYTES == DEFAULT_MAX_FRAME_BYTES
-    assert RELAY_MAX_FRAME_BYTES == 4 * ((8 * 1024 * 1024 + 2) // 3) + 8192
-
-    server_src = (REPO_ROOT / "clipsync" / "relay_server.py").read_text(
-        encoding="utf-8"
-    )
-    transport_src = (REPO_ROOT / "clipsync" / "relay_transport.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert issubclass(RelayServer, HubServer)
-    assert issubclass(RelayTransport, Link)
-
-    # No forwarding loop / per-client queue management may be left in the wrapper.
-    for needle in ("other_queue", "for other_ws", "def _handler", "def _client_sender"):
-        assert needle not in server_src, f"forwarding logic left in relay_server: {needle}"
-    # No WebSocket client loop may be left in the transport wrapper.
-    for needle in ("websockets", "async def _connection_loop", "_run_loop"):
-        assert needle not in transport_src, f"connection loop left in relay_transport: {needle}"
-
-    assert len(server_src.splitlines()) < 140
-    assert len(transport_src.splitlines()) < 160

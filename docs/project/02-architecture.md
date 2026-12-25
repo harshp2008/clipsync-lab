@@ -74,7 +74,7 @@ meshcore file is standard-library only.
 | `transport.py` | `Transport` interface, in-memory and file fakes, `FrameTooLarge` |
 | `config.py` | TOML loader for the daemon, includes group, relay, peers, discovery, mesh tuning |
 | `daemon.py` | `ClipboardDaemon` loop, backoff, signals, `clipsync` CLI (relay role is the same command) |
-| `crypto.py`, `relay_*.py`, `peer.py`, `mesh_transport.py` | **Legacy** single-relay path and old event adapter, kept until the Android client is proven, then deleted (B6) |
+| `state_transport.py` | The meshcore adapter the daemon uses. The single-relay path and the old event adapter were removed 2026-12-25 (B6) |
 
 ### 3.3 `android/` (Kotlin, built, run on one phone)
 

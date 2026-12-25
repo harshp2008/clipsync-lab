@@ -19,7 +19,7 @@ from typing import Callable
 
 import pytest
 
-from clipsync import daemon, relay_cli
+from clipsync import daemon
 from meshcore import link as link_module
 from meshcore.addressing import PortInUseError, describe_port_holder
 from meshcore.config import MeshConfig, PeerConfig
@@ -403,12 +403,6 @@ def test_relay_daemon_exits_3_with_one_line(tmp_path: Path, taken_tcp: int) -> N
     assert "Traceback" not in result.stderr
     lines = [line for line in result.stderr.splitlines() if "already in use" in line]
     assert len(lines) == 1, result.stderr
-
-
-def test_relay_cli_reports_one_line(capsys, taken_tcp: int) -> None:
-    config = relay_cli.RelayConfig(token=TOKEN, port=taken_tcp)
-    assert relay_cli.run_relay(config) == 3
-    assert_one_line_port_error(capsys.readouterr().err, taken_tcp, "tcp")
 
 
 def test_lan_check_reports_one_line(taken_udp: int) -> None:

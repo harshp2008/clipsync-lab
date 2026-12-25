@@ -118,7 +118,7 @@ def test_a_missing_helper_is_logged_once(monkeypatch, caplog) -> None:
 def _write_config(tmp_path: Path, extra: str) -> Path:
     path = tmp_path / "member.toml"
     path.write_text(
-        'device_id = "lap"\nrelay_url = "ws://127.0.0.1:8765/"\ntoken = "tok"\n' + extra,
+        'device_id = "lap"\nrelay = {address = "127.0.0.1:8765"}\ntoken = "tok"\n' + extra,
         encoding="utf-8",
     )
     return path

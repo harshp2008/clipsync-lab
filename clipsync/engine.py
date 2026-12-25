@@ -49,7 +49,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Deque, Iterable
 
 from .clipboard import CLIPBOARD_FAILURES, ClipboardBackend
-from .crypto import Codec, CryptoError
 from .notices import ANNOUNCE_MIN_BYTES, announce_bytes
 from .rules import Rules
 from .protocol import (
@@ -116,7 +115,6 @@ class SyncEngine:
         device_id: str,
         clipboard: ClipboardBackend,
         transport: Transport,
-        codec: Codec | None = None,
         *,
         seen_capacity: int = 512,
         max_outbox: int = 64,
@@ -151,7 +149,6 @@ class SyncEngine:
         self._known_ids = known_ids
         self._clipboard = clipboard
         self._transport = transport
-        self._codec = codec
         self._clock = clock
         self._seen_capacity = seen_capacity
         self._max_outbox = max_outbox
@@ -364,12 +361,6 @@ class SyncEngine:
             stats.dropped_paused += 1
             return
         received = frame
-        if self._codec is not None:
-            try:
-                frame = self._codec.decrypt(frame)
-            except CryptoError:
-                stats.dropped_invalid += 1
-                return
         try:
             msg = decode_frame(frame)
         except PayloadTooLarge:
@@ -575,8 +566,6 @@ class SyncEngine:
         msg = ClipMessage(origin=self.device_id, seq=self._next_seq, payload=payload)
         self._next_seq += 1
         frame = encode_frame(msg)
-        if self._codec is not None:
-            frame = self._codec.encrypt(frame)
         tagged = _Frame(frame)
         tagged.mime = payload.mime
         tagged.content_hash = content_hash

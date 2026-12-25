@@ -1,8 +1,6 @@
-"""Focused unit tests for clipsync relay client transport (RelayTransport).
+"""Unit tests for meshcore.link.Link as a plain client of a HubServer (no hello).
 
-Tests RelayTransport against the interface contract in docs/design/interfaces.md
-and the Transport protocol in clipsync.transport:
-- relay_url helper formatting and Transport protocol satisfaction
+- relay_url formatting and clipsync Transport protocol satisfaction
 - no-I/O construction and pre-connect errors
 - frame type coercion and non-bytes rejection
 - connect/auth success and idle recv
@@ -12,6 +10,8 @@ and the Transport protocol in clipsync.transport:
 - client-side max_frame_bytes enforcement
 - reconnection semantics (reconnect=True vs reconnect=False)
 - idempotent close without thread leaks
+
+Until 2026-12-25 these ran against clipsync's Link, a subclass (B6).
 """
 
 from __future__ import annotations
@@ -23,13 +23,18 @@ from typing import Generator
 
 import pytest
 
-from clipsync.relay_server import RelayServer
-from clipsync.relay_transport import RelayTransport, relay_url
-from clipsync.transport import Transport, TransportError
+from clipsync.transport import Transport
+from meshcore.hub import HubServer
+from meshcore.link import Link, LinkError, relay_url
 from tests.ports import free_port
 
 TEST_TOKEN = "unit-test-token-secret"
 LOOPBACK = "127.0.0.1"
+THREAD = "plain-link-test"  # the thread checks below must not see other links
+
+
+def plain_link(url: str, token: str, **kwargs) -> Link:
+    return Link(url, token, thread_name=THREAD, **kwargs)
 
 
 # -- Test Helpers -----------------------------------------------------------
@@ -46,7 +51,7 @@ def wait_until(predicate, timeout: float = 3.0, interval: float = 0.01) -> bool:
 
 
 def wait_frames(
-    transport: RelayTransport, count: int, timeout: float = 3.0, interval: float = 0.01
+    transport: Link, count: int, timeout: float = 3.0, interval: float = 0.01
 ) -> list[bytes]:
     """Drain frames from transport until count frames are collected or timeout expires."""
     frames: list[bytes] = []
@@ -54,7 +59,7 @@ def wait_frames(
     while time.monotonic() < deadline and len(frames) < count:
         try:
             frames.extend(transport.recv())
-        except TransportError:
+        except LinkError:
             pass
         time.sleep(interval)
     return frames
@@ -63,9 +68,9 @@ def wait_frames(
 @contextlib.contextmanager
 def running_server(
     *, token: str = TEST_TOKEN, port: int = 0, **kwargs
-) -> Generator[RelayServer, None, None]:
-    """Context manager running an ephemeral RelayServer on 127.0.0.1."""
-    server = RelayServer(token=token, port=port, **kwargs)
+) -> Generator[HubServer, None, None]:
+    """Context manager running an ephemeral HubServer on 127.0.0.1."""
+    server = HubServer(token=token, port=port, **kwargs)
     server.start()
     try:
         yield server
@@ -75,10 +80,10 @@ def running_server(
 
 @contextlib.contextmanager
 def connected_client(
-    server: RelayServer, *, token: str = TEST_TOKEN, **kwargs
-) -> Generator[RelayTransport, None, None]:
-    """Context manager connecting a RelayTransport to a running RelayServer."""
-    transport = RelayTransport(relay_url(server.port), token, **kwargs)
+    server: HubServer, *, token: str = TEST_TOKEN, **kwargs
+) -> Generator[Link, None, None]:
+    """Context manager connecting a Link to a running HubServer."""
+    transport = plain_link(relay_url(server.port), token, **kwargs)
     transport.connect()
     try:
         yield transport
@@ -90,27 +95,27 @@ def connected_client(
 
 
 def test_relay_url_and_protocol_conformance() -> None:
-    """Verify relay_url output formats and RelayTransport satisfies Transport protocol."""
+    """Verify relay_url output formats and Link satisfies Transport protocol."""
     assert relay_url(8080) == "ws://127.0.0.1:8080/"
     assert relay_url(8080, host=LOOPBACK) == "ws://127.0.0.1:8080/"
     assert relay_url(9000, host="127.0.0.2") == "ws://127.0.0.2:9000/"
 
-    transport = RelayTransport(relay_url(8080), TEST_TOKEN)
+    transport = plain_link(relay_url(8080), TEST_TOKEN)
     assert isinstance(transport, Transport)
-    assert issubclass(TransportError, Exception)
+    assert issubclass(LinkError, Exception)
 
 
 def test_construction_performs_no_io() -> None:
     """Constructor must perform no I/O, spawn no threads, and close() before connect() is safe."""
     url = "ws://127.0.0.1:54321/"
-    transport = RelayTransport(url, TEST_TOKEN)
+    transport = plain_link(url, TEST_TOKEN)
     assert transport.connected is False
     assert transport.url == url
 
     active_transport_threads = [
         th.name
         for th in threading.enumerate()
-        if th.name == "clipsync-relay-transport" and th.is_alive()
+        if th.name == THREAD and th.is_alive()
     ]
     assert len(active_transport_threads) == 0
 
@@ -120,17 +125,17 @@ def test_construction_performs_no_io() -> None:
 
 
 def test_operations_before_connect_raise_transport_error() -> None:
-    """send() and recv() before connect() must raise TransportError."""
-    transport = RelayTransport(
+    """send() and recv() before connect() must raise LinkError."""
+    transport = plain_link(
         "ws://127.0.0.1:54321/", TEST_TOKEN, max_frame_bytes=64
     )
-    with pytest.raises(TransportError):
+    with pytest.raises(LinkError):
         transport.send(b"x")
-    with pytest.raises(TransportError):
+    with pytest.raises(LinkError):
         transport.recv()
 
-    # Oversize frame check also raises TransportError before connect()
-    with pytest.raises(TransportError):
+    # Oversize frame check also raises LinkError before connect()
+    with pytest.raises(LinkError):
         transport.send(b"x" * 100)
 
     transport.close()
@@ -151,21 +156,21 @@ def test_send_frame_type_coercion_and_rejection() -> None:
             assert got == [b"bytearray-data", b"memoryview-data"]
             assert all(isinstance(f, bytes) for f in got)
 
-            # Non-bytes types rejected with TransportError
-            with pytest.raises(TransportError):
+            # Non-bytes types rejected with LinkError
+            with pytest.raises(LinkError):
                 sender.send("string")  # type: ignore[arg-type]
-            with pytest.raises(TransportError):
+            with pytest.raises(LinkError):
                 sender.send(12345)  # type: ignore[arg-type]
-            with pytest.raises(TransportError):
+            with pytest.raises(LinkError):
                 sender.send(None)  # type: ignore[arg-type]
-            with pytest.raises(TransportError):
+            with pytest.raises(LinkError):
                 sender.send([b"list"])  # type: ignore[arg-type]
 
 
 def test_connect_success_and_idle_recv() -> None:
     """connect() connects successfully, idle recv() returns [], repeated connect() is no-op."""
     with running_server() as server:
-        transport = RelayTransport(relay_url(server.port), TEST_TOKEN)
+        transport = plain_link(relay_url(server.port), TEST_TOKEN)
         try:
             transport.connect()
             assert transport.connected is True
@@ -180,59 +185,59 @@ def test_connect_success_and_idle_recv() -> None:
 
 
 def test_context_manager_lifecycle() -> None:
-    """RelayTransport context manager connects on enter and closes on exit."""
+    """Link context manager connects on enter and closes on exit."""
     with running_server() as server:
-        with RelayTransport(relay_url(server.port), TEST_TOKEN) as transport:
+        with plain_link(relay_url(server.port), TEST_TOKEN) as transport:
             assert transport.connected is True
             assert transport.recv() == []
         assert transport.connected is False
         assert not any(
-            th.name == "clipsync-relay-transport" and th.is_alive()
+            th.name == THREAD and th.is_alive()
             for th in threading.enumerate()
         )
 
 
 def test_connect_failure_wrong_token() -> None:
-    """connect() with wrong token raises TransportError, leaves connected False, and leaves no thread."""
+    """connect() with wrong token raises LinkError, leaves connected False, and leaves no thread."""
     with running_server() as server:
-        transport = RelayTransport(
+        transport = plain_link(
             relay_url(server.port),
             "incorrect-token-secret",
             reconnect=False,
             connect_timeout=2.0,
         )
         try:
-            with pytest.raises(TransportError):
+            with pytest.raises(LinkError):
                 transport.connect()
             assert transport.connected is False
         finally:
             transport.close()
 
         assert not any(
-            th.name == "clipsync-relay-transport" and th.is_alive()
+            th.name == THREAD and th.is_alive()
             for th in threading.enumerate()
         )
 
 
 def test_connect_failure_closed_port() -> None:
-    """connect() to a closed port raises TransportError, leaves connected False, and leaves no thread."""
+    """connect() to a closed port raises LinkError, leaves connected False, and leaves no thread."""
     closed_port = free_port()  # nothing listens on it
 
-    transport = RelayTransport(
+    transport = plain_link(
         f"ws://{LOOPBACK}:{closed_port}/",
         TEST_TOKEN,
         reconnect=False,
         connect_timeout=1.0,
     )
     try:
-        with pytest.raises(TransportError):
+        with pytest.raises(LinkError):
             transport.connect()
         assert transport.connected is False
     finally:
         transport.close()
 
     assert not any(
-        th.name == "clipsync-relay-transport" and th.is_alive()
+        th.name == THREAD and th.is_alive()
         for th in threading.enumerate()
     )
 
@@ -279,7 +284,7 @@ def test_fifo_and_wire_opacity() -> None:
 
 
 def test_client_side_size_limit() -> None:
-    """Frame exceeding max_frame_bytes raises TransportError client-side without dropping connection."""
+    """Frame exceeding max_frame_bytes raises LinkError client-side without dropping connection."""
     limit = 256
     with running_server() as server:
         with connected_client(
@@ -288,7 +293,7 @@ def test_client_side_size_limit() -> None:
             assert wait_until(lambda: sender.connected and receiver.connected)
 
             # Oversize frame rejected client-side
-            with pytest.raises(TransportError) as exc_info:
+            with pytest.raises(LinkError) as exc_info:
                 sender.send(b"x" * (limit + 1))
             assert "exceeds max_frame_bytes" in str(exc_info.value)
 
@@ -304,14 +309,14 @@ def test_client_side_size_limit() -> None:
 
 def test_reconnect_true_on_server_restart() -> None:
     """With reconnect=True, client detects server stop, reconnects on restart, and resumes delivery."""
-    server = RelayServer(token=TEST_TOKEN, port=free_port())
+    server = HubServer(token=TEST_TOKEN, port=free_port())
     server.start()
     port = server.port
-    restarted: RelayServer | None = None
-    c1 = RelayTransport(
+    restarted: HubServer | None = None
+    c1 = plain_link(
         relay_url(port), TEST_TOKEN, reconnect=True, reconnect_delay=0.05
     )
-    c2 = RelayTransport(
+    c2 = plain_link(
         relay_url(port), TEST_TOKEN, reconnect=True, reconnect_delay=0.05
     )
     try:
@@ -331,7 +336,7 @@ def test_reconnect_true_on_server_restart() -> None:
         deadline = time.monotonic() + 5.0
         while True:
             try:
-                restarted = RelayServer(token=TEST_TOKEN, port=port)
+                restarted = HubServer(token=TEST_TOKEN, port=port)
                 restarted.start()
                 break
             except OSError:
@@ -354,11 +359,11 @@ def test_reconnect_true_on_server_restart() -> None:
 
 def test_reconnect_false_stays_disconnected() -> None:
     """With reconnect=False, client remains disconnected after server stop even when server returns."""
-    server = RelayServer(token=TEST_TOKEN, port=free_port())
+    server = HubServer(token=TEST_TOKEN, port=free_port())
     server.start()
     port = server.port
-    restarted: RelayServer | None = None
-    client = RelayTransport(
+    restarted: HubServer | None = None
+    client = plain_link(
         relay_url(port), TEST_TOKEN, reconnect=False, reconnect_delay=0.05
     )
     try:
@@ -372,7 +377,7 @@ def test_reconnect_false_stays_disconnected() -> None:
         deadline = time.monotonic() + 5.0
         while True:
             try:
-                restarted = RelayServer(token=TEST_TOKEN, port=port)
+                restarted = HubServer(token=TEST_TOKEN, port=port)
                 restarted.start()
                 break
             except OSError:
@@ -393,11 +398,11 @@ def test_reconnect_false_stays_disconnected() -> None:
 def test_close_is_idempotent_and_cleans_up_thread() -> None:
     """close() is idempotent, leaves connected False, and joins background thread cleanly."""
     with running_server() as server:
-        transport = RelayTransport(relay_url(server.port), TEST_TOKEN)
+        transport = plain_link(relay_url(server.port), TEST_TOKEN)
         transport.connect()
         assert transport.connected is True
         assert any(
-            th.name == "clipsync-relay-transport" and th.is_alive()
+            th.name == THREAD and th.is_alive()
             for th in threading.enumerate()
         )
 
@@ -405,7 +410,7 @@ def test_close_is_idempotent_and_cleans_up_thread() -> None:
         transport.close()
         assert transport.connected is False
         assert not any(
-            th.name == "clipsync-relay-transport" and th.is_alive()
+            th.name == THREAD and th.is_alive()
             for th in threading.enumerate()
         )
 
@@ -414,6 +419,6 @@ def test_close_is_idempotent_and_cleans_up_thread() -> None:
         transport.close()
         assert transport.connected is False
         assert not any(
-            th.name == "clipsync-relay-transport" and th.is_alive()
+            th.name == THREAD and th.is_alive()
             for th in threading.enumerate()
         )

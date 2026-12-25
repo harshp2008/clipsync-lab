@@ -271,7 +271,7 @@ def test_new_image_types_are_supported() -> None:
 
 def _write_config(tmp_path: Path, extra: str) -> Path:
     path = tmp_path / "c.toml"
-    path.write_text('device_id = "lap"\ntoken = "t"\nrelay_url = "ws://127.0.0.1:1/"\n' + extra)
+    path.write_text('device_id = "lap"\ntoken = "t"\nrelay = {address = "127.0.0.1:1"}\n' + extra)
     return path
 
 

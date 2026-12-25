@@ -11,8 +11,6 @@ dependencies = ["cryptography>=41", "websockets>=10.4,<16"]
 
 [project.scripts]
 clipsync = "clipsync.daemon:main"
-clipsync-relay = "clipsync.relay_cli:main"
-clipsync-peer = "clipsync.peer:main"
 
 [project.optional-dependencies]
 # Pillow shrinks images that are too big to send and makes the PNG copy of a synced

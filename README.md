@@ -5,22 +5,24 @@
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
-## Current state (2026-12-24)
+## Current state (2026-12-25)
 
 | Part | State |
 |---|---|
-| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (still on `a69a2ce`, the 2026-12-18 code) |
-| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-18 |
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on both of Harsh's laptops as the user unit `clipsync-daemon` (`main` at `555e929`, deployed 2026-12-24) |
+| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); updated to `555e929` on 2026-12-24 |
 | Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
 | Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
+| One sync path | Since 2026-12-25 everything runs on meshcore. The old single-relay mode (`relay_url`, `clipsync-relay`, `clipsync-peer`) is removed; such a config is refused with a message naming what replaces it. No installed device used it |
 | Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 
 Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
 `fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
-tablet runs it; the live laptop daemon, the box and the A55 still run the 2026-12-18 code and are updated separately
-(`docs/project/11-operations-testing-and-deploy.md`). `docs/experiments/STATUS.md` says what is installed and verified.
+tablet, the box and both laptops run it (`docs/experiments/2026-12-24-deploy-main.md`); the A55 app was not updated
+then. Devices are updated separately from merging (`docs/project/11-operations-testing-and-deploy.md`).
+`docs/experiments/STATUS.md` says what is installed and verified.
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
@@ -36,27 +38,65 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | `clipsync/protocol.py` | Wire format, strict validation of untrusted frames, content hashing. |
 | `clipsync/clipboard.py` | Backend interface, `FakeClipboard`, `WlClipboardBackend` (the default, never executed in tests), and the opt-in `FileClipboardBackend` (headless/test only). |
 | `clipsync/transport.py` | `InMemoryTransport` + `FileTransport` fakes carrying opaque byte frames. |
-| `clipsync/crypto.py` | Optional Fernet E2E codec + scrypt key derivation. |
 | `clipsync/engine.py` | Two-way loop: echo prevention, dedup, ordering, reconnect/outbox. |
-| `clipsync/relay_server.py` / `relay_transport.py` | Loopback-only WebSocket relay and its synchronous client transport. |
+| `clipsync/state_transport.py` | The meshcore adapter the daemon uses (the clip is one value in the group's state channel). |
+| `meshcore/` | The reusable sync library: hub, link, node, election, group encryption. It never imports `clipsync`. |
 | `clipsync/config.py` | TOML config loader for the daemon; token/E2E key may come from files, groups/relay/peers/discovery/tuning, and the opt-in `file` clipboard. |
 | `clipsync/daemon.py` | `ClipboardDaemon` loop and the `clipsync` console command/`python -m clipsync.daemon` entry point. |
-| `clipsync/relay_cli.py` | `clipsync-relay` console command (legacy single-relay server). |
-| `clipsync/peer.py` | `clipsync-peer` console command: second device on the legacy relay (`send-text`, `send-image`, `listen`). |
 | `examples/` | Commented configs that load through the real loader: relay, laptop member, phone placeholder, and the two-groups note. |
 | `scripts/gen_secrets.py` | Prints a fresh group token + Fernet key; `--write FILE` is 0600 and never overwrites. |
 | `scripts/smoke_two_processes.py` | Headless real-process smoke: relay + two members, file clipboard, loopback, failover check. Stdlib only. |
-| `deploy/` | systemd units (written, not installed) and install notes. |
-| [`docs/android-side.md`](docs/android-side.md) | Exact phone steps (UNTESTED). |
+| `deploy/` | systemd units (installed on the box and both laptops) and install notes. |
+| [`android/README.md`](android/README.md) | The Android app: build, install, permissions. |
+| [`docs/android-side.md`](docs/android-side.md) | Early phone notes, written before the app. |
 | [`docs/orchestrator/`](docs/orchestrator/) | Plan, decisions, needs-human, final report. |
+
+## Quickstart
+
+A hub and one member on one machine, loopback only (no group key is needed there). Run from the repo
+folder; real devices are the next section.
+
+```bash
+d=~/.config/clipsync/try; mkdir -p "$d"
+TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+
+cat > "$d/hub.toml" <<EOF
+device_id = "relay"
+role = "relay"
+token = "$TOKEN"
+port = 48790
+
+[[serve_groups]]
+id = "default"
+token = "$TOKEN"
+EOF
+
+cat > "$d/laptop.toml" <<EOF
+device_id = "laptop"
+token = "$TOKEN"
+port = 48791
+
+[relay]
+address = "127.0.0.1:48790"
+EOF
+chmod 600 "$d"/*.toml
+
+# terminal 1: the hub
+python3 -m clipsync.daemon --config ~/.config/clipsync/try/hub.toml
+# terminal 2: one poll of your real clipboard, JSON statistics
+python3 -m clipsync.daemon --config ~/.config/clipsync/try/laptop.toml --once
+```
+
+Drop `--once` to keep syncing. With the console script installed, the same commands are
+`clipsync --config ...`.
 
 ## Run it for real (laptop)
 
 This is the supported laptop-first path. `clipsync` is the daemon; `role = "relay"`
 makes the same command a relay. You do not need to install anything: every command
-below also works as `python3 -m ...` from the repo root. For the console scripts
-(`clipsync`, `clipsync-relay`, `clipsync-peer`) install into a virtual environment;
-Ubuntu's own Python refuses `pip install --user`. A `clipsync` command for
+below also works as `python3 -m ...` from the repo root. For the `clipsync` console
+script install into a virtual environment; Ubuntu's own Python refuses
+`pip install --user`. A `clipsync` command for
 `ignore-next` and `send` without installing: link `scripts/clipsync-cli` into your
 `PATH` as `clipsync`.
 
@@ -152,7 +192,7 @@ To give out-of-the-box reliability without requiring manual edits:
 
 Two limits on images:
 
-- A mesh member shrinks a copied image over 6,000,000 bytes before sending it (PNG,
+- A member shrinks a copied image over 16,000,000 bytes before sending it (PNG,
   then JPEG with falling quality, then smaller). This needs Pillow (`python3-pil`);
   without it the image is not sent and the log says why. Smaller images are untouched.
 - `xclip` cannot serve about 1 MiB or more: pasting hangs. On a Wayland session the
@@ -221,8 +261,8 @@ Phase 2b adds two independent mechanisms:
   device id already listed in static `peers`; it never adds devices or changes the
   hub election. Beacons are HMAC-authenticated with the group token.
 
-If the hub port (TCP) is already taken, the daemon and `clipsync-relay` print one
-line naming the port and the holder and exit with code **3** (the `deploy/` units do
+If the hub port (TCP) is already taken, the daemon prints one
+line naming the port and the holder and exits with code **3** (the `deploy/` units do
 not restart on it). If only the discovery port (UDP) is taken, the daemon logs one
 warning and runs **without LAN discovery**; the hub still works over its TCP port and
 the configured (for example Tailscale) addresses. `scripts/lan_check.py`, which only
@@ -328,48 +368,8 @@ python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml
 > caveat (background reads may fail or return stale offers) still applies.
 
 A second member needs its own config with a distinct `device_id` and `port`, the same
-group token/key, and each other listed under `[[peers]]`. The phone placeholder is
-not a working client yet.
-
-## Quickstart (legacy single relay)
-
-The older single-relay workflow is still supported (and still needed by
-`clipsync-peer`); the current laptop/mesh path is **"Run it for real (laptop)"**
-above. It uses the real clipboard.
-
-```bash
-# long random token, kept out of git
-python3 -c "import secrets; print(secrets.token_urlsafe(32))" > ~/.config/clipsync/token.txt
-chmod 600 ~/.config/clipsync/token.txt
-
-# loopback-only legacy relay
-clipsync-relay --token-file ~/.config/clipsync/token.txt --port 48765
-
-# one poll, JSON statistics (legacy relay_url config)
-clipsync --config ~/.config/clipsync/config.toml --once
-```
-
-Without installing the console scripts, use `python3 -m clipsync.relay_cli` and
-`python3 -m clipsync.daemon`.
-
-## Two-terminal smoke test (legacy, real clipboard)
-
-This older manual test uses the real clipboard and the legacy `clipsync-relay` /
-`clipsync-peer` pair. Prefer the headless `scripts/smoke_two_processes.py` unless you
-specifically need to exercise the peer tool.
-
-> **Warning:** this uses the real clipboard. Use non-sensitive content in a scratch
-> session, and do not run it while secrets may be copied.
-
-1. Start the relay: `clipsync-relay --token-file ~/.config/clipsync/token.txt --port 48765`.
-2. Run the daemon: `clipsync --config ~/.config/clipsync/config.toml`.
-3. Listen with the peer (save received images):
-   `clipsync-peer --config ~/.config/clipsync/config.toml --device-id phone-test listen --output-dir ./received`
-4. Send text: `clipsync-peer --config ... --device-id phone-test send-text "hello from the peer"`.
-5. Send an image: `clipsync-peer --config ... --device-id phone-test send-image ./screenshot.png`.
-
-`--device-id` must differ from the daemon's id so payloads are not dropped as
-self-echoes.
+group token/key, and each other listed under `[[peers]]`. The phone uses the Android
+app ([`android/README.md`](android/README.md)).
 
 ## Run the tests
 

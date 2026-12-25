@@ -805,7 +805,7 @@ def test_g6_old_single_group_config_keeps_phase2a_behaviour(tmp_path: Path) -> N
     path = tmp_path / "old.toml"
     path.write_text(
         'device_id = "laptop"\n'
-        'relay_url = "ws://127.0.0.1:9/"\n'
+        'relay = {address = "127.0.0.1:9"}\n'
         f'token = "{TOK}"\n',
         encoding="utf-8",
     )
@@ -813,16 +813,16 @@ def test_g6_old_single_group_config_keeps_phase2a_behaviour(tmp_path: Path) -> N
     assert config.group_id == "default"
     assert config.role == "member"
     assert config.serve_groups == ()
-    assert config.relay is None
+    # Until 2026-12-25 this was a single-relay config (relay_url); that mode is gone (B6).
+    assert config.relay is not None and config.relay.address == "127.0.0.1:9"
     assert config.allow_insecure is False
     assert config.e2e_key is None
-    assert config.uses_meshcore() is False
 
     mesh = config.to_mesh_config()
     assert mesh.group_id == "default"
     assert mesh.role == "member"
     assert mesh.serve_groups == ()
-    assert mesh.relay is None
+    assert mesh.relay == config.relay
     assert mesh.allow_insecure is False
     assert mesh.e2e_key is None
     assert MeshConfig(device_id="solo", name="Solo", token=TOK).group_id == "default"

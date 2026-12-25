@@ -60,7 +60,7 @@ def test_a_device_first_guessed_as_a_phone_becomes_a_tablet(tmp_path: Path) -> N
 
 def test_the_config_file_accepts_it(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
-    base = f'device_id = "t"\ntoken = "{"x" * 32}"\nrelay_url = "ws://127.0.0.1:1/"\n'
+    base = f'device_id = "t"\ntoken = "{"x" * 32}"\nrelay = {{address = "127.0.0.1:1"}}\n'
     path.write_text(base + 'kind = "tablet"\n')
     assert load_config(path).kind == "tablet"
     path.write_text(base + 'kind = "toaster"\n')

@@ -336,7 +336,7 @@ def make_daemon(**config) -> tuple[ClipboardDaemon, FakeClipboard, object]:
     clip = FakeClipboard()
     ours, peer = make_pair()
     settings = DaemonConfig(
-        device_id="lap", token="tok", relay_url="ws://127.0.0.1:1/", **config
+        device_id="lap", token="tok", **config
     )
     return ClipboardDaemon(settings, clipboard=clip, transport=ours), clip, peer
 
@@ -570,7 +570,7 @@ def test_running_daemon_serves_commands_and_removes_its_socket(
     monkeypatch.setenv(control.SOCKET_ENV, str(sock_path))
     config = tmp_path / "c.toml"
     config.write_text(
-        'device_id = "lap"\nrelay_url = "ws://127.0.0.1:1/"\ntoken = "tok"\n'
+        'device_id = "lap"\nrelay = {address = "127.0.0.1:1"}\ntoken = "tok"\n'
         "poll_interval = 0.01\n"
     )
     clip = FakeClipboard(payload=text_payload("here"))
@@ -607,7 +607,7 @@ def test_once_mode_opens_no_socket(tmp_path: Path, sock_path: Path, monkeypatch)
         "clipsync.daemon.ControlServer", lambda *a: pytest.fail("no socket with --once")
     )
     config = tmp_path / "c.toml"
-    config.write_text('device_id = "lap"\nrelay_url = "ws://127.0.0.1:1/"\ntoken = "tok"\n')
+    config.write_text('device_id = "lap"\nrelay = {address = "127.0.0.1:1"}\ntoken = "tok"\n')
     ours, _peer = make_pair()
     assert (
         main(
@@ -624,7 +624,7 @@ def test_once_mode_opens_no_socket(tmp_path: Path, sock_path: Path, monkeypatch)
 
 def write_config(tmp_path: Path, extra: str) -> Path:
     path = tmp_path / "c.toml"
-    path.write_text('device_id = "lap"\nrelay_url = "ws://127.0.0.1:1/"\ntoken = "tok"\n' + extra)
+    path.write_text('device_id = "lap"\nrelay = {address = "127.0.0.1:1"}\ntoken = "tok"\n' + extra)
     return path
 
 
@@ -830,7 +830,6 @@ def test_no_clipboard_content_or_secrets_in_logs(sock_path: Path, logs, capsys) 
     config = DaemonConfig(
         device_id="lap",
         token=secrets[2],
-        relay_url="ws://127.0.0.1:1/",
         repeat_suppression="memory",
     )
     daemon = ClipboardDaemon(config, clipboard=clip, transport=ours)

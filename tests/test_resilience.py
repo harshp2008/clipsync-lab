@@ -72,7 +72,6 @@ def test_connect_resilient_eventually_succeeds() -> None:
     t = DummyTransport(fail_connect_count=2)
     cfg = DaemonConfig(
         device_id="dev1",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         reconnect_delay=0.05,
     )
@@ -94,7 +93,6 @@ def test_connect_resilient_hits_max_attempts() -> None:
     t = DummyTransport(fail_connect_count=5)
     cfg = DaemonConfig(
         device_id="dev1",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
     )
     daemon = ClipboardDaemon(
@@ -113,7 +111,6 @@ def test_daemon_run_resilient_reconnects() -> None:
     t = DummyTransport(fail_connect_count=1)
     cfg = DaemonConfig(
         device_id="dev1",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         poll_interval=0.01,
     )

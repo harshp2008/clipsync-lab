@@ -10,23 +10,23 @@ import pytest
 
 from clipsync.clipboard import FakeClipboard, WlClipboardBackend
 from clipsync.config import DaemonConfig
-from clipsync.crypto import FernetCodec
+from cryptography.fernet import Fernet
 from clipsync.daemon import (
     ClipboardDaemon,
     build_clipboard,
-    build_codec,
     build_transport,
     main,
 )
 from clipsync.protocol import text_payload
-from clipsync.relay_transport import RelayTransport
+from clipsync.state_transport import MeshStateTransport
 from clipsync.transport import InMemoryTransport, TransportError, make_pair
+from meshcore.config import RelayConfig
 
 
 def test_daemon_lifecycle() -> None:
     clip = FakeClipboard(payload=text_payload("initial"))
     t1, t2 = make_pair()
-    cfg = DaemonConfig(device_id="lap", relay_url="ws://127.0.0.1:8765/", token="tok")
+    cfg = DaemonConfig(device_id="lap", token="tok")
     daemon = ClipboardDaemon(cfg, clipboard=clip, transport=t1)
 
     daemon.connect()
@@ -45,7 +45,6 @@ def test_daemon_run_loop_bounds_and_sleeps() -> None:
     t1, _ = make_pair()
     cfg = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         poll_interval=0.1,
     )
@@ -69,7 +68,7 @@ def test_daemon_run_loop_bounds_and_sleeps() -> None:
 def test_daemon_run_honours_stop_event_immediately() -> None:
     clip = FakeClipboard()
     t1, _ = make_pair()
-    cfg = DaemonConfig(device_id="lap", relay_url="ws://127.0.0.1:8765/", token="tok")
+    cfg = DaemonConfig(device_id="lap", token="tok")
     daemon = ClipboardDaemon(cfg, clipboard=clip, transport=t1)
 
     stop = threading.Event()
@@ -79,25 +78,22 @@ def test_daemon_run_honours_stop_event_immediately() -> None:
 
 
 def test_builders() -> None:
-    key = FernetCodec.generate().key.decode("ascii")
+    key = Fernet.generate_key().decode("ascii")
     cfg = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
+        relay=RelayConfig("127.0.0.1:8765"),
         token="tok",
         e2e_key=key,
         reconnect_delay=0.15,
         connect_timeout=3.0,
     )
-    codec = build_codec(cfg)
-    assert codec is not None
-    assert isinstance(codec, FernetCodec)
-
     clip = build_clipboard(cfg)
     assert isinstance(clip, WlClipboardBackend)
 
     transport = build_transport(cfg)
-    assert isinstance(transport, RelayTransport)
-    assert transport.url == "ws://127.0.0.1:8765/"
+    assert isinstance(transport, MeshStateTransport)
+    assert transport.node.device_id == "lap"
+    transport.close()
 
 
 class FailingConnectTransport(InMemoryTransport):
@@ -109,7 +105,7 @@ def test_main_cli_connect_failure(tmp_path: Path, capsys) -> None:
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text(
         'device_id = "lap"\n'
-        'relay_url = "ws://127.0.0.1:8765/"\n'
+        'relay = {address = "127.0.0.1:8765"}\n'
         'token = "tok"\n',
         encoding="utf-8",
     )
@@ -127,7 +123,7 @@ def test_main_cli_once_success(tmp_path: Path, capsys) -> None:
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text(
         'device_id = "lap"\n'
-        'relay_url = "ws://127.0.0.1:8765/"\n'
+        'relay = {address = "127.0.0.1:8765"}\n'
         'token = "tok"\n',
         encoding="utf-8",
     )

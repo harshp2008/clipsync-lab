@@ -1,5 +1,7 @@
 # Prototype design — module contracts (frozen before code jobs)
 
+> Parts of this contract were removed on 2026-12-25 (single-relay mode, B6); those sections say so.
+
 This file is the contract that `clipsync/` modules and their tests implement. It is
 written so that separately-owned chunks (agy or me) fit together without rework.
 Owner of this file: DeepSeek (orchestrator). Additive changes are allowed; breaking
@@ -276,6 +278,9 @@ matching keys.
 
 ## relay_server.py / relay_transport.py (network relay)
 
+> **Removed 2026-12-25 (B6).** The single-relay mode described in this section (`relay_url`,
+> `clipsync-relay`, `clipsync-peer`, `clipsync/crypto.py`) no longer exists. Kept as history.
+
 Additive contract for the relay run (2026-10-26). The relay is a byte pipe: frames are
 opaque bytes, possibly E2E ciphertext; the server never parses or decrypts them and
 never needs a key. Transports remain synchronous, as in `transport.py`.
@@ -456,6 +461,9 @@ def main(argv: Sequence[str] | None = None, *,
 
 ### relay_cli.py
 
+> **Removed 2026-12-25 (B6).** The single-relay mode described in this section (`relay_url`,
+> `clipsync-relay`, `clipsync-peer`, `clipsync/crypto.py`) no longer exists. Kept as history.
+
 ```python
 @dataclass(frozen=True, slots=True)
 class RelayConfig:
@@ -630,6 +638,9 @@ def main(argv=None, *, clipboard_factory=None, transport_factory=None,
   never cause an exit code other than 0 in continuous mode.
 
 ### `clipsync/peer.py` — `clipsync-peer`
+
+> **Removed 2026-12-25 (B6).** The single-relay mode described in this section (`relay_url`,
+> `clipsync-relay`, `clipsync-peer`, `clipsync/crypto.py`) no longer exists. Kept as history.
 
 New module, console script `clipsync-peer = "clipsync.peer:main"`. It reuses the exact
 same config loading, relay transport, protocol/codec and backoff as the daemon

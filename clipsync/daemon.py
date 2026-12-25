@@ -56,11 +56,9 @@ from .control import (
     run_cli,
     socket_path,
 )
-from .crypto import Codec, FernetCodec
 from .engine import SyncEngine, SyncStats
-from .imagefit import LEGACY_IMAGE_BYTES, MESH_IMAGE_BYTES
+from .imagefit import MESH_IMAGE_BYTES
 from .protocol import MAX_IMAGE_BYTES
-from .relay_transport import RelayTransport
 from .rules import DIRECTIONS, RULES_FILE, Rules, RulesError
 from .status import StatusFeed, decorate_devices, now_ms
 from .transport import Transport, TransportError
@@ -69,7 +67,6 @@ __all__ = [
     "BackoffPolicy",
     "ClipboardDaemon",
     "build_clipboard",
-    "build_codec",
     "build_transport",
     "check_clipboard_backend",
     "main",
@@ -169,7 +166,6 @@ class ClipboardDaemon:
         *,
         clipboard: ClipboardBackend,
         transport: Transport,
-        codec: Codec | None = None,
         backoff: BackoffPolicy | None = None,
         clock: Callable[[], float] = time.monotonic,
         rules: Rules | None = None,
@@ -178,7 +174,6 @@ class ClipboardDaemon:
         self._config = config
         self._clipboard = clipboard
         self._transport = transport
-        self._codec = codec
         if backoff is None:
             self.backoff = BackoffPolicy(
                 base=config.reconnect_delay,
@@ -221,7 +216,6 @@ class ClipboardDaemon:
             device_id=config.device_id,
             clipboard=clipboard,
             transport=transport,
-            codec=codec,
             repeat_suppression=config.repeat_suppression,
             ignore_next_window=config.ignore_next_window,
             memory_size=config.memory_size,
@@ -641,13 +635,6 @@ def _start_control(daemon: ClipboardDaemon) -> ControlServer | None:
     return server
 
 
-def build_codec(config: DaemonConfig) -> Codec | None:
-    """Build a FernetCodec from config if an e2e_key is specified, else None."""
-    if config.e2e_key is None:
-        return None
-    return FernetCodec(config.e2e_key)
-
-
 def build_clipboard(config: DaemonConfig) -> ClipboardBackend:
     """Build the configured clipboard backend.
 
@@ -666,15 +653,14 @@ def build_clipboard(config: DaemonConfig) -> ClipboardBackend:
         return FileClipboardBackend(config.clipboard_file)
     # A mesh state value holds less than the wire protocol allows: bigger images
     # are shrunk on read.
-    limit = MESH_IMAGE_BYTES if config.uses_meshcore() else LEGACY_IMAGE_BYTES
     if backend == "xclip":
         return XclipClipboardBackend(
-            max_image_bytes=limit,
+            max_image_bytes=MESH_IMAGE_BYTES,
             image_paste_format=config.image_paste_format,
             image_helper=config.image_helper,
             png_copy_max_pixels=int(config.png_copy_max_megapixels * 1_000_000),
         )
-    return WlClipboardBackend(max_image_bytes=limit)
+    return WlClipboardBackend(max_image_bytes=MESH_IMAGE_BYTES)
 
 
 def check_clipboard_backend(
@@ -703,13 +689,12 @@ def check_clipboard_backend(
 
 
 def build_transport(config: DaemonConfig) -> Transport:
-    """Build the default RelayTransport client."""
-    return RelayTransport(
-        config.relay_url,
-        config.token,
-        reconnect_delay=config.reconnect_delay,
-        connect_timeout=config.connect_timeout,
-    )
+    """Build the default transport: a meshcore node (it owns payload encryption)."""
+    from meshcore.node import Node
+
+    from .state_transport import MeshStateTransport
+
+    return MeshStateTransport(Node(config.to_mesh_config()))
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -771,7 +756,7 @@ def _run_relay(
     once: bool,
     stop_event: threading.Event | None,
 ) -> int:
-    """Run a relay-only daemon (serves its groups, no clipboard, no codec)."""
+    """Run a relay-only daemon (serves its groups, no clipboard, no group key)."""
     # Before start(): a stop request during startup must still shut down cleanly.
     run_stop = stop_event
     if run_stop is None and not once:
@@ -814,7 +799,6 @@ def main(
     *,
     clipboard_factory: Callable[[DaemonConfig], ClipboardBackend] | None = None,
     transport_factory: Callable[[DaemonConfig], Transport] | None = None,
-    codec_factory: Callable[[DaemonConfig], Codec | None] | None = None,
     stop_event: threading.Event | None = None,
 ) -> int:
     """CLI entry point for the clipsync daemon (and ``ignore-next`` / ``send``).
@@ -871,36 +855,17 @@ def main(
     if config.role == "relay":
         return _run_relay(config, once=args.once, stop_event=stop_event)
 
-    mesh_mode = config.uses_meshcore()
+    from meshcore.node import NodeError  # not at the top: "clipsync send" must stay fast
+
     make_clipboard = clipboard_factory or build_clipboard
-    if transport_factory is not None:
-        make_transport = transport_factory
-    elif mesh_mode:
-        from meshcore.node import Node
-        from .state_transport import MeshStateTransport
-
-        def _make_mesh_transport(cfg: DaemonConfig) -> Transport:
-            node = Node(cfg.to_mesh_config())
-            return MeshStateTransport(node)
-
-        make_transport = _make_mesh_transport
-    else:
-        make_transport = build_transport
+    make_transport = transport_factory or build_transport
     clipboard = make_clipboard(config)
     transport = make_transport(config)
-    # On meshcore, meshcore owns payload encryption; clipsync's codec is only for
-    # the legacy single-relay path. An explicitly injected factory still wins.
-    if codec_factory is not None:
-        codec = codec_factory(config)
-    elif mesh_mode:
-        codec = None
-    else:
-        codec = build_codec(config)
 
     # The routing rules and the pause switch live beside the other state, not in config.toml.
     state_dir = Path(config.state_dir).expanduser() if config.state_dir else default_state_dir()
     notices = None
-    if mesh_mode and config.notify_images and transport_factory is None:
+    if config.notify_images and transport_factory is None:
         from .notices import DesktopNotifier, ImageNotices
 
         notices = ImageNotices(DesktopNotifier(), config.device_id)
@@ -908,7 +873,6 @@ def main(
         config,
         clipboard=clipboard,
         transport=transport,
-        codec=codec,
         rules=Rules(state_dir / RULES_FILE),
         notices=notices,
     )
@@ -926,6 +890,10 @@ def main(
             sys.stderr.write(f"clipsync: {exc}\n")
             daemon.close()
             return EXIT_PORT_IN_USE
+        except NodeError as exc:  # the node refuses this configuration
+            sys.stderr.write(f"Configuration error: {exc}\n")
+            daemon.close()
+            return 2
 
         try:
             stats = daemon.poll_once()
@@ -950,6 +918,9 @@ def main(
     except PortInUseError as exc:
         sys.stderr.write(f"clipsync: {exc}\n")
         return EXIT_PORT_IN_USE
+    except NodeError as exc:  # the node refuses this configuration
+        sys.stderr.write(f"Configuration error: {exc}\n")
+        return 2
     finally:
         if control is not None:
             control.close()
