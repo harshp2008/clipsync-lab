@@ -5,9 +5,14 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-25 by `2026-12-25-ux-audit-tablet.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-25, UX audit of the Android app; `2026-12-25-ux-audit-tablet.md`, branch `docs/ux-audit-2026-12-24-devices`)
+
+* Audit only, no code changed: `docs/ux-audit-2026-12-24-devices.md` (16 findings, 4 broken).
+* **To do:** fix B71 to B74; phone-width check.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 
