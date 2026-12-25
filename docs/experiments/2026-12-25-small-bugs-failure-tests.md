@@ -25,9 +25,10 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 **Done**
 * Worktree, branch, test environments, this record.
 * B31 (the part that was still there).
+* B34.
 
 **To do**
-* B34, B28, B15, B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
+* B28, B15, B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
 
 **Bugs**
 * B31: found still open for a link that keeps coming and going. Fixed.
@@ -45,8 +46,16 @@ limit. Example: a hub that takes the token and then hangs up (wrong group, a rem
 
 The loop's timing is unchanged, as in the first fix.
 
+## B34: the phone got the laptop's own address
+
+`scripts/phone_configure.py` built the hub URL from `bind`. For a laptop member config `bind` is the laptop's listen
+address and the hub is `[relay] address`. Now `[relay]` wins when it is there (with the same default port the daemon
+uses), and a hub the phone cannot reach (loopback, `0.0.0.0`) is refused. Five new tests in
+`tests/test_phone_configure.py`; all five fail on the old script. Not run against a phone (only the fake `adb` of the tests).
+
 ## Choices and how to undo them
 
 | Choice | Undo |
 |---|---|
 | B31: name at most 3 new outages per 30 s (not 1), so the old test "a new outage warns again at once" keeps holding | revert the `fix(clipsync): B31` commit |
+| B34: `[relay] address` over `bind`; refuse a hub on loopback or `0.0.0.0` (before, it was sent to the phone) | revert the `fix(scripts): B34` commit |

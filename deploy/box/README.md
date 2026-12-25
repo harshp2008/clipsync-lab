@@ -170,5 +170,6 @@ when the box is away. With `--fallback-config` the phone is given both addresses
 first and the laptop second (`ws://100.102.147.28:48765/,ws://100.78.225.111:48765/`). The
 app's debug `urls` accepts several addresses separated by whitespace or commas and tries them
 in turn, so the phone follows the laptop when the box is away and goes back to the box first
-when it can. The script refuses a fallback that is on `0.0.0.0` or loopback, or that has a
-different group, token or key.
+when it can. The first address is the config's `[relay] address` when it has one, else its
+`bind` and `port`. The script refuses a hub or a fallback that is on `0.0.0.0` or loopback,
+and a fallback that has a different group, token or key.

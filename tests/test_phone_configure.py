@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from cryptography.fernet import Fernet
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "phone_configure.py"
@@ -82,6 +83,52 @@ def test_fallback_config_sends_the_box_first_and_the_laptop_second(tmp_path: Pat
     sent = (tmp_path / "stdin").read_text()
     assert "ws://192.0.2.10:48765/,ws://192.0.2.20:48765/" in sent
     assert "192.0.2.10:48765/ then ws://192.0.2.20:48765/" in done.stdout
+    assert TOKEN not in done.stdout + done.stderr and key not in done.stdout + done.stderr
+
+
+# -- B34: the hub's address is the [relay] one, not the member's own bind -----------
+
+
+def _with_relay(path: Path, address: str) -> Path:
+    path.write_text(path.read_text() + f'[relay]\naddress = "{address}"\ndevice_id = "relay"\n')
+    return path
+
+
+def test_a_member_config_sends_its_hub_not_its_own_address(tmp_path: Path):
+    key = Fernet.generate_key().decode("ascii")
+    laptop = _with_relay(
+        _member(tmp_path / "laptop.toml", bind="192.0.2.20", key=key), "ws://192.0.2.10:48765/"
+    )
+    done = _run(tmp_path, str(laptop))
+    assert done.returncode == 0, done.stderr
+    sent = (tmp_path / "stdin").read_text()
+    assert "ws://192.0.2.10:48765/" in sent
+    assert "192.0.2.20" not in sent
+
+
+def test_one_member_config_twice_gives_the_box_first_and_the_laptop_second(tmp_path: Path):
+    key = Fernet.generate_key().decode("ascii")
+    laptop = _with_relay(
+        _member(tmp_path / "laptop.toml", bind="192.0.2.20", key=key), "192.0.2.10:48765"
+    )
+    done = _run(tmp_path, str(laptop), "--fallback-config", str(laptop))
+    assert done.returncode == 0, done.stderr
+    assert "ws://192.0.2.10:48765/,ws://192.0.2.20:48765/" in (tmp_path / "stdin").read_text()
+
+
+@pytest.mark.parametrize(
+    "bind,relay",
+    [("127.0.0.1", None), ("0.0.0.0", None), ("192.0.2.20", "ws://127.0.0.1:48765/")],
+    ids=["loopback-bind", "wildcard-bind", "loopback-relay"],
+)
+def test_a_hub_the_phone_cannot_reach_is_refused(tmp_path: Path, bind: str, relay: str | None):
+    key = Fernet.generate_key().decode("ascii")
+    config = _member(tmp_path / "c.toml", bind=bind, key=key)
+    if relay:
+        _with_relay(config, relay)
+    done = _run(tmp_path, str(config))
+    assert done.returncode == 2, done.stdout
+    assert not (tmp_path / "stdin").exists()
     assert TOKEN not in done.stdout + done.stderr and key not in done.stdout + done.stderr
 
 
