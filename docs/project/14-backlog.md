@@ -58,6 +58,9 @@ Tests to build (only simulated so far):
 * The hub comes back later: one hub again, no split brain, the newest clip wins.
 * A planned handover (failover) with real devices, not only in the simulator.
 
+Status 2026-12-25: the first two are built (`tests/test_hub_failure.py`: whole daemons on real mesh nodes on loopback,
+fake clipboards, a real packet drop) and pass; no product bug showed. The third, on real devices, is still open.
+
 ## 3. Laptop as main hub while it is awake
 
 * The laptop is much faster than the box. Use it as the hub when it is awake, the box when it
