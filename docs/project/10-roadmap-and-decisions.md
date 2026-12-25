@@ -38,6 +38,7 @@ and say why. Never delete history silently.
 | 27 | **Behaviour change (Harsh approved 2026-12-23, built 2026-12-24): a starting laptop daemon does not put its old clipboard over the group's clip (B68, was O13).** At start the clipboard is held until the hub has answered (its first roster, which it sends after the stored clip). If the group already has a clip, that one wins and the laptop sends its own clipboard only after it changes; if the group has none (a restarted box), the old clipboard is sent. Accepted cost: something copied on the laptop while clipsync was off is not sent. A hub without the status feed never answers, so there the old clipboard is not sent either. Code in `clipsync/` only (`engine.py`, `state_transport.py`) | Starting the daemon replaced the phone's newest clip in 18 of 20 local starts | `2026-12-24-startup-failback-tablet.md`. **Undo:** `git revert 4e3e1bc` |
 | 28 | **Behaviour change (Harsh approved 2026-12-23, built 2026-12-24): a device that is its own hub with no other device attached goes back to the preferred hub without the 30 s debounce, and checks for it every 2 s instead of every heartbeat (was O14).** With any other device attached, and when falling over to its own hub, the 30 s wait and the 10 s heartbeat stay. Code in `meshcore/` only (`election.py`: `alone` callback, `ALONE_CHECK_S`; `coordination.py`: `HubTracker.observe(immediate=)`; `node.py`, `hub.py`: `online_ids`) | After a drop of more than a minute a clip took 37 to 38 s; now about 1 s (0.99 and 1.00 s, record) | `2026-12-24-startup-failback-tablet.md`. **Undo:** `git revert f9378f7 b96835d` (the 2 s check alone: `git revert f9378f7`) |
 | 26 | Connection checks (CC, 2026-12-23, can be undone): the attached hub is asked on the open connection; a link that is completely silent for 2 s during a check is dropped; the hub gives up a silent device after about 7 minutes; a clip still uploading is not resent; a failed clipboard write is retried for about 31 s | B53, B58, B64, B65, B66 | `2026-12-23-timing-bugs.md` |
+| 30 | A list of local files whose plain text only names those files (the list, `file:` URIs or the paths) is a file copy and is not synced, like a GNOME file copy (was O10; CC took the recommended answer on 2026-12-25). Number 29 is on `feat/easy-setup`, not merged yet | B28 | `2026-12-25-small-bugs-failure-tests.md`. **Undo:** revert the `fix(clipsync): B28` commit |
 
 ## 2. Open (waiting on Harsh or on evidence)
 
@@ -56,7 +57,7 @@ and say why. Never delete history silently.
 | O14 | ~~After more than about a minute offline a clip takes 37 to 38 s~~ | Approved by Harsh 2026-12-23; **moved to Decided 28** (built 2026-12-24) | done |
 | O15 | After a reconnect the hub sends its stored clip again, also to a device that has it | Send the known version first (wire change) | Harsh |
 | O16 | `2be5dab` changes the timing of 8 tests; the flake rule allows 3 | Keep it: 6 of them fail with a slow hub | Harsh |
-| O10 | Is plain text made only of `file:` paths, with a file list beside it, a file copy (B28)? | Yes: skip it, as with the GNOME marker | Harsh |
+| O10 | ~~Is plain text made only of `file:` paths, with a file list beside it, a file copy (B28)?~~ | Taken 2026-12-25 with the recommended answer (yes); **moved to Decided 30** | done |
 
 ## 3. Superseded
 

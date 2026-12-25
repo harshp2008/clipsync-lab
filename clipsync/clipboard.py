@@ -40,6 +40,7 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping, Protocol, runtime_checkable
+from urllib.parse import unquote_to_bytes, urlsplit
 
 from .config import ConfigError
 from .imagefit import ImageShrinker
@@ -97,6 +98,30 @@ def is_local_file_list(raw: bytes) -> bool:
     lines = [line.strip() for line in raw.split(b"\n")]
     uris = [line for line in lines if line and not line.startswith(b"#")]
     return bool(uris) and all(uri[:5].lower() == b"file:" for uri in uris)
+
+
+def is_file_list_as_text(text: bytes, uri_list: bytes) -> bool:
+    """True if the plain ``text`` only names the files of the local ``uri_list`` beside it (B28).
+
+    A file copy without the GNOME marker: the text is the list itself, ``file:`` URIs,
+    or the paths of those files. Any other text is something the user copied.
+    """
+    if not is_local_file_list(uri_list):
+        return False
+    if text.replace(b"\r", b"").strip() == uri_list.replace(b"\r", b"").strip():
+        return True
+    lines = [line.strip() for line in text.split(b"\n") if line.strip()]
+    if not lines:
+        return False
+    if all(line[:5].lower() == b"file:" for line in lines):
+        return True
+    uris = [line.strip() for line in uri_list.split(b"\n")]
+    paths = [
+        unquote_to_bytes(urlsplit(uri.decode("latin-1")).path.encode("latin-1"))
+        for uri in uris
+        if uri and not uri.startswith(b"#")
+    ]
+    return lines == paths
 
 
 # Every failure a clipboard backend can hit on the operating-system side.  The
@@ -434,6 +459,10 @@ class WlClipboardBackend:
             return None  # files with no text or image: nothing to sync
         if mime.startswith("image/"):
             return image_payload(*self._shrinker.fit(raw, mime))
+        if any(t.strip().lower() == "text/uri-list" for t in types) and is_file_list_as_text(
+            raw, self._run(self.build_read_command("text/uri-list"))
+        ):
+            return None  # files, with their names as text (B28)
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -791,6 +820,13 @@ class XclipClipboardBackend:
             return None  # files with no text or image: nothing to sync
         if target.lower().startswith("image/"):
             return image_payload(*self._shrinker.fit(raw, target.lower()))
+        listed = next((t for t in targets if t.strip().lower() == "text/uri-list"), None)
+        if listed is not None:
+            rc, uris, _err = self._run(
+                self.build_read_command(listed.strip()), timeout=self.READ_TIMEOUT
+            )
+            if rc == 0 and is_file_list_as_text(raw, uris):
+                return None  # files, with their names as text (B28)
         if len(raw) > MAX_TEXT_BYTES:
             raise PayloadTooLarge("text payload is too large")
         try:

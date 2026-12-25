@@ -26,9 +26,10 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 * Worktree, branch, test environments, this record.
 * B31 (the part that was still there).
 * B34.
+* B28.
 
 **To do**
-* B28, B15, B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
+* B15, B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
 
 **Bugs**
 * B31: found still open for a link that keeps coming and going. Fixed.
@@ -53,9 +54,18 @@ address and the hub is `[relay] address`. Now `[relay]` wins when it is there (w
 uses), and a hub the phone cannot reach (loopback, `0.0.0.0`) is refused. Five new tests in
 `tests/test_phone_configure.py`; all five fail on the old script. Not run against a phone (only the fake `adb` of the tests).
 
+## B28: a file list without the GNOME marker was sent as text
+
+A file copy that offers `text/uri-list` plus plain text, but no `x-special/gnome-copied-files`, went to the other devices
+as text. Decision O10 ("yes: skip it") was still open with that recommended pick; taken under the run's rules. Skipped
+when the text beside a list of local files is the list itself, only `file:` URIs, or exactly the listed paths
+(percent-decoded). Anything else still syncs. New tests in `tests/test_recopy.py`: 8 fail on the old code (both
+backends, 4 offers), 10 guards pass before and after. Fake selections only; no real file manager was tried.
+
 ## Choices and how to undo them
 
 | Choice | Undo |
 |---|---|
 | B31: name at most 3 new outages per 30 s (not 1), so the old test "a new outage warns again at once" keeps holding | revert the `fix(clipsync): B31` commit |
+| B28 / O10: skip a file list whose text only names its files; plain paths count too (O10 spoke of `file:` paths only) | revert the `fix(clipsync): B28` commit |
 | B34: `[relay] address` over `bind`; refuse a hub on loopback or `0.0.0.0` (before, it was sent to the phone) | revert the `fix(scripts): B34` commit |
