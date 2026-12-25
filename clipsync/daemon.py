@@ -23,6 +23,7 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, _note_early_stop)
 
 import argparse
+import collections
 from dataclasses import dataclass
 import dataclasses
 import json
@@ -198,9 +199,15 @@ class ClipboardDaemon:
         self._clock = clock
         self._clipboard_failures = 0
         self._clipboard_warned: dict[str, float] = {}
-        # B31: the "no hub" warning is logged on a state change, then rate-limited.
-        self._down_since_warn: float | None = None
+        # B31: the "no hub" warning is logged on a state change, then rate-limited,
+        # for a link that stays down and for one that keeps coming and going.
+        self._down_since_warn: float | None = None  # not None while down
         self._down_repeats = 0
+        self._down_named = False  # this outage has a line, so its end gets one too
+        self._outage_lines: collections.deque[float] = collections.deque(
+            maxlen=self._OUTAGE_LINES
+        )
+        self._outages_unnamed = 0
         # Routing rules and pause (a file in the state dir when main() builds them; in
         # memory otherwise) and the feed that "subscribe" streams from.
         self.rules = rules if rules is not None else Rules()
@@ -541,18 +548,37 @@ class ClipboardDaemon:
 
     _CLIPBOARD_WARN_INTERVAL = 60.0
     _DISCONNECT_WARN_INTERVAL = 30.0
+    _OUTAGE_LINES = 3  # new outages named per interval
 
     def _note_disconnected(self) -> None:
         """Log "no hub" once when it starts, then at most once per 30 s with a count (B31).
 
         The poll loop runs about five times a second while a member has no hub, so a
-        line per pass flooded the journal.
+        line per pass flooded the journal. A hub that hangs up on every connection
+        starts a new outage just as often, so only three of those are named per 30 s
+        and the rest are counted into the next line.
         """
         now = self._clock()
         if self._down_since_warn is None:
-            logger.warning("Transport disconnected after poll")
             self._down_since_warn = now
             self._down_repeats = 0
+            lines = self._outage_lines
+            self._down_named = (
+                len(lines) < self._OUTAGE_LINES
+                or now - lines[0] >= self._DISCONNECT_WARN_INTERVAL
+            )
+            if not self._down_named:
+                self._outages_unnamed += 1
+                return
+            lines.append(now)
+            if self._outages_unnamed:
+                logger.warning(
+                    "Transport disconnected after poll (%d earlier disconnects not logged)",
+                    self._outages_unnamed,
+                )
+                self._outages_unnamed = 0
+            else:
+                logger.warning("Transport disconnected after poll")
             return
         self._down_repeats += 1
         if now - self._down_since_warn >= self._DISCONNECT_WARN_INTERVAL:
@@ -563,10 +589,12 @@ class ClipboardDaemon:
             )
             self._down_since_warn = now
             self._down_repeats = 0
+            self._down_named = True
 
     def _note_connected(self) -> None:
         if self._down_since_warn is not None:
-            logger.info("Transport connected again")
+            if self._down_named:
+                logger.info("Transport connected again")
             self._down_since_warn = None
             self._down_repeats = 0
 
