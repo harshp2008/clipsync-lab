@@ -386,8 +386,8 @@ No phone, network or real clipboard needed. Two environments are kept in the rep
 cd android && ./gradlew testDebugUnitTest      # Kotlin unit tests (needs the Android SDK)
 ```
 
-Current counts (2026-12-24): 3.12 **755 passed**; 3.13 **745 passed, 10 skipped** (the skips
-need Pillow). A branch is done after three consecutive clean runs on both (rule in
+Current counts (2026-12-25): 3.12 **768 passed**; 3.13 **758 passed, 10 skipped** (the skips
+need Pillow). The Kotlin tests were last run on 2026-12-24 (no Android code has changed since). A branch is done after three consecutive clean runs on both (rule in
 `docs/project/13-agent-rules.md`). The suite covers the wire format, the sync engine (echo,
 re-copy rules, ordering, B68 start rule), meshcore (election, failover and failback, groups,
 LAN, the state channel, delivery acks), the hub, the daemon and the deploy smoke test, all

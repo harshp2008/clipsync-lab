@@ -1,4 +1,4 @@
-# 2026-12-25: small open bugs (B31, B34, B28, B15, B6) and hub-failure tests
+# 2026-12-25: small open bugs (B31, B34, B28, B15, B6, B76) and hub-failure tests
 
 Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-failure-tests`).
 
@@ -6,10 +6,11 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-25, started 08:24 IST; end: see the last section |
+| Date and time | 2026-12-25, 08:24 to 10:40 IST |
 | Model | Claude Sonnet 5.6 (`claude-sonnet-5-6`), effort high; Claude Code 2.1.358 |
 | Repo, branch | `clipsync-lab`, `fix/small-bugs-failure-tests`, worktree `~/Documents/GITHUB PROJECTS/clipsync-lab-wq-bugs` |
 | Base | `origin/main` at `132b448`. `feat/easy-setup` (`20d5db6`) is pushed but not merged, so it is not in this branch |
+| Head | last code commit `a4d41f7`; the commit after it is documentation only |
 | Laptop | Main laptop `harsh`, HP Laptop 15-fd1xxx, Intel Core Ultra 7 155H (16 cores, 22 threads), 22 GiB RAM, Ubuntu 24.04.5 LTS, GNOME Shell 46.0 (Wayland), kernel 7.0.0-56-generic |
 | Environments (made new in the worktree) | `.venv-3.12`: Python 3.12.3, websockets 10.4, cryptography 51.0.1, Pillow 13.0.0, python-xlib 0.33, pytest 9.2.0. `.venv-3.13`: Python 3.13.17, websockets 15.0.1, cryptography 51.0.1, no Pillow, pytest 9.2.0 |
 | Not touched | the live daemons, the box hub, `~/.config/clipsync`, group `family-a`, the tablet and phones, the main checkout's branch |
@@ -32,11 +33,17 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 
 * Hub-failure tests (backlog section 2).
 
-**To do**
-* The three-run gate, PR.
+* B76, found by the gate. The three-run gate on both Pythons. Push and draft PR.
+
+**To do (not this run)**
+* Merge; deploy; the hub handover on real devices.
 
 **Bugs**
 * B31: found still open for a link that keeps coming and going. Fixed.
+* B76: `--once` usually sent nothing (in `main`). Fixed.
+* Fixed while removing the old mode: a remote hub with no `e2e_key`, or a key with non-ASCII letters, ended in a
+  traceback.
+* B75: `--once` with an unreachable hub exits 0. Open, low.
 
 ## B31: the disconnect warning
 
@@ -151,6 +158,31 @@ the group has a clip; `--once` polls one time, so a slower answer meant nothing 
 Fix: `--once` waits for the answer, at most `connect_timeout`. `tests/test_b76_once_waits.py`: two cases failed
 first, one guards B68. In a group that already has a clip `--once` still sends nothing and takes that clip, as B68
 says.
+
+## Full-suite runs
+
+One run at a time, each `pytest -q` over the whole suite. Load is the 1/5/15 minute average when the run started;
+17 `claude` processes were open throughout. These are pass counts, not timing measurements.
+
+| Round | 3.12 | 3.13 |
+|---|---|---|
+| First, at `8e3669e` (09:08 to 09:50) | 765 passed, three times (412 to 417 s) | 755 passed, 10 skipped, 1 warning, twice (416, 424 s); **third run 2 failed**, 753 passed, 10 skipped: `test_a9_once...` (B76) and G7, which reruns the suite |
+| Final, at `a4d41f7` (09:52 to 10:35, load 2.0 to 4.3) | 768 passed, three times (422 to 433 s) | 758 passed, 10 skipped, 1 warning, three times (417 to 444 s) |
+
+The 10 skips need Pillow, which the 3.13 environment does not have. The warning is the one `main` already has. Kotlin
+tests were not run: no Android file changed. No mobile UI changed, so the Material 3 rule of this run did not apply.
+Not run on any device.
+
+## Reverting
+
+The branch is not merged, so dropping it undoes everything. After a merge, revert single commits (newest first where
+they touch the same file): `a4d41f7` B76, `8e3669e` hub-failure tests, `143be56` B6, `b33f3d9` B15, `70a71b5` B28,
+`9814d16` B34, `d8cd8f1` B31. `a4d41f7` also touches `daemon.py`, which `143be56` changed.
+
+## NEEDS_HARSH
+
+Nothing blocks. For when you have time: the planned hub handover on real devices, and the merge order with
+`feat/easy-setup`.
 
 ## Choices and how to undo them
 

@@ -16,6 +16,7 @@ Last updated: 2026-12-25 by `2026-12-25-small-bugs-failure-tests.md`.
   `clipsync-peer` are gone. No installed config used them.
 * Hub-failure tests (backlog section 2): a hub that dies mid-transfer and one that comes back. All pass; no product
   bug showed.
+* 3.12 768 passed x3; 3.13 758 passed, 10 skipped x3.
 
 **To do:** merge (conflicts with `feat/easy-setup`, see the record); hub handover on real devices. **Bugs:** B75 new
 (low); B38 closed with B6.
