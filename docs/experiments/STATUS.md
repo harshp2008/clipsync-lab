@@ -5,9 +5,17 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-25 by `2026-12-25-incoming-feed-design.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-25, incoming-transfer status feed, design only; `2026-12-25-incoming-feed-design.md`, branch `docs/burn-clipsync-feed-design`, draft PR)
+
+* Spec `docs/design/incoming-status-feed.md`: wire frames `coming_sub`/`coming_ready`, `state_coming`, `state_dropped`
+  (meshcore, generic); local `incoming` events on the existing `subscribe` stream; states `sending`, `forwarding`,
+  `writing`, `arrived`, `failed`, `timed_out`; restart, link/unlink, security, test plan. No code, 0 tests run.
+
+**To do:** build it (item `clipsync-incoming-status`); Harsh: O17, O18. **Bugs:** none new.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 

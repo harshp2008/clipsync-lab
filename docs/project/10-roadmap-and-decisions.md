@@ -56,6 +56,9 @@ and say why. Never delete history silently.
 | O14 | ~~After more than about a minute offline a clip takes 37 to 38 s~~ | Approved by Harsh 2026-12-23; **moved to Decided 28** (built 2026-12-24) | done |
 | O15 | After a reconnect the hub sends its stored clip again, also to a device that has it | Send the known version first (wire change) | Harsh |
 | O16 | `2be5dab` changes the timing of 8 tests; the flake rule allows 3 | Keep it: 6 of them fail with a slow hub | Harsh |
+| O17 | Incoming feed (2026-12-25): with two senders, an older clip that reaches the laptop after a newer one is dropped by last-writer-wins. Still put it in Win11Clip history? | v1 reports it as `failed` `superseded`; a v2 file hand-off keeps it if wanted | Harsh (`incoming-status-feed.md` Q1) |
+| O18 | Incoming feed: may the local feed carry a hash of the arrived item to match it to its tile exactly (0600 socket, same user; breaks the feed's "no hash" rule)? | Start with a kind + 3 s window match; add the hash only if Win11Clip can read the raw offered bytes | Win11Clip run, then Harsh (Q2) |
+| O19 | Incoming feed: the Android app does not announce its sends, so phone images get a tile only when the hub forwards | Add one `state_coming` text frame before each state frame, in an Android run | CC (Q3) |
 | O10 | Is plain text made only of `file:` paths, with a file list beside it, a file copy (B28)? | Yes: skip it, as with the GNOME marker | Harsh |
 
 ## 3. Superseded
