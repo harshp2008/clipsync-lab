@@ -27,9 +27,10 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 * B31 (the part that was still there).
 * B34.
 * B28.
+* B15.
 
 **To do**
-* B15, B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
+* B6/P7 (failing test first for each), hub-failure tests (backlog section 2), the three-run gate, docs, PR.
 
 **Bugs**
 * B31: found still open for a link that keeps coming and going. Fixed.
@@ -62,10 +63,21 @@ when the text beside a list of local files is the list itself, only `file:` URIs
 (percent-decoded). Anything else still syncs. New tests in `tests/test_recopy.py`: 8 fail on the old code (both
 backends, 4 offers), 10 guards pass before and after. Fake selections only; no real file manager was tried.
 
+## B15: the event channel lost a publish without a word
+
+`send()` only fills a buffer, so a publish over a connection that was already gone returned as if all was well.
+Reproduced with a real drop on loopback (`tests/netdrop.py`): old code, `publish()` returned and the hub got nothing.
+Now `Node.publish()` on a member waits for the hub's pong after the payload (a ping is answered only after what was
+sent before it has been read) and raises `NodeError` if none comes within the connect timeout. No wire change. Limits:
+it reports, it does not resend; if only the pong is lost, a caller that retries sends twice; on a very slow link a
+large download ahead of the pong can make it raise although the payload arrived.
+The one user in the product, the image announce, stays best effort (`confirm=False`).
+
 ## Choices and how to undo them
 
 | Choice | Undo |
 |---|---|
 | B31: name at most 3 new outages per 30 s (not 1), so the old test "a new outage warns again at once" keeps holding | revert the `fix(clipsync): B31` commit |
+| B15: confirm with a ping (not an application acknowledgement, which is a wire change); `publish()` confirms by default, the image announce does not | revert the `fix(meshcore): B15` commit |
 | B28 / O10: skip a file list whose text only names its files; plain paths count too (O10 spoke of `file:` paths only) | revert the `fix(clipsync): B28` commit |
 | B34: `[relay] address` over `bind`; refuse a hub on loopback or `0.0.0.0` (before, it was sent to the phone) | revert the `fix(scripts): B34` commit |
