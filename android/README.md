@@ -14,6 +14,7 @@ contain `DebugClipActivity`, which puts a generated test image on the clipboard:
 Debug builds can also be configured from the laptop, without typing on the phone
 (`DebugConfigActivity`, used on the A55 2026-12-05):
 `python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial SERIAL`
+The phone gets the config's `[relay] address` as its hub when there is one, else `bind` and `port`.
 
 ## Build (from the repository root)
 

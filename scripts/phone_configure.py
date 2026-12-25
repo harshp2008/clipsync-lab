@@ -11,8 +11,11 @@ throwaway test values.)
     python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial SERIAL
     python3 scripts/phone_configure.py ... --check     # show the non-secret values only
 
+The hub address is the config's ``[relay] address`` when it has one (a member's ``bind`` is
+its own listen address, not the hub: B34), else its ``bind`` and ``port``.
+
 With ``--fallback-config`` (the laptop's own TOML) the phone gets two addresses, the first
-config's hub first and the fallback's second.  The app's ``urls`` already takes several
+config's hub first and the fallback's own ``bind`` second.  The app's ``urls`` already takes several
 addresses and cycles through them, so it reaches the laptop when the box is away.  The
 fallback must be in the same group with the same token and key.
 """
@@ -30,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from clipsync.config import ConfigError, load_config  # noqa: E402
+from meshcore.addressing import parse_address  # noqa: E402
 
 ACTIVITY = "app.clipsync.android/.DebugConfigActivity"
 
@@ -64,7 +68,23 @@ def main(argv: list[str] | None = None) -> int:
         print("the config needs bind, port, group_id, token and e2e_key", file=sys.stderr)
         return 2
 
-    url = f"ws://{config.bind}:{config.port}/"
+    if config.relay is not None:
+        # The same address the member daemon itself connects to.
+        try:
+            hub = parse_address(config.relay.address)
+        except ValueError as exc:
+            print(f"config error: relay address: {exc}", file=sys.stderr)
+            return 2
+        host, url = hub.host, hub.websocket_url
+    else:
+        host, url = config.bind, f"ws://{config.bind}:{config.port}/"
+    if not _reachable_address(host):
+        print(
+            f"the hub address {host} is not reachable from a phone "
+            "(give the config a [relay] address or a tailnet bind address)",
+            file=sys.stderr,
+        )
+        return 2
     urls = [url]
     if args.fallback_config:
         try:

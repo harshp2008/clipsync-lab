@@ -495,10 +495,15 @@ class Link:
     def _is_loop_thread(self) -> bool:
         return threading.current_thread() is self._thread
 
-    def send(self, frame: bytes | bytearray | memoryview) -> None:
+    def send(self, frame: bytes | bytearray | memoryview, *, confirm: bool = False) -> None:
         """Send an opaque frame to the hub.
 
         Preserves call order. Raises LinkError if disconnected or oversized.
+
+        A send only fills a buffer: a connection that is already gone takes it without
+        a word (B15). With ``confirm`` the call returns once the hub has answered a ping
+        sent after the frame, so it has read the frame, and raises LinkError if no answer
+        comes within the connect timeout. Not from the link's own thread, which cannot wait.
         """
         frame_bytes = _coerce_frame(frame)
         if len(frame_bytes) > self._max_frame_bytes:
@@ -513,13 +518,16 @@ class Link:
                 self._loop.create_task(self._async_send(frame_bytes))
             else:
                 future = asyncio.run_coroutine_threadsafe(
-                    self._async_send(frame_bytes), self._loop
+                    self._async_send(frame_bytes, confirm), self._loop
                 )
-                future.result(timeout=self._connect_timeout)
+                try:
+                    future.result(timeout=self._connect_timeout)
+                finally:
+                    future.cancel()  # still waiting for a pong: stop waiting
         except LinkError:
             raise
         except Exception as exc:
-            raise LinkError(f"Send failed: {exc}") from exc
+            raise LinkError(f"Send failed: {exc!r}") from exc
 
     def send_control(self, text: str) -> None:
         """Send a text control frame to the hub.
@@ -552,13 +560,17 @@ class Link:
                 raise LinkError("Link is disconnected")
             await ws.send(text)
 
-    async def _async_send(self, frame: bytes) -> None:
+    async def _async_send(self, frame: bytes, confirm: bool = False) -> None:
         assert self._send_lock is not None
         async with self._send_lock:
             ws = self._ws
             if ws is None or not ws_is_open(ws):
                 raise LinkError("Link is disconnected")
             await ws.send(frame)
+        if confirm:
+            # The pong comes back only after the hub has read what was sent before the
+            # ping. A connection that closes first raises here.
+            await (await ws.ping())
 
     def recv(self) -> list[bytes]:
         """Drain and return all queued payload frames in FIFO order.

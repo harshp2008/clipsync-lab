@@ -36,7 +36,6 @@ def make_daemon(runner: FakeXclipRunner, *, poll_interval: float = 0.1, clock=No
     t1, t2 = make_pair()
     cfg = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         poll_interval=poll_interval,
     )
@@ -223,7 +222,7 @@ def test_once_mode_survives_a_leaked_timeout(tmp_path, capsys) -> None:
     path = tmp_path / "config.toml"
     path.write_text(
         'device_id = "lap"\n'
-        'relay_url = "ws://127.0.0.1:8765/"\n'
+        'relay = {address = "127.0.0.1:8765"}\n'
         'token = "tok"\n',
         encoding="utf-8",
     )

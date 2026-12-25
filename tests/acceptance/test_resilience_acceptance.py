@@ -37,9 +37,10 @@ from clipsync.daemon import (
     wait_or_stop,
 )
 from clipsync.protocol import decode_frame, text_payload
-from clipsync.relay_server import RelayServer
-from clipsync.relay_transport import RelayTransport
 from clipsync.transport import TransportError
+from meshcore.config import MeshConfig, RelayConfig
+from meshcore.hub import HubServer
+from meshcore.node import Node
 from tests.ports import free_port
 from tests.procwait import wait_for_stderr
 
@@ -48,10 +49,6 @@ TOKEN = "acceptance-resilience-token"
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def relay_url(port: int) -> str:
-    return f"ws://127.0.0.1:{port}/"
 
 
 def write_toml(dirpath: Path, **values) -> Path:
@@ -63,6 +60,9 @@ def write_toml(dirpath: Path, **values) -> Path:
             encoded = "true" if value else "false"
         elif isinstance(value, (int, float)):
             encoded = repr(value)
+        elif isinstance(value, dict):
+            body = ", ".join(f"{k} = {json.dumps(v)}" for k, v in value.items())
+            encoded = "{" + body + "}"
         else:
             encoded = json.dumps(str(value))
         lines.append(f"{key} = {encoded}")
@@ -74,7 +74,7 @@ def write_toml(dirpath: Path, **values) -> Path:
 def daemon_config(**overrides) -> DaemonConfig:
     values = {
         "device_id": "laptop",
-        "relay_url": "ws://127.0.0.1:9/",
+        "relay": RelayConfig("127.0.0.1:9"),
         "token": TOKEN,
     }
     values.update(overrides)
@@ -388,7 +388,10 @@ def test_daemon_main_keeps_retrying_when_relay_is_down_at_startup(
     path = write_toml(
         tmp_path,
         device_id="laptop",
-        relay_url=relay_url(free_port()),
+        relay={"address": f"127.0.0.1:{free_port()}"},
+        will_hub=False,
+        port=free_port(),
+        state_dir=str(tmp_path / "state"),
         token=TOKEN,
         reconnect_delay=0.02,
         poll_interval=0.01,
@@ -422,7 +425,10 @@ def test_daemon_main_recovers_when_the_relay_starts_later(tmp_path: Path) -> Non
     path = write_toml(
         tmp_path,
         device_id="laptop",
-        relay_url=relay_url(port),
+        relay={"address": f"127.0.0.1:{port}"},
+        will_hub=False,
+        port=free_port(),
+        state_dir=str(tmp_path / "laptop"),
         token=TOKEN,
         reconnect_delay=0.02,
         poll_interval=0.02,
@@ -444,25 +450,37 @@ def test_daemon_main_recovers_when_the_relay_starts_later(tmp_path: Path) -> Non
     thread.start()
     time.sleep(0.3)
 
-    peer: RelayTransport | None = None
+    peer: Node | None = None
     try:
-        with RelayServer(token=TOKEN, port=port) as server:
-            peer = RelayTransport(relay_url(server.port), TOKEN, connect_timeout=0.2)
-            peer.connect()
+        with HubServer(token=TOKEN, port=port) as server:
+            peer = Node(
+                MeshConfig(
+                    device_id="phone",
+                    name="Phone",
+                    token=TOKEN,
+                    will_hub=False,
+                    port=free_port(),
+                    relay=RelayConfig(f"127.0.0.1:{server.port}"),
+                    state_dir=str(tmp_path / "phone"),
+                    reconnect_delay=0.02,
+                )
+            )
+            frames: list[bytes] = []
+            peer.on_clip(lambda _key, _version, payload: frames.append(payload))
+            peer.start()
             clip.set_payload(text_payload("relay came back"))
 
-            frames: list[bytes] = []
-            deadline = time.monotonic() + 10.0
+            deadline = time.monotonic() + 15.0
             while not frames and time.monotonic() < deadline:
-                frames = peer.recv()
                 time.sleep(0.01)
-            assert frames, "daemon did not reconnect and sync once the relay was up"
+            assert frames, "daemon did not reconnect and sync once the hub was up"
             message = decode_frame(frames[0])
             assert message.origin == "laptop"
             assert message.payload == text_payload("relay came back")
+            peer.stop()
     finally:
         if peer is not None:
-            peer.close()
+            peer.stop()
         stop.set()
         thread.join(10.0)
 
@@ -470,17 +488,23 @@ def test_daemon_main_recovers_when_the_relay_starts_later(tmp_path: Path) -> Non
     assert results == [0]
 
 
-def test_daemon_process_exits_cleanly_on_sigterm_while_retrying(
+def test_daemon_process_exits_cleanly_on_sigterm_with_its_relay_down(
     tmp_path: Path,
 ) -> None:
     path = write_toml(
         tmp_path,
         device_id="laptop",
-        relay_url=relay_url(free_port()),
+        relay={"address": f"127.0.0.1:{free_port()}"},
+        will_hub=False,
+        port=free_port(),
+        state_dir=str(tmp_path / "state"),
         token=TOKEN,
         reconnect_delay=0.05,
         poll_interval=0.05,
         connect_timeout=0.2,
+        # A mesh member connects and polls with no hub; keep it off any real clipboard.
+        clipboard_backend="file",
+        clipboard_file=str(tmp_path / "clipboard.txt"),
     )
     proc = subprocess.Popen(
         [sys.executable, "-m", "clipsync.daemon", "--config", str(path)],
@@ -490,7 +514,9 @@ def test_daemon_process_exits_cleanly_on_sigterm_while_retrying(
         text=True,
     )
     try:
-        started = wait_for_stderr(proc, "Transport connect failed")
+        # With nothing else reachable the member becomes its own hub and keeps
+        # looking for the relay.
+        started = wait_for_stderr(proc, "Hub changed")
         assert proc.poll() is None, "daemon exited instead of retrying a down relay"
         proc.send_signal(signal.SIGTERM)
         _out, err = proc.communicate(timeout=10)

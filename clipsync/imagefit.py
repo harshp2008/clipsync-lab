@@ -23,7 +23,6 @@ from typing import Any, Callable, Iterator
 from .protocol import PayloadTooLarge
 
 __all__ = [
-    "LEGACY_IMAGE_BYTES",
     "MAX_SOURCE_IMAGE_BYTES",
     "MESH_IMAGE_BYTES",
     "mesh_frame_bytes",
@@ -41,8 +40,6 @@ logger = logging.getLogger("clipsync.imagefit")
 # (see mesh_state_payload_bytes / mesh_frame_bytes); meshcore's own defaults stay
 # 8 MiB.  Undo: set this back to 6_000_000.
 MESH_IMAGE_BYTES = 16_000_000
-# The legacy single-relay path keeps the old 8 MiB frame budget.
-LEGACY_IMAGE_BYTES = 8 * 1024 * 1024
 
 
 def mesh_state_payload_bytes(image_bytes: int = MESH_IMAGE_BYTES) -> int:

@@ -27,7 +27,7 @@ from clipsync.transport import make_pair
 
 MINIMAL_CONFIG = (
     'device_id = "lap"\n'
-    'relay_url = "ws://127.0.0.1:8765/"\n'
+    'relay = {address = "127.0.0.1:8765"}\n'
     'token = "tok"\n'
 )
 
@@ -236,7 +236,6 @@ def test_explicit_wayland_beats_auto_even_on_wayland_with_xclip() -> None:
     # But explicit clipboard_backend = "wayland" must stay wayland.
     config = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         clipboard_backend="wayland",
         clipboard_backend_explicit=True,
@@ -251,7 +250,6 @@ def test_explicit_wayland_beats_auto_even_on_wayland_with_xclip() -> None:
 def test_explicit_wayland_fails_if_wl_clipboard_missing_even_if_xclip_present() -> None:
     config = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         clipboard_backend="wayland",
         clipboard_backend_explicit=True,
@@ -265,7 +263,6 @@ def test_explicit_wayland_fails_if_wl_clipboard_missing_even_if_xclip_present() 
 def test_explicit_xclip_beats_auto() -> None:
     config = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         clipboard_backend="xclip",
         clipboard_backend_explicit=True,
@@ -281,7 +278,6 @@ def test_explicit_file_beats_auto(tmp_path: Path) -> None:
     clip_file = str(tmp_path / "clip.txt")
     config = DaemonConfig(
         device_id="lap",
-        relay_url="ws://127.0.0.1:8765/",
         token="tok",
         clipboard_backend="file",
         clipboard_file=clip_file,

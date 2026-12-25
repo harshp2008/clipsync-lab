@@ -560,8 +560,13 @@ class Node:
         if hub is not None:
             hub.stop()
 
-    def publish(self, payload: bytes | bytearray | memoryview) -> None:
-        """Publish payload to the cluster. Raises NodeError if no live route or relay."""
+    def publish(self, payload: bytes | bytearray | memoryview, *, confirm: bool = True) -> None:
+        """Publish payload to the cluster. Raises NodeError if no live route or relay.
+
+        On a member this waits for the hub to answer after the payload, so a connection
+        that is already dead raises instead of losing it (B15). ``confirm=False`` sends
+        best effort without waiting.
+        """
         if self.is_relay:
             raise NodeError("Relay nodes cannot publish")
         if not isinstance(payload, (bytes, bytearray, memoryview)):
@@ -585,10 +590,11 @@ class Node:
                 link = self._link
                 if link is None or not link.connected:
                     raise NodeError("No live link to hub")
-                try:
-                    link.send(frame)
-                except LinkError as exc:
-                    raise NodeError(str(exc)) from exc
+            # Not under _link_lock: waiting for the hub must not stall the election.
+            try:
+                link.send(frame, confirm=confirm)
+            except LinkError as exc:
+                raise NodeError(str(exc)) from exc
 
     @property
     def state_stats(self) -> StateStats:

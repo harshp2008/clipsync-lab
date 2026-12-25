@@ -49,9 +49,11 @@ we care about and must keep image bytes verbatim.
   ignored silently, with no error and no file name in any log. The rule: an offer of
   `x-special/gnome-copied-files` with no image is a file copy, **even though Nautilus also
   offers the full file paths as plain text** (B22); an offer of only `text/uri-list` naming
-  local files is one too. A `text/uri-list` of web links still syncs. A file manager that
-  offers paths as text *without* the GNOME marker is not recognised (Dolphin and the desktop
-  icons extension: not checked). File transfer is a separate explicit action later (`10`).
+  local files is one too. A `text/uri-list` of web links still syncs. Since 2026-12-25 (B28)
+  a file copy **without** the GNOME marker is recognised as well: a list of local files whose
+  plain text is the list itself, `file:` URIs or exactly those paths. Other text beside a file
+  list still syncs (tested with fake selections; Dolphin and the desktop icons extension not
+  checked). File transfer is a separate explicit action later (`10`).
   Keeping file copies out of clipboard *history* is Win11Clip's job, not clipsync's.
 * **No secret filtering.** clipsync does not protect passwords or secrets: a copy from a
   password manager syncs like any other, whether or not it carries a hint such as

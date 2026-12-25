@@ -1,7 +1,7 @@
 # Phone settings for the TV box hub. TEMPLATE, not applied.
 # The Android app does not read TOML. scripts/phone_configure.py reads this file on the
-# laptop and sends the values over USB. It builds the hub URL from `bind` and `port`,
-# so here (and only here) `bind` is the HUB's address. Never run a daemon with it.
+# laptop and sends the values over USB. The hub URL comes from [relay] address; `bind`
+# is only used when there is no [relay]. Never run a daemon with this file.
 # Copy to ~/.config/clipsync/phone-box.toml (mode 0600) and fill CHANGE-ME.
 # The phone must be on the tailnet (Tailscale connected) to reach the hub.
 

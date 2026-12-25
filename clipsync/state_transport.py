@@ -84,7 +84,7 @@ class MeshStateTransport:
     def announce(self, data: bytes) -> None:
         """Send an image announce on the data channel (best effort)."""
         try:
-            self._node.publish(data)
+            self._node.publish(data, confirm=False)  # a lost notice is not worth a wait
         except NodeError as exc:
             raise TransportError(str(exc)) from exc
 

@@ -336,7 +336,7 @@ def make_daemon(**config) -> tuple[ClipboardDaemon, FakeClipboard, object]:
     clip = FakeClipboard()
     ours, peer = make_pair()
     settings = DaemonConfig(
-        device_id="lap", token="tok", relay_url="ws://127.0.0.1:1/", **config
+        device_id="lap", token="tok", **config
     )
     return ClipboardDaemon(settings, clipboard=clip, transport=ours), clip, peer
 
@@ -570,7 +570,7 @@ def test_running_daemon_serves_commands_and_removes_its_socket(
     monkeypatch.setenv(control.SOCKET_ENV, str(sock_path))
     config = tmp_path / "c.toml"
     config.write_text(
-        'device_id = "lap"\nrelay_url = "ws://127.0.0.1:1/"\ntoken = "tok"\n'
+        'device_id = "lap"\nrelay = {address = "127.0.0.1:1"}\ntoken = "tok"\n'
         "poll_interval = 0.01\n"
     )
     clip = FakeClipboard(payload=text_payload("here"))
@@ -607,7 +607,7 @@ def test_once_mode_opens_no_socket(tmp_path: Path, sock_path: Path, monkeypatch)
         "clipsync.daemon.ControlServer", lambda *a: pytest.fail("no socket with --once")
     )
     config = tmp_path / "c.toml"
-    config.write_text('device_id = "lap"\nrelay_url = "ws://127.0.0.1:1/"\ntoken = "tok"\n')
+    config.write_text('device_id = "lap"\nrelay = {address = "127.0.0.1:1"}\ntoken = "tok"\n')
     ours, _peer = make_pair()
     assert (
         main(
@@ -624,7 +624,7 @@ def test_once_mode_opens_no_socket(tmp_path: Path, sock_path: Path, monkeypatch)
 
 def write_config(tmp_path: Path, extra: str) -> Path:
     path = tmp_path / "c.toml"
-    path.write_text('device_id = "lap"\nrelay_url = "ws://127.0.0.1:1/"\ntoken = "tok"\n' + extra)
+    path.write_text('device_id = "lap"\nrelay = {address = "127.0.0.1:1"}\ntoken = "tok"\n' + extra)
     return path
 
 
@@ -712,6 +712,62 @@ def test_file_copy_is_ignored_silently(backend, offered, logs) -> None:
         assert selection.reads == []  # the names are never even read
 
 
+# B28: a file list offered with plain text but without the GNOME marker (what
+# `wl-copy -t text/uri-list` offers, and file managers that are not GNOME's).
+def _text_and_list(text: bytes, uris: bytes) -> dict[str, bytes]:
+    return {
+        "text/uri-list": uris,
+        "UTF8_STRING": text,
+        "text/plain": text,
+        "text/plain;charset=utf-8": text,
+    }
+
+
+SECOND = b"file:///home/someone/two%20words%20%C3%A9.txt"
+SECOND_PATH = "/home/someone/two words é.txt".encode()
+
+
+@pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
+@pytest.mark.parametrize(
+    "offered",
+    [
+        _text_and_list(FILE_URI + b"\r\n", FILE_URI + b"\r\n"),
+        _text_and_list(FILE_URI, FILE_URI + b"\r\n"),
+        _text_and_list(FILE_PATH, FILE_URI + b"\r\n"),
+        _text_and_list(FILE_PATH + b"\n" + SECOND_PATH + b"\n", FILE_URI + b"\r\n" + SECOND + b"\r\n"),
+    ],
+    ids=["the-list-as-text", "uri-text", "path-text", "two-paths"],
+)
+def test_a_file_list_with_its_names_as_text_is_ignored(backend, offered, logs) -> None:
+    clip = backend(runner=Selection(offered))
+    ours, peer = make_pair()
+    engine = SyncEngine("lap", clip, ours)
+    stats = engine.poll_once()
+    assert (stats.sent, stats.clipboard_errors, stats.dropped_invalid) == (0, 0, 0)
+    assert peer.recv() == []
+    assert engine.send_now() == "empty"
+    assert SECRET_NAME not in logs.text
+
+
+@pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
+@pytest.mark.parametrize(
+    "text,uris",
+    [
+        (b"the report is attached", FILE_URI + b"\r\n"),
+        (FILE_PATH + b"\nand a note", FILE_URI + b"\r\n"),
+        (b"/home/someone/other.pdf", FILE_URI + b"\r\n"),
+        (b"https://example.org/page", b"https://example.org/page\r\n"),
+        (FILE_URI, b"https://example.org/page\r\n"),
+    ],
+    ids=["prose", "path-and-note", "another-path", "web-link", "web-list"],
+)
+def test_other_text_beside_a_uri_list_still_syncs(backend, text: bytes, uris: bytes) -> None:
+    clip = backend(runner=Selection(_text_and_list(text, uris)))
+    payload = clip.read()
+    assert payload is not None
+    assert payload == text_payload(text.decode(), payload.mime)
+
+
 @pytest.mark.parametrize("backend", [XclipClipboardBackend, WlClipboardBackend])
 def test_a_link_in_a_uri_list_still_syncs(backend) -> None:
     clip = backend(runner=Selection({"text/uri-list": b"https://example.org/page\r\n"}))
@@ -774,7 +830,6 @@ def test_no_clipboard_content_or_secrets_in_logs(sock_path: Path, logs, capsys) 
     config = DaemonConfig(
         device_id="lap",
         token=secrets[2],
-        relay_url="ws://127.0.0.1:1/",
         repeat_suppression="memory",
     )
     daemon = ClipboardDaemon(config, clipboard=clip, transport=ours)

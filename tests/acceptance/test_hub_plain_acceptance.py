@@ -1,11 +1,9 @@
-"""Acceptance tests for the clipsync network relay (spec-first, black box).
+"""Acceptance tests for a plain hub and two-or-more plain links (black box).
 
-Contract: ``docs/design/interfaces.md`` § "relay_server.py / relay_transport.py".
-These tests only use the public relay API plus the frozen ``protocol``/``crypto``
-modules. They never touch the real clipboard, never use a non-loopback address,
-and start the server on an ephemeral port inside pytest.
-
-Owner: orchestrator (written before the implementation job; do not edit during it).
+First written for clipsync's single-relay wrappers, which were subclasses of
+``HubServer`` and ``Link``; ported to those on 2026-12-25 when the wrappers were
+removed (B6).  They never touch the real clipboard, never use a non-loopback
+address, and start the server on an ephemeral port inside pytest.
 """
 
 from __future__ import annotations
@@ -16,7 +14,6 @@ import time
 
 import pytest
 
-from clipsync.crypto import FernetCodec
 from clipsync.protocol import (
     ClipMessage,
     decode_frame,
@@ -24,9 +21,11 @@ from clipsync.protocol import (
     image_payload,
     text_payload,
 )
-from clipsync.relay_server import RelayServer
-from clipsync.relay_transport import RelayTransport
-from clipsync.transport import Transport, TransportError
+from clipsync.transport import Transport
+from cryptography.fernet import Fernet
+from meshcore.crypto import GroupCipher
+from meshcore.hub import HubServer
+from meshcore.link import Link, LinkError
 
 TOKEN = "acceptance-shared-secret"
 LOOPBACK = "127.0.0.1"
@@ -58,14 +57,14 @@ def wait_until(predicate, timeout: float = 5.0, interval: float = 0.01) -> bool:
     return bool(predicate())
 
 
-def wait_frames(transport: RelayTransport, count: int, timeout: float = 5.0) -> list[bytes]:
+def wait_frames(transport: Link, count: int, timeout: float = 5.0) -> list[bytes]:
     """Collect up to ``count`` frames, tolerating a temporarily dropped link."""
     frames: list[bytes] = []
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and len(frames) < count:
         try:
             frames.extend(transport.recv())
-        except TransportError:
+        except LinkError:
             pass
         time.sleep(0.01)
     return frames
@@ -73,7 +72,7 @@ def wait_frames(transport: RelayTransport, count: int, timeout: float = 5.0) -> 
 
 @contextlib.contextmanager
 def running_server(*, token: str = TOKEN, port: int = 0, **kwargs):
-    server = RelayServer(token=token, port=port, **kwargs)
+    server = HubServer(token=token, port=port, **kwargs)
     server.start()
     try:
         yield server
@@ -82,8 +81,8 @@ def running_server(*, token: str = TOKEN, port: int = 0, **kwargs):
 
 
 @contextlib.contextmanager
-def connected_client(server: RelayServer, *, token: str = TOKEN, **kwargs):
-    transport = RelayTransport(relay_url(server.port), token, **kwargs)
+def connected_client(server: HubServer, *, token: str = TOKEN, **kwargs):
+    transport = Link(relay_url(server.port), token, **kwargs)
     transport.connect()
     try:
         yield transport
@@ -94,15 +93,15 @@ def connected_client(server: RelayServer, *, token: str = TOKEN, **kwargs):
 # -- conformance ------------------------------------------------------------
 
 
-def test_relay_transport_satisfies_transport_protocol() -> None:
-    transport = RelayTransport("ws://127.0.0.1:9/", TOKEN)
+def test_a_link_satisfies_the_transport_protocol() -> None:
+    transport = Link("ws://127.0.0.1:9/", TOKEN)
     assert isinstance(transport, Transport)
     assert transport.connected is False
     assert transport.url == "ws://127.0.0.1:9/"
 
 
-def test_server_binds_loopback_only() -> None:
-    server = RelayServer(token=TOKEN, port=0)
+def test_server_binds_loopback_by_default() -> None:
+    server = HubServer(token=TOKEN, port=0)
     assert server.host == LOOPBACK
     server.start()
     try:
@@ -112,11 +111,8 @@ def test_server_binds_loopback_only() -> None:
         server.stop()
     assert server.running is False
 
-    for bad_host in ("0.0.0.0", "::", "localhost", "192.168.1.10", "example.com"):
-        with pytest.raises(ValueError):
-            RelayServer(token=TOKEN, host=bad_host)
     with pytest.raises(ValueError):
-        RelayServer(token="", port=0)
+        HubServer(token="", port=0)
 
 
 # -- core exchange ----------------------------------------------------------
@@ -196,14 +192,14 @@ def test_wrong_token_is_rejected() -> None:
     with running_server() as server:
         with connected_client(server) as peer:
             assert wait_until(lambda: peer.connected)
-            bad = RelayTransport(
+            bad = Link(
                 relay_url(server.port),
                 "definitely-the-wrong-token",
                 reconnect=False,
                 connect_timeout=3.0,
             )
             try:
-                with pytest.raises(TransportError):
+                with pytest.raises(LinkError):
                     bad.connect()
                 assert bad.connected is False
             finally:
@@ -262,7 +258,7 @@ def test_oversize_frame_is_rejected_by_the_server() -> None:
             server, max_frame_bytes=4096, reconnect=False
         ) as bystander:
             assert wait_until(lambda: offender.connected and bystander.connected)
-            with contextlib.suppress(TransportError):
+            with contextlib.suppress(LinkError):
                 offender.send(b"x" * 600)
             assert wait_until(lambda: not offender.connected, timeout=3.0)
             assert wait_frames(bystander, 1, timeout=0.5) == []
@@ -275,7 +271,7 @@ def test_oversize_frame_is_rejected_by_the_client() -> None:
             server, max_frame_bytes=512
         ) as receiver:
             assert wait_until(lambda: sender.connected and receiver.connected)
-            with pytest.raises(TransportError):
+            with pytest.raises(LinkError):
                 sender.send(b"x" * 600)
             assert wait_frames(receiver, 1, timeout=0.4) == []
             assert sender.connected is True
@@ -286,11 +282,11 @@ def test_oversize_frame_is_rejected_by_the_client() -> None:
 
 def test_client_reconnects_after_server_restart() -> None:
     token = TOKEN
-    server = RelayServer(token=token, port=0)
+    server = HubServer(token=token, port=0)
     server.start()
     port = server.port
-    a = RelayTransport(relay_url(port), token, reconnect_delay=0.05)
-    b = RelayTransport(relay_url(port), token, reconnect_delay=0.05)
+    a = Link(relay_url(port), token, reconnect_delay=0.05)
+    b = Link(relay_url(port), token, reconnect_delay=0.05)
     restarted = None
     try:
         a.connect()
@@ -306,7 +302,7 @@ def test_client_reconnects_after_server_restart() -> None:
         deadline = time.monotonic() + 5.0
         while True:
             try:
-                restarted = RelayServer(token=token, port=port)
+                restarted = HubServer(token=token, port=port)
                 restarted.start()
                 break
             except OSError:
@@ -329,7 +325,7 @@ def test_client_reconnects_after_server_restart() -> None:
 
 
 def test_encrypted_payloads_pass_through_untouched() -> None:
-    codec = FernetCodec.generate()
+    codec = GroupCipher(Fernet.generate_key())
     plaintext = text_frame("a", 0, "only the endpoints can read this")
     ciphertext = codec.encrypt(plaintext)
     assert ciphertext != plaintext

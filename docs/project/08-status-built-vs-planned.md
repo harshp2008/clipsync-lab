@@ -89,7 +89,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Images phone to laptop (content URI, JPEG, WebP, over 1 MB) | done | VERIFIED 2026-12-05 (debug-tool clips); **real apps not yet** |
 | Native image format, one item with a PNG copy; Always PNG / JPEG | done (merged 2026-12-24) | Echo and timing checked on A55, tablet, laptop; echo test again on the 2026-12-24 build (tablet): PASS; real-app paste owed |
 | Image shrink both sides (6,000,000 bytes; 16 MB on `fix/image-sync-and-ui`) | done | Laptop side checked on the real clipboard with a loopback peer; phone side on device |
-| Hub election, failover, automatic failback to preferred relay | done | TESTED loopback; checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
+| Hub election, failover, automatic failback to preferred relay | done | TESTED loopback, also with a hub that dies mid-transfer and one that comes back (2026-12-25, `tests/test_hub_failure.py`); checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
 | Groups and mom's isolated group | done | TESTED; example config only, nothing installed |
 | LAN discovery / hotspot | done | TESTED loopback; real hotspot test owed |
 | State channel (no lost copy in handover) | done | TESTED (S1 to S14, smoke) |
@@ -97,7 +97,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | TV box relay | **installed and running** on 100.102.147.28:48765 (2026-12-06, `box_check.py` PASS) | VERIFIED: 24/24 live checks with a probe member (text, PNG, rules, pause, failover and hand-back, colours stable). Phone not checked |
 | Installer (`deploy/box/install.sh`) | done | VERIFIED 2026-12-06: dry run, `--apply` twice (first run failed its own check, B36), `INSTALL OK` |
 | Status feed: roster with stable colours, flow events, `status` / `subscribe` | built on `feat/status-routing` | TESTED; **VERIFIED live** against the box and the laptop daemon. The Android app does not use it yet. No UI |
-| Routing: per-device `send_to` / `receive_from`, `to` list in the frame, pause | built on `feat/status-routing` | TESTED; VERIFIED live on the laptop and the box hub. Legacy relay transport cannot address (B38) |
+| Routing: per-device `send_to` / `receive_from`, `to` list in the frame, pause | built on `feat/status-routing` | TESTED; VERIFIED live on the laptop and the box hub. |
 | `phone_configure.py --fallback-config` | built on `feat/status-routing` | TESTED with a fake adb; **not run on the real phone** |
 | Android Quick Settings tiles, boot receiver, Keystore | built | **never run** |
 | Android: back to the preferred hub after a working link drops | done (B30) | VERIFIED 2026-12-05 |
@@ -124,7 +124,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | P4 | Images both ways | verified with generated clips; real apps owed |
 | P5 | Offline/hotspot profile + challenge-response auth | NOT STARTED |
 | P6 | Mom's group install | NOT STARTED (needs her laptop + phone; tiles path) |
-| P7 | Delete legacy single-relay path and duplicate crypto, archive merged branches | NOT STARTED |
+| P7 | Delete legacy single-relay path and duplicate crypto, archive merged branches | Path and duplicate crypto DELETED 2026-12-25 (B6, TESTED, not deployed); branch archiving not done |
 | P8 | Files, contacts, Windows backend | NOT STARTED |
 
 ## 5. Latest verified phone results (2026-12-05, overnight run)

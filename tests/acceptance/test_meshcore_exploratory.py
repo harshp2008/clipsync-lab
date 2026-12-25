@@ -19,7 +19,7 @@ import pytest
 from clipsync.clipboard import FakeClipboard
 from clipsync.config import DaemonConfig
 from clipsync.daemon import ClipboardDaemon
-from clipsync.mesh_transport import NodeTransport
+from clipsync.state_transport import MeshStateTransport
 from clipsync.protocol import text_payload
 from meshcore.config import MeshConfig, PeerConfig
 from meshcore.node import Node
@@ -100,7 +100,7 @@ def test_copy_during_failover_is_delivered_after_recovery() -> None:
         ClipboardDaemon(
             DaemonConfig(device_id=node.device_id, token=TOKEN),
             clipboard=clip,
-            transport=NodeTransport(node),
+            transport=MeshStateTransport(node),
         )
         for node, clip in zip(nodes, clips)
     ]

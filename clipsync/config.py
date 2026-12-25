@@ -11,15 +11,14 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-import urllib.parse
 
 import tomllib
 
 from meshcore.addressing import ADDRESS_KINDS, Address
 from meshcore.config import GroupConfig, MeshConfig, PeerConfig, RelayConfig
+from meshcore.crypto import GroupCipher, MeshCryptoError
 from meshcore.discovery import DEFAULT_DISCOVERY_PORT
 from meshcore.messages import HELLO_KINDS
-from .crypto import CryptoError, FernetCodec
 from .imagefit import mesh_frame_bytes, mesh_state_payload_bytes
 
 __all__ = ["ConfigError", "DaemonConfig", "ensure_no_placeholders", "load_config"]
@@ -78,7 +77,6 @@ class DaemonConfig:
 
     device_id: str
     token: str
-    relay_url: str | None = None
     e2e_key: str | None = None
     name: str | None = None
     perm: int | None = None
@@ -160,10 +158,6 @@ class DaemonConfig:
             max_state_payload_bytes=mesh_state_payload_bytes(),
             max_frame_bytes=mesh_frame_bytes(),
         )
-
-    def uses_meshcore(self) -> bool:
-        """Whether this config must run on a meshcore Node (not the legacy relay)."""
-        return bool(self.peers) or self.role == "relay" or self.relay is not None
 
 
 def _validate_positive_float(value: Any, name: str) -> float:
@@ -505,20 +499,18 @@ def load_config(path: str | Path) -> DaemonConfig:
             )
     peers = tuple(peers_list)
 
-    # relay_url
-    relay_url: str | None = None
-    if "relay_url" in data and data["relay_url"] is not None:
-        relay_url_raw = data["relay_url"]
-        if not isinstance(relay_url_raw, str):
-            raise ConfigError("'relay_url' must be a string")
-        parsed_url = urllib.parse.urlsplit(relay_url_raw)
-        if parsed_url.scheme not in ("ws", "wss") or not parsed_url.hostname:
-            raise ConfigError(
-                f"'relay_url' must have scheme 'ws' or 'wss' and a non-empty host, got {relay_url_raw!r}"
-            )
-        relay_url = relay_url_raw
-    elif not peers and relay_obj is None and role != "relay":
-        raise ConfigError("Missing required key: 'relay_url'")
+    # 2026-12-25 (B6): the single-relay mode that used 'relay_url' is gone.  Say what
+    # replaces it, and refuse it beside a mesh table too: it would do nothing there.
+    if "relay_url" in data:
+        raise ConfigError(
+            "'relay_url' (single-relay mode) was removed: give the hub in a [relay] table "
+            "or list devices in [[peers]] (see README.md)"
+        )
+    if not peers and relay_obj is None and role != "relay":
+        raise ConfigError(
+            "Nothing to sync with: add a [relay] table, at least one [[peers]] entry, "
+            'or role = "relay"'
+        )
 
     # token / token_file
     token = _resolve_secret(
@@ -541,8 +533,8 @@ def load_config(path: str | Path) -> DaemonConfig:
     )
     if e2e_key is not None:
         try:
-            FernetCodec(e2e_key)
-        except CryptoError as exc:
+            GroupCipher(e2e_key)
+        except (MeshCryptoError, UnicodeError) as exc:
             raise ConfigError("Invalid Fernet key in 'e2e_key' / 'e2e_key_file'") from exc
 
     # cross-field validation for groups / relay role
@@ -712,7 +704,6 @@ def load_config(path: str | Path) -> DaemonConfig:
     return DaemonConfig(
         device_id=device_id,
         token=token,
-        relay_url=relay_url,
         e2e_key=e2e_key,
         name=name,
         perm=perm,

@@ -34,7 +34,7 @@ from clipsync.transport import make_pair
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 MINIMAL_CONFIG = (
     'device_id = "lap"\n'
-    'relay_url = "ws://127.0.0.1:8765/"\n'
+    'relay = {address = "127.0.0.1:8765"}\n'
     'token = "tok"\n'
 )
 
@@ -366,7 +366,7 @@ def test_xclip_rejects_clipboard_file(tmp_path) -> None:
 
 
 def test_build_clipboard_default_stays_wayland() -> None:
-    config = DaemonConfig(device_id="lap", relay_url="ws://127.0.0.1:8765/", token="tok")
+    config = DaemonConfig(device_id="lap", token="tok")
     from clipsync.clipboard import WlClipboardBackend
 
     assert isinstance(build_clipboard(config), WlClipboardBackend)

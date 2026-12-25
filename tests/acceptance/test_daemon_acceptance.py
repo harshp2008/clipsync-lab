@@ -1,21 +1,21 @@
-"""Acceptance tests for the clipsync laptop daemon and relay command (spec-first).
+"""Acceptance tests for the clipsync laptop daemon (spec-first).
 
 Contract: ``docs/design/interfaces.md`` § "daemon run — config, daemon loop, relay
 command (2026-10-27)".
 
 These tests are black-box against the public config/daemon/CLI API. They never touch
 the real clipboard and never spawn ``wl-paste``/``wl-copy``: the Wayland backend is
-only driven through a canned ``CommandRunner``. Relay tests use a loopback server on
+only driven through a canned ``CommandRunner``. Network tests use a loopback hub on
 an ephemeral port.
 
-Owner: orchestrator (written and committed before the implementation job; do not edit
-during it).
+Written and committed before the implementation job.  2026-12-25 (B6): the
+single-relay mode was removed; the cases that ran over it run over a meshcore hub
+now, and the relay command and codec builder cases went with the code.
 """
 
 from __future__ import annotations
 
 import json
-import socket
 import subprocess
 import sys
 import threading
@@ -27,17 +27,17 @@ from pathlib import Path
 import pytest
 
 from clipsync.clipboard import FakeClipboard, WlClipboardBackend
-from clipsync.crypto import FernetCodec
 from clipsync.daemon import (
     ClipboardDaemon,
-    build_codec,
     main as daemon_main,
 )
-from clipsync.protocol import ClipMessage, decode_frame, encode_frame, image_payload, text_payload
-from clipsync.relay_cli import RelayConfig, main as relay_main, run_relay
-from clipsync.relay_server import RELAY_MAX_FRAME_BYTES, RelayServer
-from clipsync.relay_transport import RelayTransport
-from clipsync.transport import make_pair
+from clipsync.protocol import decode_frame, image_payload, text_payload
+from clipsync.state_transport import MeshStateTransport
+from clipsync.transport import TransportError, make_pair
+from cryptography.fernet import Fernet
+from meshcore.config import MeshConfig, RelayConfig
+from meshcore.hub import HubServer
+from meshcore.node import Node
 from tests.ports import free_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -46,10 +46,6 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x11" * 96
 
 
 # -- helpers ----------------------------------------------------------------
-
-
-def relay_url(port: int) -> str:
-    return f"ws://127.0.0.1:{port}/"
 
 
 def wait_until(predicate, timeout: float = 5.0, interval: float = 0.01) -> bool:
@@ -82,6 +78,9 @@ def write_toml(dirpath: Path, **values) -> Path:
             encoded = "true" if value else "false"
         elif isinstance(value, (int, float)):
             encoded = repr(value)
+        elif isinstance(value, dict):
+            body = ", ".join(f"{k} = {json.dumps(v)}" for k, v in value.items())
+            encoded = "{" + body + "}"
         else:
             encoded = json.dumps(str(value))
         lines.append(f"{key} = {encoded}")
@@ -93,7 +92,7 @@ def write_toml(dirpath: Path, **values) -> Path:
 def base_values(**overrides) -> dict:
     values = {
         "device_id": "laptop",
-        "relay_url": "ws://127.0.0.1:9/",
+        "relay": {"address": "127.0.0.1:9"},
         "token": TOKEN,
     }
     values.update(overrides)
@@ -105,7 +104,7 @@ def daemon_config(**overrides):
 
     values = {
         "device_id": "laptop",
-        "relay_url": "ws://127.0.0.1:9/",
+        "relay": RelayConfig("127.0.0.1:9"),
         "token": TOKEN,
     }
     values.update(overrides)
@@ -132,7 +131,7 @@ class CannedRunner:
 def test_load_config_reads_all_values(tmp_path: Path) -> None:
     from clipsync.config import load_config
 
-    key = FernetCodec.generate().key.decode("ascii")
+    key = Fernet.generate_key().decode("ascii")
     path = write_toml(
         tmp_path,
         **base_values(
@@ -164,36 +163,36 @@ def test_load_config_defaults_and_optional_e2e_key(tmp_path: Path) -> None:
 def test_load_config_resolves_secret_files_relative_to_config(tmp_path: Path) -> None:
     from clipsync.config import load_config
 
-    key = FernetCodec.generate().key.decode("ascii")
+    key = Fernet.generate_key().decode("ascii")
     (tmp_path / "token.txt").write_text(f"  {TOKEN}\n", encoding="utf-8")
     (tmp_path / "e2e.key").write_text(f"{key}\n", encoding="utf-8")
     path = write_toml(
         tmp_path,
         device_id="laptop",
-        relay_url="wss://relay.example.test/",
+        relay={"address": "relay.example.test:48765"},
         token_file="token.txt",
         e2e_key_file="e2e.key",
     )
     cfg = load_config(path)
     assert cfg.token == TOKEN
     assert cfg.e2e_key == key
-    assert cfg.relay_url == "wss://relay.example.test/"
+    assert cfg.relay is not None and cfg.relay.address == "relay.example.test:48765"
 
 
 def test_load_config_raises_config_error_for_bad_input(tmp_path: Path) -> None:
     from clipsync.config import ConfigError, load_config
 
     (tmp_path / "token.txt").write_text("file-token\n", encoding="utf-8")
-    (tmp_path / "e2e.key").write_text(FernetCodec.generate().key.decode("ascii"), encoding="utf-8")
+    (tmp_path / "e2e.key").write_text(Fernet.generate_key().decode("ascii"), encoding="utf-8")
 
     cases: list[dict] = [
         {"device_id": None},  # missing
         {"device_id": ""},
         {"device_id": "x" * 129},
-        {"relay_url": None},
-        {"relay_url": "http://127.0.0.1:9/"},
-        {"relay_url": "not-a-url"},
-        {"relay_url": "ws:///"},
+        {"relay": None},  # nobody to sync with
+        {"relay": "127.0.0.1:9"},  # not a table
+        {"relay": {"address": ""}},
+        {"relay_url": "ws://127.0.0.1:9/"},  # the removed single-relay mode
         {"token": None},
         {"token": ""},
         {"token": "inline", "token_file": "token.txt"},
@@ -242,29 +241,33 @@ def test_config_errors_do_not_echo_secrets(tmp_path: Path) -> None:
     assert secret not in str(excinfo.value)
 
 
-# -- codec builder ----------------------------------------------------------
-
-
-def test_build_codec_from_config() -> None:
-    assert build_codec(daemon_config()) is None
-    codec = build_codec(daemon_config(e2e_key=FernetCodec.generate().key.decode("ascii")))
-    assert codec is not None
-    assert codec.decrypt(codec.encrypt(b"hello")) == b"hello"
-
-
 # -- daemon loop ------------------------------------------------------------
 
 
-def test_daemon_syncs_text_and_images_over_relay() -> None:
-    with RelayServer(token=TOKEN, port=0) as server:
-        url = relay_url(server.port)
-        cfg_a = daemon_config(relay_url=url)
-        cfg_b = replace(cfg_a, device_id="phone")
+def mesh_config(hub: HubServer, state: Path, device_id: str, **overrides):
+    values = {
+        "device_id": device_id,
+        "relay": RelayConfig(f"127.0.0.1:{hub.port}"),
+        "will_hub": False,
+        "port": free_port(),
+        "state_dir": str(state / device_id),
+        "reconnect_delay": 0.05,
+    }
+    values.update(overrides)
+    return daemon_config(**values)
+
+
+def mesh_daemon(config, clip: FakeClipboard) -> ClipboardDaemon:
+    transport = MeshStateTransport(Node(config.to_mesh_config()))
+    return ClipboardDaemon(config, clipboard=clip, transport=transport)
+
+
+@pytest.mark.parametrize("key", [None, Fernet.generate_key().decode("ascii")], ids=["plain", "e2e"])
+def test_daemon_syncs_text_and_images_over_a_hub(tmp_path: Path, key: str | None) -> None:
+    with HubServer(token=TOKEN, port=0) as server:
         clip_a, clip_b = FakeClipboard(), FakeClipboard()
-        ta = RelayTransport(url, TOKEN, reconnect_delay=0.05)
-        tb = RelayTransport(url, TOKEN, reconnect_delay=0.05)
-        da = ClipboardDaemon(cfg_a, clipboard=clip_a, transport=ta)
-        db = ClipboardDaemon(cfg_b, clipboard=clip_b, transport=tb)
+        da = mesh_daemon(mesh_config(server, tmp_path, "laptop", e2e_key=key), clip_a)
+        db = mesh_daemon(mesh_config(server, tmp_path, "phone", e2e_key=key), clip_b)
         try:
             da.connect()
             db.connect()
@@ -286,30 +289,6 @@ def test_daemon_syncs_text_and_images_over_relay() -> None:
             )
             assert clip_a.payload is not None
             assert clip_a.payload.data == PNG
-        finally:
-            da.close()
-            db.close()
-
-
-def test_daemon_with_matching_e2e_codec_syncs() -> None:
-    codec = FernetCodec.generate()
-    with RelayServer(token=TOKEN, port=0) as server:
-        url = relay_url(server.port)
-        cfg = daemon_config(relay_url=url)
-        clip_a, clip_b = FakeClipboard(), FakeClipboard()
-        ta = RelayTransport(url, TOKEN, reconnect_delay=0.05)
-        tb = RelayTransport(url, TOKEN, reconnect_delay=0.05)
-        da = ClipboardDaemon(cfg, clipboard=clip_a, transport=ta, codec=codec)
-        db = ClipboardDaemon(
-            replace(cfg, device_id="phone"), clipboard=clip_b, transport=tb, codec=codec
-        )
-        try:
-            da.connect()
-            db.connect()
-            clip_a.set_payload(text_payload("encrypted daemon text"))
-            assert pump_until(
-                da, db, lambda: clip_b.payload == text_payload("encrypted daemon text")
-            )
         finally:
             da.close()
             db.close()
@@ -373,14 +352,31 @@ def test_daemon_run_stops_on_event() -> None:
 
 
 def test_daemon_main_once_prints_stats_and_sends(tmp_path: Path, capsys) -> None:
-    with RelayServer(token=TOKEN, port=0) as server:
-        peer = RelayTransport(relay_url(server.port), TOKEN)
-        peer.connect()
+    with HubServer(token=TOKEN, port=0) as server:
+        peer = Node(
+            MeshConfig(
+                device_id="phone",
+                name="Phone",
+                token=TOKEN,
+                will_hub=False,
+                port=free_port(),
+                relay=RelayConfig(f"127.0.0.1:{server.port}"),
+                state_dir=str(tmp_path / "phone"),
+                reconnect_delay=0.05,
+            )
+        )
+        frames: list[bytes] = []
+        peer.on_clip(lambda _key, _version, payload: frames.append(payload))
+        peer.start()
         try:
+            assert wait_until(lambda: peer.connected)
             path = write_toml(
                 tmp_path,
                 **base_values(
-                    relay_url=relay_url(server.port),
+                    relay={"address": f"127.0.0.1:{server.port}"},
+                    will_hub=False,
+                    port=free_port(),
+                    state_dir=str(tmp_path / "laptop"),
                     poll_interval=0.01,
                 ),
             )
@@ -394,15 +390,11 @@ def test_daemon_main_once_prints_stats_and_sends(tmp_path: Path, capsys) -> None
             assert out_lines, "expected a JSON stats line on stdout"
             stats = json.loads(out_lines[-1])
             assert {"sent", "received", "applied", "queued"} <= set(stats)
-            deadline = time.monotonic() + 5.0
-            frames: list[bytes] = []
-            while not frames and time.monotonic() < deadline:
-                frames = peer.recv()
-                time.sleep(0.01)
+            assert wait_until(lambda: bool(frames))
             assert len(frames) == 1
             assert decode_frame(frames[0]).payload == text_payload("from the cli")
         finally:
-            peer.close()
+            peer.stop()
 
 
 def test_daemon_main_missing_config_returns_2(tmp_path: Path, capsys) -> None:
@@ -414,109 +406,29 @@ def test_daemon_main_missing_config_returns_2(tmp_path: Path, capsys) -> None:
     assert capsys.readouterr().err.strip()
 
 
+class NeverConnects:
+    connected = False
+
+    def connect(self) -> None:
+        raise TransportError("nothing there")
+
+    def send(self, frame) -> None:
+        raise TransportError("not connected")
+
+    def recv(self) -> list[bytes]:
+        return []
+
+    def close(self) -> None:
+        pass
+
+
 def test_daemon_main_connect_failure_returns_1(tmp_path: Path, capsys) -> None:
-    path = write_toml(
-        tmp_path,
-        **base_values(
-            relay_url=relay_url(free_port()),
-            connect_timeout=0.2,
-            reconnect_delay=0.05,
-        ),
-    )
     rc = daemon_main(
-        ["--config", str(path), "--once"],
+        ["--config", str(write_toml(tmp_path, **base_values())), "--once"],
         clipboard_factory=lambda _cfg: FakeClipboard(),
+        transport_factory=lambda _cfg: NeverConnects(),
     )
     assert rc == 1
-    assert capsys.readouterr().err.strip()
-
-
-# -- relay CLI --------------------------------------------------------------
-
-
-def test_relay_config_validation() -> None:
-    assert RelayConfig(token=TOKEN).port == 48765
-    assert RelayConfig(token=TOKEN).max_frame_bytes == RELAY_MAX_FRAME_BYTES
-    with pytest.raises(ValueError):
-        RelayConfig(token="")
-    with pytest.raises(ValueError):
-        RelayConfig(token=TOKEN, port=-1)
-    with pytest.raises(ValueError):
-        RelayConfig(token=TOKEN, port=65536)
-    with pytest.raises(ValueError):
-        RelayConfig(token=TOKEN, max_frame_bytes=0)
-
-
-def test_run_relay_serves_until_stop_event() -> None:
-    stop = threading.Event()
-    started = threading.Event()
-    holder: dict[str, int] = {}
-    results: list[int] = []
-    errors: list[BaseException] = []
-
-    def on_started(server: RelayServer) -> None:
-        holder["port"] = server.port
-        started.set()
-
-    def target() -> None:
-        try:
-            results.append(run_relay(RelayConfig(token=TOKEN, port=0), stop_event=stop, on_started=on_started))
-        except BaseException as exc:  # noqa: BLE001 - surfaced in the assertion below
-            errors.append(exc)
-
-    thread = threading.Thread(target=target, name="relay-cli-test")
-    thread.start()
-    assert started.wait(5.0), "relay command did not report that it started"
-    a = RelayTransport(relay_url(holder["port"]), TOKEN, reconnect=False)
-    b = RelayTransport(relay_url(holder["port"]), TOKEN, reconnect=False)
-    try:
-        a.connect()
-        b.connect()
-        assert wait_until(lambda: a.connected and b.connected)
-        frame = encode_frame(ClipMessage(origin="a", seq=0, payload=text_payload("via cli")))
-        a.send(frame)
-        deadline = time.monotonic() + 5.0
-        got: list[bytes] = []
-        while not got and time.monotonic() < deadline:
-            got = b.recv()
-            time.sleep(0.01)
-        assert got == [frame]
-    finally:
-        a.close()
-        b.close()
-        stop.set()
-        thread.join(5.0)
-    assert not thread.is_alive()
-    assert errors == []
-    assert results == [0]
-
-
-def test_relay_main_honours_injected_stop_event(capsys) -> None:
-    stop = threading.Event()
-    results: list[int] = []
-    thread = threading.Thread(
-        target=lambda: results.append(
-            relay_main(
-                ["--token", TOKEN, "--port", "0"],
-                stop_event=stop,
-                on_started=lambda _server: stop.set(),
-            )
-        )
-    )
-    thread.start()
-    thread.join(5.0)
-    assert not thread.is_alive()
-    assert results == [0]
-    assert "clipsync-relay listening on ws://127.0.0.1:" in capsys.readouterr().out
-
-
-def test_relay_main_errors_return_2(tmp_path: Path, capsys) -> None:
-    (tmp_path / "token.txt").write_text(f"{TOKEN}\n", encoding="utf-8")
-    assert relay_main([], stop_event=threading.Event()) == 2
-    assert relay_main(["--token", TOKEN, "--token-file", str(tmp_path / "token.txt")], stop_event=threading.Event()) == 2
-    assert relay_main(["--token", TOKEN, "--port", "70000"], stop_event=threading.Event()) == 2
-    assert relay_main(["--token", TOKEN, "--max-frame-bytes", "0"], stop_event=threading.Event()) == 2
-    assert relay_main(["--token-file", str(tmp_path / "missing.txt")], stop_event=threading.Event()) == 2
     assert capsys.readouterr().err.strip()
 
 
@@ -525,28 +437,27 @@ def test_relay_main_errors_return_2(tmp_path: Path, capsys) -> None:
 
 def test_pyproject_declares_console_scripts() -> None:
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    scripts = data["project"]["scripts"]
-    assert scripts["clipsync"] == "clipsync.daemon:main"
-    assert scripts["clipsync-relay"] == "clipsync.relay_cli:main"
+    assert data["project"]["scripts"] == {"clipsync": "clipsync.daemon:main"}
 
 
 def test_module_entry_points_accept_help() -> None:
-    for module in ("clipsync.daemon", "clipsync.relay_cli"):
-        proc = subprocess.run(
-            [sys.executable, "-m", module, "--help"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-        assert proc.returncode == 0, proc.stderr
-        assert "usage:" in proc.stdout
+    proc = subprocess.run(
+        [sys.executable, "-m", "clipsync.daemon", "--help"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "usage:" in proc.stdout
 
 
 def test_readme_quickstart_documents_both_commands() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "## Quickstart" in readme
-    quickstart = readme.split("## Quickstart", 1)[1]
-    assert "clipsync-relay" in quickstart
+    quickstart = readme.split("## Quickstart", 1)[1].split("\n## ", 1)[0]
+    assert 'role = "relay"' in quickstart
+    assert "[relay]" in quickstart
+    assert "relay_url" not in quickstart
     assert "clipsync --config" in quickstart
     assert "--once" in quickstart

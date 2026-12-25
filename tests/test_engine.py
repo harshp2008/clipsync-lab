@@ -1,4 +1,4 @@
-"""End-to-end sync-engine tests: loops, dedup, ordering, reconnect, encryption.
+"""End-to-end sync-engine tests: loops, dedup, ordering, reconnect.
 
 Everything uses fake clipboard backends and in-memory transports.  No phone, no
 network, no real clipboard.
@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 
 from clipsync.clipboard import FakeClipboard
-from clipsync.crypto import FernetCodec
 from clipsync.engine import SyncEngine
 from clipsync.protocol import (
     ClipMessage,
@@ -23,11 +22,11 @@ from clipsync.transport import make_pair
 PNG = b"\x89PNG\r\n\x1a\n" + b"\xab" * 64
 
 
-def make_pair_of_engines(*, codec=None, seq_base: int = 0):
+def make_pair_of_engines(*, seq_base: int = 0):
     clip_a, clip_b = FakeClipboard(), FakeClipboard()
     ta, tb = make_pair()
-    a = SyncEngine("laptop", clip_a, ta, codec=codec, seq_base=seq_base)
-    b = SyncEngine("phone", clip_b, tb, codec=codec, seq_base=seq_base)
+    a = SyncEngine("laptop", clip_a, ta, seq_base=seq_base)
+    b = SyncEngine("phone", clip_b, tb, seq_base=seq_base)
     return a, b, clip_a, clip_b, ta, tb
 
 
@@ -182,24 +181,6 @@ def test_outbox_overflow_is_bounded_and_counted() -> None:
     summary = a.state_summary()
     assert summary["outbox"] == 2
     assert summary["overflow_dropped"] == 2
-
-
-def test_encrypted_engines_sync() -> None:
-    codec = FernetCodec.generate()
-    a, b, clip_a, clip_b, _, _ = make_pair_of_engines(codec=codec)
-    clip_a.set_payload(text_payload("secret text"))
-    pump(a, b)
-    assert clip_b.payload == text_payload("secret text")
-    assert b.state_summary()["outbox"] == 0
-
-
-def test_mismatched_keys_drop_frames() -> None:
-    a, b, clip_a, clip_b, _, _ = make_pair_of_engines(codec=FernetCodec.generate())
-    b._codec = FernetCodec.generate()  # deliberate mismatch for the test
-    clip_a.set_payload(text_payload("secret"))
-    pump(a, b)
-    assert clip_b.payload is None
-    assert b.state_summary()["outbox"] == 0
 
 
 def test_clipboard_read_failure_is_counted_not_raised() -> None:

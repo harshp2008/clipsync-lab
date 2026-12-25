@@ -18,7 +18,6 @@ from clipsync.config import DaemonConfig
 from clipsync.daemon import build_clipboard
 from clipsync.engine import SyncEngine
 from clipsync.imagefit import (
-    LEGACY_IMAGE_BYTES,
     MAX_SOURCE_IMAGE_BYTES,
     MESH_IMAGE_BYTES,
     mesh_frame_bytes,
@@ -152,27 +151,18 @@ def test_a_huge_source_is_refused_without_decoding() -> None:
     assert decoded == []
 
 
-def test_build_clipboard_uses_the_mesh_limit_only_in_mesh_mode() -> None:
-    mesh = DaemonConfig(
+def test_build_clipboard_uses_the_mesh_limit() -> None:
+    config = DaemonConfig(
         device_id="lap",
         token="t",
         group_id="g",
         clipboard_backend="xclip",
         peers=({"device_id": "phone", "address": "127.0.0.1:9"},),
     )
-    assert mesh.uses_meshcore()
-    legacy = DaemonConfig(
-        device_id="lap",
-        token="t",
-        relay_url="ws://127.0.0.1:1/",
-        clipboard_backend="xclip",
-    )
-    assert not legacy.uses_meshcore()
-    for config, limit in ((mesh, MESH_IMAGE_BYTES), (legacy, LEGACY_IMAGE_BYTES)):
-        for backend, kind in (("xclip", XclipClipboardBackend), ("wayland", WlClipboardBackend)):
-            built = build_clipboard(dataclasses.replace(config, clipboard_backend=backend))
-            assert isinstance(built, kind)
-            assert built._shrinker.limit == limit
+    for backend, kind in (("xclip", XclipClipboardBackend), ("wayland", WlClipboardBackend)):
+        built = build_clipboard(dataclasses.replace(config, clipboard_backend=backend))
+        assert isinstance(built, kind)
+        assert built._shrinker.limit == MESH_IMAGE_BYTES
 
 
 # -- real pixels ----------------------------------------------------------------
