@@ -41,6 +41,11 @@ test group), B53 **VERIFIED** on real Wi-Fi (clip about 1.1 s after the network 
 `fix/image-sync-and-ui` and `fix/timing-bugs-2026-12-23` (revert tag `pre-merge-2026-12-23`). The live laptop daemon,
 the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-startup-failback-tablet.md`.
 
+**2026-12-25 (planning run, no code):** checked in code on `origin/main` `132b448`: the phone cannot be a hub (client only,
+`will_hub=false`); Android part 6 of the status feed is not built; Win11Clip's loading tile never shows for a real image
+(B78; tile works with a fake feed; Win11Clip live check 20/20); B77 on pure X11. Python 3.12: 755 passed. Plan:
+[`15-build-plan.md`](15-build-plan.md). Record: `docs/experiments/2026-12-25-build-plan.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```

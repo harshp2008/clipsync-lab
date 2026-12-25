@@ -100,6 +100,18 @@ If you cannot point to a record for a VERIFIED claim, downgrade it.
 * Source: the pasted prompt "CC-clipsync-helper-launch-fix" (Harsh, from chat Claude's live finding), run by Sonnet 5.5. Record `docs/experiments/2026-12-06-helper-launch-fix.md`.
 * B45 evidence (hang-up after 0.05 s / 0.12 s leaves no helper; logcat "WIFI TLS disconnect" 0.27 s after "adbd service requested") is chat Claude's, reported in the prompt. This run did not re-run the USB repro; it verified the fix with the app itself on the phone.
 
+## 4e2. 2026-12-25 planning run (`15-build-plan.md`)
+
+| Fact | Source |
+|---|---|
+| Compose Material 3 1.5.0 is stable (2026-11-18); expressive theme, `motionScheme`, `ButtonGroup`, `SplitButton`, `FloatingToolbar` stable; `LoadingIndicator`, `MaterialShapes` still experimental; 1.6.0-alpha03 the newest alpha | https://developer.android.com/jetpack/androidx/releases/compose-material3 (read through a fetch agent, 2026-12-25) |
+| PixelBoard is a Morphe patch bundle on the user's own Gboard APK (1.4.2 on Gboard 18.8.3), GPL-3.0, no root; its release signing key was once exposed (its issue #283) | https://github.com/Akshayykadam/PixelBoard and its SourceForge mirror (README, read through a fetch agent, 2026-12-25) |
+| UScreen Pro's green: `#047857` / `#34D399`, containers `#DCEDE3` / `#183F2C` | UScreen repo, `android/app/src/main/java/com/uscreen/ui/Theme.kt` and `uscreen-pro-gui/src/index.css` |
+| Win11Clip's tile rule (no placeholder for a confirmed `flow in`) and its sandboxed harness | Win11Clip `origin/feat/emoji-clipsync`: `src-tauri/src/clipsync_feed.rs`, `scripts/clipsync-live/` |
+
+Not confirmed: which Compose BOM maps to material3 1.5.0 (check at the start of Part 3), and m3.material.io itself
+(the search returned no page from it; recheck before designing).
+
 ## 5. Known gaps in provenance
 
 * Test counts for older branches are quoted from their run records, not re-run for this handbook.

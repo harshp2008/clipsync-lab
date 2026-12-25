@@ -74,7 +74,7 @@ appendix): the phone side copies a noisy PNG, the laptop's feed is recorded with
 | Live check (20 checks: text, image, credit, local copy, Send to devices, clipsync restart) | **20/20 passed**, 9 s |
 | Fake feed (scripted `flow in` without `clip`, image never comes) | **3/3 passed**, 27 s; the tile shows "Image arriving… from Test phone · 3.0 MB" |
 | Slow probe, 270 KB PNG, image helper off | landed in history at 0.80 s; one `flow in` at 0.28 s **with** `clip` (confirmed); no tile |
-| Slow probe, 1.47 MB and 5.9 MB PNG, image helper off | **image never reached the history**; the laptop clipboard stuck (`xclip` read timed out). Cause: with no Wayland and no helper, the xclip backend writes over 1 MB with xclip, which is B19's hang. Harness limit (it hides python-xlib by setting HOME), see finding F2 |
+| Slow probe, 1.47 MB and 5.9 MB PNG, image helper off | **image never reached the history**; the laptop clipboard stuck (`xclip` read timed out). Cause: with no Wayland and no helper, the xclip backend writes over 1 MB with xclip, which is B19's hang. Harness limit (it hides python-xlib by setting HOME), see B77 |
 | Slow probe, 1.47 MB and 5.9 MB PNG, image helper on (python-xlib from the sandbox) | landed at 0.76 s and 1.28 s; the only feed event is a confirmed `flow in` at 0.41 s and 0.73 s; **no tile** |
 
 **Conclusion: with today's clipsync, Win11Clip never shows a loading tile for a real incoming image.** A confirming
@@ -99,8 +99,8 @@ Another run's pytest was running at the same time (pid 827024); nothing here is 
 
 | ID | What | State |
 |---|---|---|
-| F1 | No loading tile for a real incoming image (above). Needs the `incoming` event (PR #4 design) | open, Part 0 of the plan |
-| F2 | On a pure X11 session (no `WAYLAND_DISPLAY`) without the image helper, an image over 1 MB is written with xclip and the clipboard sticks (B19's hang returns). `clipsync/clipboard.py` uses `wl-copy` only on Wayland. Real for an X11-only desktop without python-xlib | open, Part 1 of the plan (new bug number to give when fixed) |
+| B78 (F1) | No loading tile for a real incoming image (above). Needs the `incoming` event (PR #4 design) | open, in `09`; plan Part 0 |
+| B77 (F2) | On a pure X11 session (no `WAYLAND_DISPLAY`) without the image helper, an image over 1 MB is written with xclip and the clipboard sticks (B19's hang returns). `clipsync/clipboard.py` uses `wl-copy` only on Wayland. Real for an X11-only desktop without python-xlib | open, in `09`; plan Part 0 or 1b |
 | F3 | The phone cannot become the hub (client only, `will_hub=false`). The brief's "phone takes over" needs a Kotlin hub | planned, Part 1 |
 | F4 | PixelBoard is not a source keyboard: it is a Morphe (ReVanced-family) patch bundle applied to the user's own Gboard APK (Gboard 18.8.3 for 1.4.2). "One new file plus hooks" becomes one Morphe patch with fingerprints, which can break when Google reshuffles Gboard | plan Part 2 |
 | F5 | The README's "Current state" said the laptop daemon is still on `a69a2ce`; STATUS says main (`555e929`) was deployed to the box and both laptops on 2026-12-24 | fixed in this run's README edit |
