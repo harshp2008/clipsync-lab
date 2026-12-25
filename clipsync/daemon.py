@@ -282,6 +282,17 @@ class ClipboardDaemon:
                 if wait_or_stop(stop_event, delay, sleep=sleep):
                     return False
 
+    def wait_for_group(self, timeout: float) -> None:
+        """Give the hub up to ``timeout`` seconds to say whether the group has a clip.
+
+        For ``--once`` (B76): the engine holds back what was on the clipboard at the
+        start until that is known (B68), and a one-shot run has no later poll.
+        """
+        has_clip = getattr(self._transport, "group_has_clip", None)
+        deadline = time.monotonic() + timeout
+        while has_clip is not None and has_clip() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+
     def poll_once(self) -> SyncStats:
         """Execute a single sync iteration and return stats."""
         self._tick_status()
@@ -896,6 +907,7 @@ def main(
             return 2
 
         try:
+            daemon.wait_for_group(config.connect_timeout)
             stats = daemon.poll_once()
             stats_json = json.dumps(dataclasses.asdict(stats), separators=(",", ":"))
             sys.stdout.write(stats_json + "\n")

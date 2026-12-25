@@ -449,7 +449,8 @@ def main(argv: Sequence[str] | None = None, *,
   `--log-level {DEBUG,INFO,WARNING,ERROR}` (default `INFO`), `--version`.
 - Config errors: message to stderr, return **2**. `TransportError` from
   `transport.connect()`: message to stderr, return **1**. Success: **0**.
-- `--once`: connect, poll **exactly once**, print one compact JSON object line with
+- `--once`: connect, wait until the hub has said whether the group holds a clip (at most
+  `connect_timeout`; B76, 2026-12-25), poll **exactly once**, print one compact JSON object line with
   the `SyncStats` fields to stdout, close, return 0. The JSON must be parseable and
   include at least `sent`, `received`, `applied`, `queued`.
 - Without `--once`: connect, then `daemon.run()` until SIGINT/SIGTERM; stop cleanly,

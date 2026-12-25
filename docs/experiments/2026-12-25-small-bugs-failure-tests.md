@@ -30,8 +30,10 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-bugs-fa
 * B15.
 * B6/P7: the single-relay path and the duplicate crypto are removed.
 
+* Hub-failure tests (backlog section 2).
+
 **To do**
-* Hub-failure tests (backlog section 2), the three-run gate, docs, PR.
+* The three-run gate, PR.
 
 **Bugs**
 * B31: found still open for a link that keeps coming and going. Fixed.
@@ -113,6 +115,43 @@ for the codec, the relay command, the old config and the thin wrappers. Several 
 they must not be edited by the job that implements them; this job retires what they tested. The frozen state-channel
 tests S1 to S14 are untouched. New: `test_b6_single_relay_removed.py` (all but one case failed before).
 
+**Merging with `feat/easy-setup`** (trial merge, nothing merged): conflicts in `README.md`, `config.py`, `daemon.py`,
+`02` and `10`. Keep easy-setup's `mesh` key and add `and data.get("mesh") is not True` to the "Nothing to sync with"
+check; drop `uses_meshcore()` and the two asserts on it in `tests/test_setup_join.py`; in `daemon.main` keep its
+pairing transport and make it the default without the `mesh_mode` test.
+
+## Hub-failure tests (backlog section 2)
+
+`tests/test_hub_failure.py`: three whole daemons (fake clipboards) on real mesh nodes and a preferred hub they can
+lose and get back, all on loopback. A dead or cut-off hub is silent, not closed (`tests/netdrop.py`).
+
+| Cases | What happens | Claim |
+|---|---|---|
+| 6 | the hub dies with a 2 MB picture not yet on every device; each device in turn takes over | every receiver gets it exactly once, the sender never |
+| 2 | the hub dies with the message half-way across (up, and down), made with a byte-counting forwarder | the same |
+| 2 | the hub returns, restarted and empty, or still holding the old clip | one hub, the newer clip everywhere, a late joiner gets it |
+| 4 | split in two halves, each with its own hub and its own copy, then joined (with and without the preferred hub) | one hub, the newest clip everywhere, the newer half never sees the older one |
+
+**All passed on the current code, so there is no failing-first test and no product change here.** To check that the
+tests can fail, the sync layer was broken on purpose in a throwaway pytest plugin (source untouched):
+
+* "whatever arrives last wins" (version ignored): the 4 split-group cases fail, 10 pass.
+* "no resend of the newest clip after a reconnect": 10 cases fail, 4 pass.
+
+Limits: one machine, loopback, fake clipboards. The planned handover on real devices (third line of the backlog
+item) was not done; it needs Harsh's devices.
+
+## B76: `--once` usually sent nothing (found by the gate)
+
+The third full run on 3.13 failed in `test_a9_once_delivers_a_clip_through_a_relay`: exit 0, `"sent":0`, hub
+connected. Cause: the B68 rule (2026-12-24) holds what was on the clipboard at the start until the hub says whether
+the group has a clip; `--once` polls one time, so a slower answer meant nothing was sent. The README quickstart uses
+`--once`. The removed single-relay mode had no such rule, so porting the test to the mesh exposed it.
+
+Fix: `--once` waits for the answer, at most `connect_timeout`. `tests/test_b76_once_waits.py`: two cases failed
+first, one guards B68. In a group that already has a clip `--once` still sends nothing and takes that clip, as B68
+says.
+
 ## Choices and how to undo them
 
 | Choice | Undo |
@@ -122,3 +161,4 @@ tests S1 to S14 are untouched. New: `test_b6_single_relay_removed.py` (all but o
 | B28 / O10: skip a file list whose text only names its files; plain paths count too (O10 spoke of `file:` paths only) | revert the `fix(clipsync): B28` commit |
 | B34: `[relay] address` over `bind`; refuse a hub on loopback or `0.0.0.0` (before, it was sent to the phone) | revert the `fix(scripts): B34` commit |
 | B6: remove the mode instead of keeping it beside meshcore (decision 31); the key is refused by name, not ignored | revert the `refactor(clipsync): B6` commit |
+| B76: `--once` waits for the hub; B68's rule is kept, not bypassed for `--once` | revert the `fix(clipsync): B76` commit |

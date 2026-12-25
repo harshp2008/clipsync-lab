@@ -24,6 +24,9 @@ tablet, the box and both laptops run it (`docs/experiments/2026-12-24-deploy-mai
 then. Devices are updated separately from merging (`docs/project/11-operations-testing-and-deploy.md`).
 `docs/experiments/STATUS.md` says what is installed and verified.
 
+The fixes and the single-relay removal of 2026-12-25 (`docs/experiments/2026-12-25-small-bugs-failure-tests.md`) are on
+`fix/small-bugs-failure-tests`: not installed on any device yet.
+
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
 encrypted end to end between your own devices; the hub cannot read clips.

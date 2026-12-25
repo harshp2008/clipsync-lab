@@ -89,7 +89,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Images phone to laptop (content URI, JPEG, WebP, over 1 MB) | done | VERIFIED 2026-12-05 (debug-tool clips); **real apps not yet** |
 | Native image format, one item with a PNG copy; Always PNG / JPEG | done (merged 2026-12-24) | Echo and timing checked on A55, tablet, laptop; echo test again on the 2026-12-24 build (tablet): PASS; real-app paste owed |
 | Image shrink both sides (6,000,000 bytes; 16 MB on `fix/image-sync-and-ui`) | done | Laptop side checked on the real clipboard with a loopback peer; phone side on device |
-| Hub election, failover, automatic failback to preferred relay | done | TESTED loopback; checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
+| Hub election, failover, automatic failback to preferred relay | done | TESTED loopback, also with a hub that dies mid-transfer and one that comes back (2026-12-25, `tests/test_hub_failure.py`); checked 2026-12-05 with the real phone and two hubs on one laptop (after B29, B30); **two real machines never** |
 | Groups and mom's isolated group | done | TESTED; example config only, nothing installed |
 | LAN discovery / hotspot | done | TESTED loopback; real hotspot test owed |
 | State channel (no lost copy in handover) | done | TESTED (S1 to S14, smoke) |
