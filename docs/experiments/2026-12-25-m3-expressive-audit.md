@@ -10,7 +10,7 @@ Pro's green accent as the brand colour instead of blue.
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-25, 12:44 to 13:10 IST |
+| Date and time | 2026-12-25, 12:44 to 12:51 IST |
 | Laptop | Main laptop `harsh`: Intel Core Ultra 7 155H (16 cores, 22 threads), 22 GiB RAM, Ubuntu 24.04.5 LTS, GNOME Shell 46.0, kernel 7.0.0-56-generic (collected with `hostname`, `lscpu`, `free -h`, `/etc/os-release`, `gnome-shell --version`, `uname -r`) |
 | Load | load average 5.27 / 2.85 / 2.28, 20 `claude` processes, a heavy run beside this one; 6.5 GB available |
 | Repo, branch | `harshp2008/clipsync-lab`, `docs/burn-m3-audit` from `origin/main` `132b448` |
