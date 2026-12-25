@@ -5,9 +5,18 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-25 by `2026-12-25-build-plan.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-25, planning run, docs only; `2026-12-25-build-plan.md`, branch `docs/clipsync-plan`)
+
+* Build plan written: `docs/project/15-build-plan.md` (parts P, 0, 0b, 1a to 1c, 2, 3a to 3c, 4, 5, 6 with sizes, tests, models, needs).
+* Checked in code: phone cannot be hub; Android status feed not built; no `incoming` event on the local feed.
+* Win11Clip in a sandbox against `origin/main`: live check 20/20, fake feed 3/3, real 5.9 MB image: **no loading tile** (B78). B77 found (pure X11, no helper).
+* Python 3.12 on `origin/main`: 755 passed. Kotlin not run (no Android change).
+
+**To do:** the plan's Part P (merges need Harsh). **Bugs:** B77, B78 (new).
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 

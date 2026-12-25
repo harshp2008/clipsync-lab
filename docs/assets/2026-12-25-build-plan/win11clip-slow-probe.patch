@@ -1,0 +1,146 @@
+--- orig/live.py	2026-12-25 15:09:24.298339723 +0530
++++ w11c/scripts/clipsync-live/live.py	2026-12-25 15:03:05.966564292 +0530
+@@ -234,7 +234,7 @@
+ poll_interval = 0.2
+ clipboard_backend = "xclip"
+ notify_images = false
+-image_helper = false
++image_helper = {"true" if os.environ.get("W11C_HELPER") else "false"}
+ state_dir = "{SANDBOX / 'state' / device_id}"
+ 
+ [relay]
+@@ -475,9 +475,123 @@
+     server.close()
+ 
+ 
++# -- added by the clipsync-lab planning run (2026-12-25): a slow image through a real clipsync --
++
++
++def noisy_png(side):
++    data = os.urandom(side * side * 3)
++    from PIL import Image  # noqa: PLC0415
++
++    buffer = io.BytesIO()
++    Image.frombytes("RGB", (side, side), data).save(buffer, "PNG", compress_level=1)
++    return buffer.getvalue()
++
++
++def slow():
++    """Does a real clipsync give Win11Clip an early enough signal for a loading tile?"""
++    token = base64.urlsafe_b64encode(os.urandom(24)).decode()
++    key = base64.b64encode(os.urandom(32)).decode()
++    relay_port = free_port()
++    (SANDBOX / "relay.toml").write_text(f"""token = "not-used-by-the-relay"
++device_id = "{RELAY_ID}"
++name = "Test relay"
++role = "relay"
++bind = "127.0.0.1"
++port = {relay_port}
++state_dir = "{SANDBOX / 'state' / 'relay'}"
++
++[[serve_groups]]
++id = "{GROUP}"
++token = "{token}"
++""")
++    (SANDBOX / "laptop.toml").write_text(
++        member_config(LAPTOP_ID, "Test laptop", free_port(), relay_port, token, key))
++    (SANDBOX / "phone.toml").write_text(
++        member_config(PHONE_ID, "Test phone", free_port(), relay_port, token, key))
++    laptop_display, phone_display = xvfb(), xvfb()
++    bus = private_bus()
++    laptop_sock, phone_sock = SANDBOX / "laptop.sock", SANDBOX / "phone.sock"
++
++    def daemon(name, config, display, sock):
++        (RUN / name).mkdir(mode=0o700, exist_ok=True)
++        return spawn(name, ["python3", "-m", "clipsync.daemon", "--config", str(config)],
++                     base_env(PYTHONPATH=LAB + os.environ.get("W11C_EXTRA_PATH", ""), DISPLAY=display, CLIPSYNC_CONTROL_SOCKET=sock,
++                              XDG_RUNTIME_DIR=RUN / name, DBUS_SESSION_BUS_ADDRESS=bus))
++
++    daemon("relay", SANDBOX / "relay.toml", laptop_display, SANDBOX / "relay.sock")
++    time.sleep(1)
++    daemon("laptop", SANDBOX / "laptop.toml", laptop_display, laptop_sock)
++    daemon("phone", SANDBOX / "phone.toml", phone_display, phone_sock)
++
++    def both_connected():
++        try:
++            snaps = [json.loads(request(s, "status")[1]) for s in (laptop_sock, phone_sock)]
++        except (OSError, ValueError):
++            return False
++        online = {d["id"] for d in snaps[0]["devices"] if d.get("online")}
++        return all(s["connected"] for s in snaps) and PHONE_ID in online
++
++    if not check("test group up", wait(both_connected, 30), log_text("laptop")[-300:]):
++        return
++    feed = []
++    t0 = [time.monotonic()]
++
++    def record_feed():
++        with socket.socket(socket.AF_UNIX) as s:
++            s.connect(str(laptop_sock))
++            s.sendall(b"subscribe\n")
++            for line in s.makefile():
++                feed.append((time.monotonic() - t0[0], json.loads(line)))
++
++    threading.Thread(target=record_feed, daemon=True).start()
++    seed_app([])
++    start_app("app", laptop_display, bus, laptop_sock)
++    check("Win11Clip follows the feed",
++          wait(lambda: "[clipsync] feed connected" in log_text("app"), 30), log_text("app")[-300:])
++    check("the popup opens", show_popup(laptop_display, bus, laptop_sock))
++    time.sleep(1.5)
++    picture = noisy_png(int(os.environ.get("W11C_SIDE", "1400")))
++    t0[0] = time.monotonic()
++    mark = len(feed)
++    xclip_set(phone_display, picture, "image/png")
++    shots, landed = [0.5, 1.5, 3.0], None
++    while time.monotonic() - t0[0] < 60:
++        now = time.monotonic() - t0[0]
++        if shots and now >= shots[0]:
++            screenshot(laptop_display, f"slow-{shots.pop(0):.1f}s")
++        if landed is None and any(i["content"]["type"] == "Image" for i in history()):
++            landed = now
++            screenshot(laptop_display, "slow-landed")
++        if landed is not None and not shots:
++            break
++        time.sleep(0.05)
++    time.sleep(1)
++    try:
++        targets = subprocess.run(["xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"],
++                                 env=base_env(DISPLAY=laptop_display), capture_output=True,
++                                 timeout=5).stdout.decode(errors="replace").split()
++    except subprocess.TimeoutExpired:
++        targets = "xclip timed out: the laptop clipboard is stuck"
++    print(f"   laptop clipboard targets: {targets}")
++    events = [(round(t, 3), e.get("event"), e.get("dir"), e.get("mime"), e.get("bytes"),
++               "clip" in e) for t, e in feed[mark:]]
++    (OUT / "slow-feed.json").write_text(json.dumps(
++        {"png_bytes": len(picture), "landed_s": landed, "events": events}, indent=1))
++    check(f"the {len(picture)} byte image reaches the history", landed, landed)
++    first_in = next((t for t, ev, d, *_ in events if ev == "flow" and d == "in"), None)
++    early = [t for t, ev, *_ in events if ev == "incoming"]
++    print(f"   image landed in history at {landed} s; first flow in at {first_in} s; "
++          f"incoming events: {early}")
++    unconfirmed = [t for t, ev, d, _m, _b, has_clip in events
++                   if ev == "flow" and d == "in" and not has_clip]
++    check("a signal Win11Clip opens a placeholder for (incoming, or flow in without clip)",
++          early or (unconfirmed and landed is not None and unconfirmed[0] < landed),
++          f"first flow in {first_in} s, landed {landed} s, incoming {early}")
++
++
+ try:
+     started = time.monotonic()
+-    (live if MODE == "live" else fake)()
++    {"live": live, "fake": fake, "slow": slow}[MODE]()
+ finally:
+     for name, p in reversed(procs):
+         if p.poll() is None:
+--- orig/run.sh	2026-12-25 15:09:24.300339747 +0530
++++ w11c/scripts/clipsync-live/run.sh	2026-12-25 14:56:51.215374828 +0530
+@@ -28,6 +28,7 @@
+     --binary) binary="$2"; shift 2 ;;
+     --lab) lab="$2"; shift 2 ;;
+     --fake-feed) mode="fake"; shift ;;
++    --slow) mode="slow"; shift ;;
+     --keep) keep=1; shift ;;
+     *) echo "unknown argument: $1" >&2; exit 2 ;;
+   esac
