@@ -4,7 +4,7 @@
 
 | Item | Value |
 |---|---|
-| Date, time (IST) | 2026-12-25, 12:46 to about 13:05 |
+| Date, time (IST) | 2026-12-25, 12:46 to 12:54 |
 | Work-queue item | `burn-clipsync-feed-design`, attempt 1 (light run: read, write and git only) |
 | Model | Claude Opus 5.5 (Claude Code), unattended |
 | Laptop | `harsh` (main laptop): Intel Core Ultra 7 155H, 16 cores / 22 threads, 23,445 MB RAM, Ubuntu 24.04.5 LTS, GNOME Shell 46.0, kernel 7.0.0-56-generic |
@@ -76,7 +76,7 @@ measurements (Q4).
 
 ## Done / To do / Next steps
 
-* **Done:** spec, this record, running files, branch pushed, draft PR.
+* **Done:** spec, this record, running files, branch pushed, draft PR https://github.com/harshp2008/clipsync-lab/pull/4, tracker entry.
 * **To do (build run, item 43):** implement wire (meshcore) then feed (clipsync) then
   `scripts/fake_incoming_feed.py`; tests M1 to M9 and F1 to F16; measure the timers on a quiet
   machine; Kotlin announce (Q3) in an Android run.
