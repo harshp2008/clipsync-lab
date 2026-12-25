@@ -12,14 +12,14 @@ Win11Clip's own sandboxed clipsync check, and a probe for the loading tile, all 
 | What | Value |
 |---|---|
 | Date | 2026-12-25 |
-| Start / end | 14:53 IST / (filled at the end) |
+| Start / end | 14:53 IST / 15:13 IST |
 | Laptop | main laptop, hostname `harsh` |
 | CPU | Intel Core Ultra 7 155H, 16 cores, 22 threads |
 | RAM | 22 GiB |
 | OS | Ubuntu 24.04.5 LTS, GNOME Shell 46.0, kernel 7.0.0-56-generic |
 | Repo | `clipsync-lab`, branch `docs/clipsync-plan` (from `origin/main`) |
 | Base commit | `132b448` (origin/main) |
-| Head commit | (filled at the end) |
+| Head commit | `146a5c1` (the plan), then this record's last edit (the branch tip) |
 | Worktree | `/tmp/w11c-sandbox.AadkU9/wt` (a sandbox from `mktemp`; the main checkout was not switched) |
 | Tools | Python 3.12.3, pytest 7.4.4, websockets 10.4, cryptography 41.0.7 (system), Pillow 10.2.0, python-xlib 0.33 (installed into the sandbox only), OpenJDK 25.0.5.1, git 2.43.0, gh 2.45.0, Claude Code 2.1.358 |
 | Win11Clip used | harness from `origin/feat/emoji-clipsync` (`08c98d3`), binary copied from the finished emoji run's worktree build (`3b8fa8b`, built 2026-12-25 04:04, sha256 `9d1ceb745ffcc1bf…`) |
