@@ -33,6 +33,7 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | [`docs/research/clipboard-sync.md`](docs/research/clipboard-sync.md) | Final synthesis: why sync breaks, 10-option comparison, recommendation + fallback, privacy note. |
 | [`docs/research/agy-options-landscape.md`](docs/research/agy-options-landscape.md) | Raw agy survey (kept for provenance; reviewer corrections at the top). |
 | [`docs/design/interfaces.md`](docs/design/interfaces.md) | Frozen module contracts that let separately-owned chunks fit together. |
+| [`docs/design/incoming-status-feed.md`](docs/design/incoming-status-feed.md) | Incoming-transfer status feed for Win11Clip placeholder tiles (designed 2026-12-25, not built). |
 | `clipsync/protocol.py` | Wire format, strict validation of untrusted frames, content hashing. |
 | `clipsync/clipboard.py` | Backend interface, `FakeClipboard`, `WlClipboardBackend` (the default, never executed in tests), and the opt-in `FileClipboardBackend` (headless/test only). |
 | `clipsync/transport.py` | `InMemoryTransport` + `FileTransport` fakes carrying opaque byte frames. |

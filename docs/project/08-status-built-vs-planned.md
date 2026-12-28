@@ -102,6 +102,7 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Android Quick Settings tiles, boot receiver, Keystore | built | **never run** |
 | Android: back to the preferred hub after a working link drops | done (B30) | VERIFIED 2026-12-05 |
 | Android: probing for the preferred hub while connected, discovery | **not built** | |
+| Incoming-transfer status feed (placeholder tiles in Win11Clip) | **designed only** 2026-12-25 (`docs/design/incoming-status-feed.md`, record `2026-12-25-incoming-feed-design.md`) | build run queued (item `clipsync-incoming-status`) |
 | Panel (graph UI), naming service, hub view | **designed only** (`docs/design/status-protocol.md` has the spec) | |
 | Challenge-response auth (B4) | **not built** | |
 | Re-copy dedupe (`ignore-next`, `send`, exact/memory/off) | built (laptop daemon) | TESTED 2026-12-05; **VERIFIED 2026-12-05 on the real phone** (laptop to phone, checks a to f) |
