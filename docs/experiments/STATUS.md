@@ -9,6 +9,12 @@ Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
+## DONE (2026-12-25, Material 3 Expressive audit of the Android app; `2026-12-25-m3-expressive-audit.md`, branch `docs/burn-m3-audit`, docs only)
+
+* 14 gaps (S 10, M 3, L 1). Biggest: the main screen is platform Views on `Theme.DeviceDefault` (G4); the two Compose
+  wizards use dynamic colour, not the green brand (G1); warnings are drawn as failures in error red (G7).
+* Nothing built, run or installed. Questions for Harsh: dynamic colour off (suggested), main screen in Compose (suggested).
+
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 
 * Box hub, main laptop daemon and old laptop daemon all run `555e929`. Box backup `/root/clipsync-opt-backup-20261224-083655.tar.gz`.
