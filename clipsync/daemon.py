@@ -45,7 +45,13 @@ from .clipboard import (
     backend_unavailable_reason,
     resolve_clipboard_backend,
 )
-from .config import ConfigError, DaemonConfig, ensure_no_placeholders, load_config
+from .config import (
+    ConfigError,
+    DaemonConfig,
+    check_relay_url_encryption,
+    ensure_no_placeholders,
+    load_config,
+)
 from .control import (
     COMMANDS,
     EXIT_NOTHING_TO_SEND,
@@ -808,6 +814,7 @@ def main(
         config_path = Path(args.config).expanduser()
         config = load_config(config_path)
         ensure_no_placeholders(config)
+        insecure_warning = check_relay_url_encryption(config)
         if clipboard_factory is None and config.role != "relay":
             resolved_backend, resolved_reason = check_clipboard_backend(config)
             if resolved_backend != config.clipboard_backend:
@@ -835,6 +842,8 @@ def main(
     if stop_event is None and not args.once:
         stop_event = _install_stop_handlers()
 
+    if insecure_warning is not None:
+        logger.warning(insecure_warning)
     if resolved_reason is not None:
         logger.info("clipboard backend: %s (auto: %s)", resolved_backend, resolved_reason)
     elif resolved_backend is not None:

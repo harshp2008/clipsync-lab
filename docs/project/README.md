@@ -41,6 +41,7 @@ sees ciphertext. It must also work with no internet (hotspot, plane Wi-Fi).
 | 12 | [12-sources-and-provenance.md](12-sources-and-provenance.md) | Where each fact came from, history of the project, old docs map |
 | 13 | [13-agent-rules.md](13-agent-rules.md) | Rules every AI agent must follow in this repo |
 | 14 | [14-backlog.md](14-backlog.md) | Harsh's later ideas with his reasons; nothing in it is built |
+| - | [../security.md](../security.md) | What is protected and what is not, each claim with its code and test. Update it when either changes |
 
 ## 3. How to keep this folder alive (mandatory)
 

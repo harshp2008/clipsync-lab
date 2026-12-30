@@ -13,7 +13,7 @@ import time
 from typing import Any, Callable, Sequence, TextIO
 
 import clipsync
-from .config import ConfigError, DaemonConfig, load_config
+from .config import ConfigError, DaemonConfig, check_relay_url_encryption, load_config
 from .crypto import Codec, CryptoError
 from .daemon import BackoffPolicy, build_codec, build_transport, wait_or_stop
 from .protocol import (
@@ -295,9 +295,13 @@ def main(
     try:
         config_path = Path(args.config).expanduser()
         config = load_config(config_path)
+        insecure_warning = check_relay_url_encryption(config)
     except ConfigError as exc:
         sys.stderr.write(f"Configuration error: {exc}\n")
         return 2
+
+    if insecure_warning is not None:
+        logger.warning(insecure_warning)
 
     if args.device_id is not None:
         device_id = args.device_id.strip()
