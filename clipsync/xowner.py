@@ -284,7 +284,7 @@ class ImageOffer:
 
 # -- the X side (needs a display; not run by the test suite) ------------------
 def serve(offer: ImageOffer) -> int:  # pragma: no cover - needs a real X server
-    from Xlib import X, Xatom, display, error
+    from Xlib import X, Xatom, display
     from Xlib.protocol import event
 
     d = display.Display()
