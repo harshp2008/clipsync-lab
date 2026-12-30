@@ -2,7 +2,8 @@
 
 How to run it, configure it, deploy it, test it, and read the logs. Commands were checked
 against `README.md`, `deploy/README.md` and the experiment records on 2026-12-05. If a command
-here disagrees with the repo, the repo wins; fix this file.
+here disagrees with the repo, the repo wins; fix this file. Sections 8 and 9, the ROS note and the test-safety
+list moved here from `README.md` on 2026-12-30 (cleanup run), unchanged.
 
 ## 1. Run from the repo (laptop)
 
@@ -21,6 +22,14 @@ python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml  # lap
 The two commands for a running daemon are in section 7. Console scripts exist after `pip install -e .` in a virtual environment (Ubuntu's own Python refuses `--user`): `clipsync` (daemon),
 `clipsync-relay` (legacy single relay), `clipsync-peer` (legacy second device).
 Only one daemon per set of ports; a leftover test daemon blocks the next run (Ctrl+C it).
+The relay serves every `[[serve_groups]]` entry and never appears in a roster; keep `bind = "127.0.0.1"` for a
+laptop-only run, and use the private tailnet or LAN address for a second machine. The relay's token in
+`[[serve_groups]]` must equal the members' `token`; the `e2e_key` is never copied to the relay.
+
+> **Security:** the shared group token and the E2E key must stay out of git. Keep
+> them in `~/.config/clipsync/` with `chmod 600`. The relay gets each group's token
+> only, never the E2E key. Tokens cross `ws://` in cleartext (TLS is not implemented),
+> so bind the relay to loopback or a private tailnet/trusted LAN only.
 
 ## 2. Config reference (TOML)
 
@@ -39,7 +48,7 @@ Only one daemon per set of ports; a leftover test daemon blocks the next run (Ct
 | `clipboard_backend` | `auto` (default) / `xclip` / `wayland` / `file` (test only, needs `clipboard_file`) |
 | `heartbeat`, `missed_pongs`, `probe_timeout`, `debounce` | Failover tuning, defaults 10 / 3 / 2 / 30 |
 | `allow_insecure` | Loopback/private tests only |
-| `repeat_suppression` | `exact` (default) / `memory` / `off` (`03` section 4; on `feat/recopy-dedupe`) |
+| `repeat_suppression` | `exact` (default) / `memory` / `off` (`03` section 4) |
 | `ignore_next_window` | Seconds an `ignore-next` stays armed, default 3.0 |
 | `memory_size` | Items remembered in `memory` mode, default 1000 |
 
@@ -127,8 +136,8 @@ One relay serves several groups; each has its own id, token and key (your group 
 
 | Suite | Command | Last known result |
 |---|---|---|
-| Python, env A (Python 3.12) | `python3 -m pytest` from the repo root | 636 passed x3 (2026-12-07, daemon running) |
-| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same, inside the 3.13 venv with `PYTHONPATH` unset (the ROS path breaks pytest) | 630 passed, 6 skipped (B17, no Pillow) x3 (2026-12-07, daemon running) |
+| Python, env A (Python 3.12, websockets 10.4, Pillow) | `env -u PYTHONPATH .venv-3.12/bin/python -m pytest -q` from the repo root | 755 passed x3 (2026-12-24 gate); 755 passed (2026-12-30 cleanup run, `cleanup/2026-12`) |
+| Python, env B (box-like, 3.13.17, websockets 15.0.1, no Pillow) | same with `.venv-3.13` (`PYTHONPATH` unset: the ROS path breaks pytest) | 745 passed, 10 skipped (no Pillow) x3 (2026-12-24 gate); same on 2026-12-30 |
 | Acceptance S1 to S14 | `tests/acceptance/` (part of the above; marker `exploratory` is outside the frozen gate) | Pass; A7 partition is a load flake (B11) |
 | Kotlin | `./android/gradlew -p android testDebugUnitTest` | 204 tests: 202 passed, 2 skipped (2026-12-24, JDK 21). Older: 112 tests: 110 passed, 2 skipped (2026-12-07; before that 107/105/2 in the 2026-12-06 launch-fix run, `feat/embedded-helper`; was 94/92/2 before it; skips: InteropTest needs its script, PairingTest's real-adb case needs `scripts/adb_pair_check.sh`). Needs `ANDROID_HOME` (`~/Android/Sdk`) if there is no `android/local.properties`. Same on `main` after the merge (2026-12-07) |
 | Real `adb pair` vs our pairing code | `scripts/adb_pair_check.sh` | Paired; wrong code refused (2026-12-06, platform-tools 34.0.4). Sandbox adb server on port 5299, nothing touches the phone |
@@ -137,7 +146,11 @@ One relay serves several groups; each has its own id, token and key (your group 
 | LAN discovery only | `python3 scripts/lan_check.py` | Needs a real LAN |
 | xclip manual | `docs/xclip-manual-checklist.md` | Manual, on the real session |
 
-The 3.13 venv from earlier runs is under `/tmp/w11c-sandbox.*/venv313`; `/tmp` can be cleared by a reboot, so a CC run may need to recreate it (pip: `websockets==15.0.1`, `cryptography`, `pytest`).
+The two venvs live in the repo folder and are gitignored (`.venv-*/`). To make them (2026-12-30, with `uv`):
+`uv venv -p /usr/bin/python3.12 .venv-3.12 && uv pip install -p .venv-3.12/bin/python websockets==10.4 cryptography pillow python-xlib pytest`
+and `uv venv -p 3.13.17 .venv-3.13 && uv pip install -p .venv-3.13/bin/python websockets==15.0.1 cryptography pytest`.
+The Kotlin build needs `android/app/libs/tsbridge.aar` (built by `scripts/build_tsbridge.sh`, needs Go; gitignored):
+copy it from another checkout if this one has none.
 
 ### Gates (a branch is "done" only when)
 
@@ -148,6 +161,33 @@ The 3.13 venv from earlier runs is under `/tmp/w11c-sandbox.*/venv313`; `/tmp` c
 5. STATUS.md and `docs/project/` updated in the same branch.
 
 Flake rule: first prove it is timing (run the file alone many times, then under load), then fix the **test's** timing only. Never loosen product behaviour to make a test pass.
+
+### Running in a ROS-sourced shell
+
+The suite also passes with a ROS 2 Jazzy environment sourced. ROS auto-loads the
+`launch_testing` pytest plugin, which imports `launch.logging` and installs
+`LaunchLogger` as the global logger class; that class sets `propagate = False` on
+every logger created after it loads. As a result, pytest's `caplog` fixture sees no
+records from those loggers. The suite therefore does not rely on `caplog` for
+logging assertions (the forced-hub check attaches a handler directly to the
+`meshcore.election` logger). If a future test needs `caplog`, either run with
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` or disable both ROS plugins with
+`-p no:launch_testing -p no:launch_ros` (disabling only the first breaks the second,
+which needs its hooks).
+
+### What the test suite never touches
+
+- Tests never read or write the real clipboard; `WlClipboardBackend` is implemented
+  but only driven through canned `CommandRunner` fakes, never through `wl-paste`/
+  `wl-copy`.
+- The deployment smoke starts real daemon processes but selects the opt-in `file`
+  clipboard backend by config; the default stays Wayland, and old configs never
+  select the file backend.
+- Relay/daemon tests bind loopback-only ephemeral ports; no external network calls,
+  real credentials, or system changes are used.
+- `FileTransport` is a test fake; do not treat it as a production transport.
+- The test suite never runs `systemctl` (the units in `deploy/` are installed by hand on
+  the box and the laptop, see `deploy/README.md`).
 
 ## 6. Logs and diagnosis
 
@@ -166,7 +206,7 @@ Flake rule: first prove it is timing (run the file alone many times, then under 
 
 Logging never contains clip content. Keep it that way (see `13-agent-rules.md`).
 
-## 7. Control socket and `clipsync` CLI (on `feat/recopy-dedupe`)
+## 7. Control socket and `clipsync` CLI
 
 ```bash
 python3 -m clipsync.cli ignore-next   # do not sync the next clipboard change (3 s)
@@ -188,4 +228,126 @@ python3 -m clipsync.cli send          # send the current clipboard now
   between your own devices.
 * Log lines, content-free: `ignore-next armed`, `clipboard change not sent: <reason>`,
   `send requested: <result>`.
-* Until the branch is merged these do not exist on the other branches.
+
+## 8. Offline use: several addresses, LAN discovery, hotspot
+
+Phase 2b adds two independent mechanisms:
+
+- **Several addresses per peer** (`addresses`) tried in the fixed order
+  `tailnet`, `lan`, `hotspot`, `static`, with the last working `host:port`
+  remembered in `state_dir` (default `$XDG_STATE_HOME/meshcore`, usually
+  `~/.local/state/meshcore`). A dead address costs at most its short timeout.
+- **Opt-in LAN discovery** (`discovery = true`, default **off**) using a stdlib UDP
+  beacon on `discovery_port` (default 48766). It only fills in a `lan` address for a
+  device id already listed in static `peers`; it never adds devices or changes the
+  hub election. Beacons are HMAC-authenticated with the group token.
+
+If the hub port (TCP) is already taken, the daemon and `clipsync-relay` print one
+line naming the port and the holder and exit with code **3** (the `deploy/` units do
+not restart on it). If only the discovery port (UDP) is taken, the daemon logs one
+warning and runs **without LAN discovery**; the hub still works over its TCP port and
+the configured (for example Tailscale) addresses. `scripts/lan_check.py`, which only
+tests discovery, still fails with exit 1. Two clipsync instances of the same user may
+share the discovery port.
+
+Daemon exit codes: 0 clean stop, 1 transport or startup error, 2 config or
+command-line error, 3 listen port already in use.
+
+A member config for a hotspot (no internet, no Tailscale) can look like this:
+
+```toml
+device_id = "laptop"
+name = "Laptop"
+group_id = "family"
+token = "<long random token>"
+e2e_key_file = "family.key"      # required for any non-loopback address
+bind = "0.0.0.0"
+port = 48765                      # TCP hub port
+discovery = true
+discovery_port = 48766            # UDP; default UDP discovery port
+# state_dir = "~/.local/state/meshcore"   # default
+
+[[peers]]
+device_id = "phone"
+name = "Phone"
+address = "100.64.0.2:48765"      # optional old tailnet fallback
+addresses = [
+  { kind = "lan", host = "192.168.1.23", port = 48765 },
+]
+```
+
+### Hotspot procedure (two machines, no internet)
+
+1. On the phone: turn **mobile data off**, then enable the **hotspot**.
+2. Connect the laptop to that hotspot. Do not connect the phone to anything else.
+3. On both devices run meshcore/clipsync with the **same group** (`group_id` and
+   `token`; the same `e2e_key` too if any address is non-loopback) and
+   `discovery = true`. Their old `tailnet`/`static` addresses may be dead; discovery
+   supplies the current LAN IP.
+4. Wait about 10 s, then confirm the peers see each other and a clipboard sync
+   arrives. To test a hub failover, stop the hub, wait for the debounce, and sync
+   again.
+
+### Discovery-only check (`scripts/lan_check.py`, stdlib only)
+
+This checks the discovery leg without meshcore/clipsync running. Run one command on
+each machine, with the same group and token:
+
+```bash
+# machine A
+python3 scripts/lan_check.py listen --group family --token '<group token>'
+
+# machine B
+python3 scripts/lan_check.py probe  --group family --token '<group token>'
+```
+
+Both sides send their own authenticated beacons and listen. Each prints every beacon
+heard (source IP, device id, group, port) and the measured time to first sighting;
+after 20 s (`--duration`) each prints `PASS` (heard at least one valid beacon from the
+other device) or `FAIL`, and exits 0/1. Add `--port 48766` if you changed
+`discovery_port`, and `--hub-port 48765` to control the advertised WebSocket port.
+
+**Expected result:** within a second or two each side prints the other's source IP and
+`PASS` after 20 s. A `FAIL` with no beacons means broadcast/multicast is blocked or the
+two devices are on different networks; a `FAIL` with only your own beacons means the
+other side's traffic does not reach you.
+
+**Report a failure with:** both commands and their complete output, the operating
+systems, whether the network is a hotspot/public Wi-Fi/home LAN, whether the hotspot
+has "client isolation" enabled, `ip addr` / `ip route` on both machines, and whether
+`discovery_port` is free (UDP).
+
+**Limits (what this cannot fix):** public Wi-Fi and airports often enable client
+isolation, which blocks broadcast and multicast (and often direct peer traffic);
+a hotspot works only if it does not isolate its clients. Two devices on different
+networks with no internet cannot reach each other — no discovery can bridge that.
+mDNS/Bonjour-style names are also out of scope; this is a small authenticated UDP
+beacon, not a naming service. Discovery is unencrypted metadata: anyone on the same
+L2 sees the group id, device id and WebSocket port, but cannot read or forge a valid
+beacon without the group token, and replay is limited to the 30 s timestamp window.
+Within that window a captured beacon can be replayed from another source IP and move
+an already-known peer's address (a redirect/DoS), though the attacker still cannot
+complete the authenticated WebSocket handshake without the token. Every 5 s each
+member sends a few small broadcast/multicast datagrams; on a large noisy network this
+is a small but non-zero broadcast load.
+
+## 9. Manual real-clipboard check (owner only)
+
+The automated smoke (`scripts/smoke_two_processes.py`) never touches Wayland. To exercise the real clipboard, run
+the relay and the member in two terminals with the configs from section 1, then copy
+text in a scratch session:
+
+```bash
+# terminal 1: relay
+python3 -m clipsync.daemon --config ~/.config/clipsync/relay.toml
+# terminal 2: laptop member
+python3 -m clipsync.daemon --config ~/.config/clipsync/member-laptop.toml
+```
+
+> **Warning:** this reads and writes your real clipboard. Use non-sensitive content in
+> a scratch session, and do not run it while secrets may be copied. The GNOME/Wayland
+> caveat (background reads may fail or return stale offers) still applies.
+
+A second member needs its own config with a distinct `device_id` and `port`, the same
+group token/key, and each other listed under `[[peers]]`. The phone placeholder is
+not a working client yet.
