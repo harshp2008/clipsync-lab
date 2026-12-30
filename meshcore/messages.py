@@ -26,6 +26,19 @@ CONTROL_ACK_READY = "ack_ready"
 CONTROL_CLIP_HELD = "clip_held"
 CONTROL_CLIP_ACK = "clip_ack"
 ACK_VERSION = 1  # the highest version spoken here; the range is 1 to this
+# Early signal for a value on its way (docs/design/incoming-status-feed.md, meshcore.coming),
+# opt-in like the two above. Generic names: no clipboard words on the wire.
+CONTROL_COMING_SUB = "coming_sub"
+CONTROL_COMING_READY = "coming_ready"
+CONTROL_STATE_COMING = "state_coming"
+CONTROL_STATE_DROPPED = "state_dropped"
+COMING_VERSION = 1
+COMING_TYPES = (
+    CONTROL_COMING_SUB,
+    CONTROL_COMING_READY,
+    CONTROL_STATE_COMING,
+    CONTROL_STATE_DROPPED,
+)
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
 STATE_MAGIC = b"\x00mc2s\x00"
@@ -325,6 +338,8 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
         return (msg_type, dict(data))
     if msg_type in (CONTROL_ACK_SUB, CONTROL_ACK_READY, CONTROL_CLIP_HELD, CONTROL_CLIP_ACK):
         return (msg_type, dict(data))  # meshcore.delivery validates the fields
+    if msg_type in COMING_TYPES:
+        return (msg_type, dict(data))  # meshcore.coming validates the fields
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")
 
