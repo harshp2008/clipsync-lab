@@ -36,7 +36,7 @@ checks; clear test clips from Samsung Keyboard history on the tablet; check the 
 **Bugs:** B68 fixed; B53 (Android) and B67 built and checked; B69 new (home network, not clipsync); B11, B47 likely fixed;
 B49, B57, Win11Clip B59 open.
 
-## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`, not pushed, not merged, not installed)
+## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`; at the time not pushed, not merged, not installed. Since 2026-12-24: pushed, merged into `main`, installed with `main`)
 
 * Revert point: tag `pre-timing-bugs-2026-12-23` (= `a69a2ce`).
 * B53: after a 15 s network drop a clip arrives in 0.6 s (was 11.5). B58: it was the laptop's own check of the box.
