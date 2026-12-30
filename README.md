@@ -110,7 +110,8 @@ It reads and writes the real clipboard: use non-sensitive text.
 ## Branches
 
 `main` holds everything merged. Each run works on its own branch, and its record says whether it was merged, pushed
-and installed; open PRs: `gh pr list`. `feat/embedded-tailscale` is a spike branch that stays unmerged.
+and installed; open PRs: `gh pr list`. The built-in Tailscale spike branch `feat/embedded-tailscale` is kept as it
+is (its commits reached `main` through `fix/image-sync-and-ui`).
 
 ## Licence
 
