@@ -155,5 +155,3 @@ updates about every 2 days, so additions must be very light.
 ## 10. The review's nice-to-haves (N1 to N7)
 
 See `docs/experiments/2026-12-18-image-sync-review.md`, section "Nice to have".
-Done 2026-12-30 (`docs/experiments/2026-12-30-shizuku-mode.md`): material3 1.5.0, `MaterialExpressiveTheme` with the
-green scheme, and the main screen's helper setting. The rest of the main screen is still platform Views.
