@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import pytest
 
 from meshcore.config import (
@@ -20,7 +19,6 @@ from meshcore.messages import (
     decode_control,
     decode_leaving,
     decode_roster,
-    encode_hello,
     encode_hello_message,
     encode_leaving,
     encode_roster,
