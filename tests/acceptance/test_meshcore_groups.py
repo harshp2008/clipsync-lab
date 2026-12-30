@@ -899,6 +899,7 @@ def test_g7_dependency_allowlist() -> None:
         "node.py",
         "status.py",  # 2026-12-06: known-device roster, stdlib only (feat/status-routing)
         "delivery.py",  # 2026-12-08: delivery acks, stdlib only (feat/ordering-and-acks)
+        "coming.py",  # 2026-12-30: early signal, stdlib only (feat/incoming-signal)
     }
     for path in files:
         roots = _import_roots(path.read_text(encoding="utf-8"), str(path))
