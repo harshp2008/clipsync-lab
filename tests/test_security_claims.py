@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -146,3 +148,33 @@ def test_debug_screens_answer_only_adb() -> None:
     for element in debug:
         assert element.get(ANDROID + "permission") == "android.permission.DUMP", element.get(ANDROID + "name")
     assert not any("Debug" in e.get(ANDROID + "name", "") for e in components("main/AndroidManifest.xml"))
+
+
+# -- the box installer ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        ('bind = "0.0.0.0"\n', "cleartext"),
+        ('bind = "100.64.0.1"\ne2e_key = "x"\n', "must not contain an e2e_key"),
+    ],
+)
+def test_the_box_installer_refuses_a_hub_on_every_address_or_with_a_key(
+    tmp_path: Path, line: str, why: str
+) -> None:
+    """A dry run that stops at the first checks: it changes nothing and needs no root."""
+    # The installer only asks that the bundle files exist before it reads the config.
+    for name in ("clipsync/daemon.py", "meshcore/node.py", "clipsync-relay.service",
+                 "wait_for_address.py", "nft_rule.py"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("", encoding="utf-8")
+    shutil.copy(ROOT / "deploy/box/install.sh", tmp_path / "install.sh")
+    (tmp_path / "relay.toml").write_text(line + "port = 48765\n", encoding="utf-8")
+
+    done = subprocess.run(
+        ["bash", str(tmp_path / "install.sh")], capture_output=True, text=True, timeout=30
+    )
+
+    assert done.returncode == 1
+    assert why in done.stderr
