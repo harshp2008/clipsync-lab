@@ -17,6 +17,17 @@ Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
 
 **To do:** phone check on this build (phone was not on USB); clear `CLIPSYNC-TEST-` clips. **Bugs:** none new.
 
+## DONE (2026-12-30, Android helper mode, B71; `2026-12-30-shizuku-mode.md`, branch `clipsync-shizuku-mode`, draft PR, not merged, not installed)
+
+* B71 fixed: the helper mode is decided once at app start and stored; only the user changes it. A phone the bug had
+  moved goes back to the built-in helper on update (when it has no Shizuku app, or had set up the built-in helper).
+* The setting is now Material 3 Expressive in UScreen Pro's green, which also themes the helper wizard, Tailscale and
+  Diagnostics screens (backlog 11, audit gaps G1, G2, G3, G14).
+* Android toolchain: AGP 9.3.3, Gradle 9.5.1, Kotlin 2.2.21, Material 3 1.5.0, compileSdk 37.1 (needs that SDK platform).
+* Kotlin 220 tests, 0 failed, 2 skipped. Emulator: `scripts/android_helper_mode_check.py`, 18 passed.
+
+**To do:** merge and install; a look at the setting on the phone and the tablet.
+
 ## DONE (2026-12-24, startup clipboard, failback, tablet; `2026-12-24-startup-failback-tablet.md`, branch `fix/startup-failback-2026-12-23`)
 
 * Revert point: tag `pre-startup-failback-2026-12-23` (= `e3f967b`).

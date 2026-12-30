@@ -35,6 +35,13 @@ scripts/build_tsbridge.sh
 
 APK: `android/app/build/outputs/apk/debug/app-debug.apk`
 
+## Helper mode check on an emulator
+
+`python3 scripts/android_helper_mode_check.py android/app/build/outputs/apk/debug/app-debug.apk --serial emulator-5554`
+checks that the phone-to-laptop helper mode changes only when picked (B71): a fresh install, saving, switching both
+ways, restarts; with `--old-apk` also the update from a build before the fix. It uninstalls the app, so it refuses
+anything but an emulator.
+
 ## Interop check against the Python hub (loopback, throwaway secrets, fake clipboard)
 
 ```bash
