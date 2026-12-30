@@ -150,8 +150,17 @@ data class StateVersion(val wallMs: Long, val counter: Long, val author: String)
     }
 }
 
-/** magic | u32 BE header length | header JSON | body (the Fernet token). */
-class StateFrame(val key: String, val version: StateVersion, val body: ByteArray) {
+/**
+ * magic | u32 BE header length | header JSON | body (the Fernet token). [mime] (optional) is the
+ * content type in the clear header, as laptops send it: the hub shows it in flow events and the
+ * early signal ([Coming]) tells receivers that an image is on its way. Never content.
+ */
+class StateFrame(
+    val key: String,
+    val version: StateVersion,
+    val body: ByteArray,
+    val mime: String? = null,
+) {
     fun encode(): ByteArray {
         val header = JsonObject()
         header.addProperty("author", version.author)
@@ -160,6 +169,7 @@ class StateFrame(val key: String, val version: StateVersion, val body: ByteArray
             add(JsonPrimitive(version.counter))
         })
         header.addProperty("key", key)
+        if (mime != null) header.addProperty("mime", mime)
         header.addProperty("v", 1)
         val bytes = gson.toJson(header).toByteArray(Charsets.UTF_8)
         if (bytes.size > Limits.MAX_STATE_HEADER_BYTES) throw WireException("header too large")
@@ -189,7 +199,8 @@ class StateFrame(val key: String, val version: StateVersion, val body: ByteArray
             val wall = hlc[0].asLong
             val counter = hlc[1].asLong
             if (author.isEmpty() || hlc.size() != 2 || wall < 0 || counter < 0) throw WireException("bad version")
-            StateFrame(key, StateVersion(wall, counter, author), raw.copyOfRange(start + length, raw.size))
+            val mime = header.get("mime")?.takeIf { it.isJsonPrimitive }?.asString
+            StateFrame(key, StateVersion(wall, counter, author), raw.copyOfRange(start + length, raw.size), mime)
         } catch (e: WireException) {
             throw e
         } catch (e: Exception) {

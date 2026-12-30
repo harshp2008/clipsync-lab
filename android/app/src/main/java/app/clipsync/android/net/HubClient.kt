@@ -6,6 +6,7 @@ import app.clipsync.android.wire.DataEnvelope
 import app.clipsync.android.wire.FernetException
 import app.clipsync.android.wire.Acks
 import app.clipsync.android.wire.ClipPayload
+import app.clipsync.android.wire.Coming
 import app.clipsync.android.wire.Control
 import app.clipsync.android.wire.DeliveryTracker
 import app.clipsync.android.wire.Fernet
@@ -78,6 +79,8 @@ class HubClient(
     private val delivery = DeliveryTracker({ System.nanoTime() / 1_000_000 })
     private var deliveryTimer: ScheduledFuture<*>? = null
     private var hubAcks = false
+    /** The hub of this connection answered `coming_sub`: announce each upload (see [Coming]). */
+    private var hubComing = false
 
     /** Our own clip still waiting for a confirmation, or null. */
     val unconfirmed: StateVersion?
@@ -115,6 +118,8 @@ class HubClient(
             // Only for a frame that really goes out, so no device waits for an image that never comes.
             if (acks && payload != null) announce(payload)
             delivery.sent(version)
+            // The early signal: same socket, just before the frame, so the hub has it first.
+            if (hubComing) Coming.announce(frame)?.let { socket?.send(it) }
             socket?.send(frame.toByteString())
             if (hubAcks) watchDelivery()
         }
@@ -193,6 +198,11 @@ class HubClient(
             is AckEvent.Held -> delivery.held(event.id, event.waiting)
             is AckEvent.Ack -> delivery.acked(event.id, event.from)
         }
+    }
+
+    @Synchronized
+    private fun comingReady(ws: WebSocket) {
+        if (ws === socket) hubComing = true
     }
 
     @Synchronized
@@ -287,9 +297,12 @@ class HubClient(
         // forwards state to one that announced state_sync.
         ws.send(Control.hello(config.deviceId, config.name, config.groupId, config.kind))
         hubAcks = false
+        hubComing = false
         delivery.connected()
         // Before state_sync, so the answer comes before the hub's stored clip does.
         if (acks) ws.send(Acks.SUB)
+        // An old hub ignores it and never says coming_ready: then nothing is announced.
+        ws.send(Coming.SUB)
         ws.send(Control.STATE_SYNC)
         state.pendingFrame()?.let {
             delivery.sent(StateFrame.decode(it).version)
@@ -330,6 +343,8 @@ class HubClient(
             if (text == Control.LEAVING) {
                 webSocket.close(1000, null)
                 dropped(webSocket, "hub leaving")
+            } else if (Coming.isReady(text)) {
+                comingReady(webSocket)
             } else {
                 Acks.parse(text)?.let { hubSaid(webSocket, it) }
             }
