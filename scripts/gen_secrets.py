@@ -34,6 +34,7 @@ def generate() -> tuple[str, str]:
 
 
 def render(token: str, key: str) -> str:
+    """The secrets file text for a token and key."""
     return (
         "# clipsync group secrets -- generated locally, keep out of git\n"
         "# mode 0600; the relay gets the token only, never the e2e key\n"
@@ -55,6 +56,7 @@ def write_new_file(path: Path, text: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command line entry point."""
     parser = argparse.ArgumentParser(
         description="Print or write fresh clipsync group secrets (token + Fernet key).",
     )

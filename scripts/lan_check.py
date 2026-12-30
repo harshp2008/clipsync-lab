@@ -25,6 +25,7 @@ from meshcore.discovery import (
 
 
 def main() -> int:
+    """Command line entry point."""
     parser = argparse.ArgumentParser(
         description="Verify LAN UDP discovery between devices without internet."
     )

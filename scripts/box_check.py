@@ -48,6 +48,7 @@ async def join(url: str, token: str, group_id: str) -> None:
 
 
 async def check(url: str, token: str, group_id: str) -> int:
+    """Check that the hub accepts the token and refuses a wrong one; return the exit code."""
     try:
         await join(url, token, group_id)
     except Exception as exc:  # noqa: BLE001 - type only: a message could carry headers
@@ -64,6 +65,7 @@ async def check(url: str, token: str, group_id: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command line entry point."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--url", help="override ws://bind:port/ from the config")

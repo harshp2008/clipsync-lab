@@ -81,15 +81,18 @@ def stored_png(width: int, height: int) -> bytes:
 
 
 def b64(data: bytes) -> str:
+    """Standard base64 as text."""
     return base64.b64encode(data).decode("ascii")
 
 
 def fernet_token(plaintext: bytes, iv: bytes) -> str:
+    """A Fernet token with a fixed IV and time, so the vectors are reproducible."""
     # The public encrypt() picks a random IV; the vectors need a fixed one.
     return Fernet(TEST_KEY)._encrypt_from_parts(plaintext, TIMESTAMP, iv).decode("ascii")
 
 
 def fernet_cases() -> list[dict]:
+    """Fernet test cases."""
     plaintexts = [
         ("empty", b""),
         ("short", b"hello"),
@@ -116,6 +119,7 @@ def fernet_cases() -> list[dict]:
 
 
 def messages() -> list[tuple[str, ClipMessage]]:
+    """The clip messages the vectors are built from."""
     payloads = [
         ("text_ascii", text_payload("probe-123")),
         ("text_unicode_and_escapes", text_payload('line1\nline2\t"q" \\ <a&b> \x01 नमस्ते \U0001f4cb')),
@@ -138,6 +142,7 @@ def messages() -> list[tuple[str, ClipMessage]]:
 
 
 def message_cases() -> list[dict]:
+    """Clip message frame test cases."""
     cases = []
     for name, msg in messages():
         payload = msg.payload
@@ -160,6 +165,7 @@ def message_cases() -> list[dict]:
 
 
 def state_cases() -> list[dict]:
+    """State channel frame test cases."""
     cases = []
     for index, (name, msg) in enumerate(messages()):
         iv = bytes([0xA0 + index]) * 16
@@ -228,6 +234,7 @@ def image_blob_cases() -> list[dict]:
 
 
 def beacon_case() -> dict:
+    """One LAN discovery beacon test case."""
     ts = 1796400000.123456
     datagram = encode_beacon(
         group="family-a", device_id="laptop", port=48767, ts=ts, token=TEST_TOKEN
@@ -242,6 +249,7 @@ def beacon_case() -> dict:
 
 
 def build() -> dict:
+    """The whole vector file as a dict."""
     versions = [
         StateVersion(5, 0, "b"),
         StateVersion(4, 9, "z"),
@@ -275,10 +283,12 @@ def build() -> dict:
 
 
 def render() -> str:
+    """The vector file as JSON text."""
     return json.dumps(build(), indent=2, ensure_ascii=True) + "\n"
 
 
 def main(argv: list[str]) -> int:
+    """Write the vector file, or with ``--check`` fail if it is out of date."""
     text = render()
     if "--check" in argv:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""

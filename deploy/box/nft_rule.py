@@ -86,6 +86,7 @@ def plan(text: str, port: int | str) -> tuple[str, str | None]:
 
 
 def main(argv: list[str]) -> int:
+    """Command line entry point (``nft_rule.py CONF PORT OUT``)."""
     if len(argv) != 3 or not argv[1].isdigit():
         print("usage: nft_rule.py CONF PORT OUT", file=sys.stderr)
         return 2
