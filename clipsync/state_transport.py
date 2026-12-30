@@ -77,6 +77,24 @@ class MeshStateTransport:
             except Exception:  # noqa: BLE001 - a notice must never break sync
                 pass
 
+    def on_incoming(self, listener: Callable[[dict[str, Any]], None]) -> None:
+        """Call ``listener(event)`` for the early signal of a clip on its way to this
+        device (meshcore.coming): ``{"event": "coming", "version", "wire_bytes", "mime",
+        "phase"}`` or ``{"event": "dropped", "version", "reason"}``. From the link thread
+        or the hub's loop; turns the early signal on for this node."""
+
+        def coming(key: str, version: StateVersion, wire_bytes: int, mime: str | None, phase: str) -> None:
+            if key == self._key:
+                listener({"event": "coming", "version": version, "wire_bytes": wire_bytes,
+                          "mime": mime, "phase": phase})
+
+        def dropped(key: str, version: StateVersion, reason: str) -> None:
+            if key == self._key:
+                listener({"event": "dropped", "version": version, "reason": reason})
+
+        self._node.on_state_coming(coming)
+        self._node.on_state_dropped(dropped)
+
     def on_announce(self, listener: Callable[[Announce, str | None], None]) -> None:
         """Call ``listener(info, sender_id)`` for each image announced to the group."""
         self._announce_listeners.append(listener)

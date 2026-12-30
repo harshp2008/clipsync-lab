@@ -43,6 +43,7 @@ from .clipboard import (
     WlClipboardBackend,
     XclipClipboardBackend,
     backend_unavailable_reason,
+    is_local_file_list,
     resolve_clipboard_backend,
 )
 from .config import ConfigError, DaemonConfig, ensure_no_placeholders, load_config
@@ -58,6 +59,7 @@ from .control import (
 from .crypto import Codec, FernetCodec
 from .engine import SyncEngine, SyncStats
 from .imagefit import LEGACY_IMAGE_BYTES, MESH_IMAGE_BYTES
+from .incoming import FEED_VERSION as INCOMING_FEED_VERSION, IncomingFeed
 from .protocol import MAX_IMAGE_BYTES
 from .relay_transport import RelayTransport
 from .rules import DIRECTIONS, RULES_FILE, Rules, RulesError
@@ -159,6 +161,39 @@ def wait_or_stop(
     return False
 
 
+class _IncomingReports:
+    """What the engine tells about a received frame, turned into incoming-feed entries.
+
+    Only frames that know their clip version (the mesh transport's) make entries."""
+
+    def __init__(self, feed: IncomingFeed) -> None:
+        self._feed = feed
+
+    @staticmethod
+    def _version(frame: bytes) -> Any:
+        return getattr(frame, "version", None)
+
+    def writing(self, frame: bytes, payload: Any) -> None:
+        version = self._version(frame)
+        if version is None:
+            return
+        data = payload.data if payload.kind == "image" else (payload.text or "").encode("utf-8")
+        kind = payload.kind
+        if payload.mime == "text/uri-list" and is_local_file_list(data):
+            kind = "file"
+        self._feed.writing(version, payload.mime, len(data), kind=kind)
+
+    def arrived(self, frame: bytes, *, written: bool = True) -> None:
+        version = self._version(frame)
+        if version is not None:
+            self._feed.arrived(version, written=written)
+
+    def failed(self, frame: bytes, reason: str, *, create: bool = True) -> None:
+        version = self._version(frame)
+        if version is not None:
+            self._feed.failed(version, reason, create=create)
+
+
 class ClipboardDaemon:
     """Daemon running a :class:`SyncEngine` over a clipboard backend and transport."""
 
@@ -210,6 +245,11 @@ class ClipboardDaemon:
         if self._node is not None:
             self._node.on_status(self._on_node_status)
         self._last_hub_key: tuple[Any, ...] | None = None
+        # Clips on their way here, for placeholders (docs/design/incoming-status-feed.md).
+        self.incoming = IncomingFeed(self.feed.publish, sender_info=self._sender_info)
+        on_incoming = getattr(transport, "on_incoming", None)
+        if on_incoming is not None:
+            on_incoming(self._on_incoming)
         self._engine = SyncEngine(
             device_id=config.device_id,
             clipboard=clipboard,
@@ -222,6 +262,7 @@ class ClipboardDaemon:
             known_ids=self._known_ids,
             notices=notices,
             display_name=config.name or config.device_id,
+            incoming=_IncomingReports(self.incoming),
         )
         # 2026-12-18: an announced image starts the 'Syncing image...' timer, unless
         # this device would drop it anyway (paused, or receiving from it is off).
@@ -284,6 +325,7 @@ class ClipboardDaemon:
     def poll_once(self) -> SyncStats:
         """Execute a single sync iteration and return stats."""
         self._tick_status()
+        self.incoming.tick()
         with self._engine_lock:
             return self._engine.poll_once()
 
@@ -333,7 +375,33 @@ class ClipboardDaemon:
             "hub": view["hub"],
             "devices": decorate_devices(view["devices"], self.rules, cfg.device_id),
             "rules": self.rules.snapshot(),
+            "features": {"incoming": INCOMING_FEED_VERSION},
+            "session": self.incoming.session,
+            "incoming": self.incoming.snapshot(),
         }
+
+    def _sender_info(self, device_id: str) -> dict[str, Any]:
+        """Name, kind and colour of a device, from the remembered roster."""
+        node = self._node
+        known = node.known_devices if node is not None else None
+        device = known.get(device_id) if known is not None else None
+        if device is None:
+            return {}
+        return {"name": device.name, "kind": device.kind, "color": device.color}
+
+    def _on_incoming(self, event: dict[str, Any]) -> None:
+        """The early signal from the mesh. Dropped here, like the clip itself, while paused,
+        for a sender whose receiving is off, and for this device's own clips (rule 5)."""
+        version = event.get("version")
+        author = getattr(version, "author", None)
+        if author is None or author == self._config.device_id:
+            return
+        if self.rules.paused or not self.rules.receive_allowed(author):
+            return
+        if event.get("event") == "coming":
+            self.incoming.coming(version, event.get("wire_bytes"), event.get("mime"), event.get("phase"))
+        elif event.get("event") == "dropped":
+            self.incoming.failed(version, str(event.get("reason")), create=False)
 
     def open_subscription(self):
         """A ``subscribe`` stream: the snapshot first, then events as they happen."""
