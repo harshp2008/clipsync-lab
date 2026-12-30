@@ -3,6 +3,7 @@ package app.clipsync.android.clip
 /** What one ClipData item holds, copied out so the choice can be unit tested. */
 data class ItemInfo(val text: CharSequence?, val html: String?, val uri: String?)
 
+/** What to read from a clip item: a content URI or plain text. */
 sealed class Candidate {
     /** A content URI to read. [hint] is an image type named by the clip description. */
     data class Stream(val uri: String, val hint: String?, val fromHtml: Boolean) : Candidate()
@@ -22,6 +23,7 @@ sealed class Candidate {
 object ClipPick {
     private val IMG_SRC = Regex("""<img\b[^>]*?\bsrc\s*=\s*(["'])(content://[^"']+)\1""", RegexOption.IGNORE_CASE)
 
+    /** What to try, in order, for a clip with these types and items. */
     fun candidates(types: List<String>, items: List<ItemInfo>): List<Candidate> {
         val hint = types.map { it.lowercase() }.firstOrNull { BlobTypes.isImage(it) && it != "image/*" }
         val out = mutableListOf<Candidate>()
@@ -39,6 +41,7 @@ object ClipPick {
         return out
     }
 
+    /** The `src` URLs of the images in an HTML fragment. */
     fun htmlImageSources(html: String): List<String> =
         IMG_SRC.findAll(html).map { it.groupValues[2].replace("&amp;", "&") }.toList()
 

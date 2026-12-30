@@ -33,7 +33,6 @@ import time
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIRST_TEXT_TIMEOUT = 15.0
-ELECTION_TIMEOUT = 20.0
 POST_FAILOVER_TEXT_TIMEOUT = 15.0
 STOP_GRACE = 5.0
 POLL = 0.02
@@ -42,6 +41,7 @@ STARTED = time.monotonic()
 
 
 def log(message: str) -> None:
+    """Print a line with the time since the start."""
     print(f"[{time.monotonic() - STARTED:6.2f}s] {message}", flush=True)
 
 
@@ -71,17 +71,20 @@ def free_port() -> int:
 
 
 def toml_str(value: object) -> str:
+    """A value as a TOML basic string."""
     # JSON string escaping is a valid TOML basic-string for these values.
     return json.dumps(str(value))
 
 
 def atomic_write_text(path: Path, text: str) -> None:
+    """Write a file through a temporary file and a rename."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
 def read_text(path: Path) -> str:
+    """A file's text, or an empty string if it is missing or not UTF-8 yet."""
     try:
         return path.read_text(encoding="utf-8")
     except (FileNotFoundError, UnicodeDecodeError):
@@ -89,6 +92,7 @@ def read_text(path: Path) -> str:
 
 
 def wait_until(predicate, timeout: float, description: str) -> float | None:
+    """Poll ``predicate`` until it is true or ``timeout`` passes; the time it became true, or None."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -98,6 +102,7 @@ def wait_until(predicate, timeout: float, description: str) -> float | None:
 
 
 class Child:
+    """One started daemon process with its log file."""
     def __init__(self, name: str, proc: subprocess.Popen, log_path: Path, handle) -> None:
         self.name = name
         self.proc = proc
@@ -105,6 +110,7 @@ class Child:
         self.handle = handle
 
     def tail(self, lines: int = 200) -> str:
+        """The last lines of the child's log."""
         try:
             text = self.log_path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -113,6 +119,7 @@ class Child:
 
 
 def start_child(name: str, config: Path, log_dir: Path, env: dict[str, str]) -> Child:
+    """Start ``python -m clipsync.daemon`` with this config, logging to its own file."""
     log_path = log_dir / f"{name}.log"
     handle = open(log_path, "wb")  # noqa: SIM115 - kept open for the child's lifetime
     proc = subprocess.Popen(
@@ -129,6 +136,7 @@ def start_child(name: str, config: Path, log_dir: Path, env: dict[str, str]) -> 
 
 
 def stop_child(child: Child, *, grace: float = STOP_GRACE) -> None:
+    """Stop a child: SIGTERM, then SIGKILL after ``grace`` seconds."""
     proc = child.proc
     if proc.poll() is None:
         try:
@@ -155,10 +163,12 @@ def stop_child(child: Child, *, grace: float = STOP_GRACE) -> None:
 
 
 def child_alive(child: Child) -> bool:
+    """True while the child process runs."""
     return child.proc.poll() is None
 
 
 def relay_toml(group: str, token: str, port: int, state_dir: Path) -> str:
+    """TOML text of the relay's config."""
     return f"""\
 device_id = {toml_str("smoke-relay")}
 name = {toml_str("Smoke Relay")}
@@ -189,6 +199,7 @@ def member_toml(
     clipboard_file: Path,
     state_dir: Path,
 ) -> str:
+    """TOML text of one member's config (file clipboard, the other member as its peer)."""
     return f"""\
 device_id = {toml_str(device_id)}
 name = {toml_str(name)}
@@ -248,6 +259,7 @@ def child_env(workdir: Path) -> dict[str, str]:
 
 
 def run_smoke(workdir: Path) -> None:
+    """The whole smoke: first text, relay kill, re-election, text after failover. Raises on failure."""
     env = child_env(workdir)
     state_dir = workdir / "state"
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -389,6 +401,7 @@ def run_smoke(workdir: Path) -> None:
 
 
 def main() -> int:
+    """Run the smoke in a temporary folder; exit code 0 means PASS."""
     with tempfile.TemporaryDirectory(prefix="clipsync-smoke-") as tmpdir:
         run_smoke(Path(tmpdir))
     return 0

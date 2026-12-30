@@ -124,8 +124,10 @@ object Ed25519 {
     val M: Point = decode(hex("5ada7e4bf6ddd9adb6626d32131c6b5c51a1e347a3478f53cfcf441b88eed12e"))!!
     val N: Point = decode(hex("10e3df0ae37d8e7a99b5fe74b44672103dbddcbd06af680d71329a11693bc778"))!!
 
+    /** A point from affine coordinates. */
     fun affine(x: BigInteger, y: BigInteger) = Point(x, y, BigInteger.ONE, x.multiply(y).mod(P))
 
+    /** Point addition. */
     fun add(a: Point, b: Point): Point {
         val aa = a.y.subtract(a.x).multiply(b.y.subtract(b.x)).mod(P)
         val bb = a.y.add(a.x).multiply(b.y.add(b.x)).mod(P)
@@ -138,8 +140,10 @@ object Ed25519 {
         return Point(e.multiply(f).mod(P), g.multiply(h).mod(P), f.multiply(g).mod(P), e.multiply(h).mod(P))
     }
 
+    /** The point's negation. */
     fun negate(a: Point) = Point(P.subtract(a.x).mod(P), a.y, a.z, P.subtract(a.t).mod(P))
 
+    /** Scalar multiplication. */
     fun multiply(point: Point, scalar: BigInteger): Point {
         require(scalar.signum() >= 0)
         var result = IDENTITY
@@ -150,8 +154,10 @@ object Ed25519 {
         return result
     }
 
+    /** Scalar multiplication of the base point. */
     fun multiplyBase(scalar: BigInteger) = multiply(BASE, scalar)
 
+    /** The point's 32-byte compressed encoding. */
     fun encode(point: Point): ByteArray {
         val zi = point.z.modInverse(P)
         val x = point.x.multiply(zi).mod(P)
@@ -191,8 +197,10 @@ object Ed25519 {
         return x
     }
 
+    /** An unsigned number from little-endian bytes. */
     fun fromLittleEndian(bytes: ByteArray): BigInteger = BigInteger(1, bytes.reversedArray())
 
+    /** [value] as [size] little-endian bytes. */
     fun toLittleEndian(value: BigInteger, size: Int): ByteArray {
         val big = value.toByteArray() // big-endian, maybe with a leading 0
         val out = ByteArray(size)

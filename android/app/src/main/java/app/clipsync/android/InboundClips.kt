@@ -39,12 +39,14 @@ class InboundClips(
         return ++generation
     }
 
+    /** The helper detached: hold new clips again until the next catch-up read. */
     @Synchronized
     fun helperGone() {
         current = false
         generation++
     }
 
+    /** A clip from the hub: apply it now, or hold it until the helper has read the clipboard. */
     @Synchronized
     fun received(clip: Incoming) {
         if (clip.payload == null) {

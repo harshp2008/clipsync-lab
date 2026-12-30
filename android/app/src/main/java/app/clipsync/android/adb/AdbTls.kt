@@ -13,6 +13,7 @@ import javax.net.ssl.X509ExtendedTrustManager
 
 /** Exports TLS keying material (RFC 5705). Android: `SSLSockets`; JVM tests: Conscrypt. */
 fun interface KeyingMaterial {
+    /** [length] bytes of keying material for [label] from the TLS session. */
     fun export(socket: SSLSocket, label: String, length: Int): ByteArray
 }
 
@@ -25,6 +26,7 @@ fun interface KeyingMaterial {
 object AdbTls {
     private const val ALIAS = "adb"
 
+    /** A TLS 1.3 context that presents [key] and accepts adbd's self-signed certificate. */
     fun context(key: AdbKey, provider: Provider? = null): SSLContext {
         val context = if (provider != null) SSLContext.getInstance("TLSv1.3", provider) else SSLContext.getInstance("TLSv1.3")
         context.init(arrayOf(OneKey(key)), arrayOf(TrustAll), null)

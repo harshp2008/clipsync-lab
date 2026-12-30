@@ -13,6 +13,7 @@ from typing import Sequence
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run a control command if argv names one, else the daemon; return the exit code."""
     args = list(sys.argv[1:] if argv is None else argv)
     from .control import COMMANDS, run_cli
 

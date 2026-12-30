@@ -91,6 +91,7 @@ object PairingProtocol {
         return plain
     }
 
+    /** Write one pairing packet: header, then payload. */
     fun writePacket(output: OutputStream, type: Int, payload: ByteArray) {
         val header = ByteArray(6)
         header[0] = HEADER_VERSION.toByte()
@@ -101,6 +102,7 @@ object PairingProtocol {
         output.flush()
     }
 
+    /** Read one pairing packet of [expectedType]; throw on anything else. */
     fun readPacket(input: DataInputStream, expectedType: Int): ByteArray {
         val header = ByteArray(6)
         input.readFully(header)
@@ -156,6 +158,7 @@ class PairingClient(
     private val tls: SSLContext,
     private val keyingMaterial: KeyingMaterial,
 ) {
+    /** Pair with adbd at [host]:[port] using the pairing [code] shown on the phone. */
     fun pair(host: String, port: Int, code: String, timeoutMs: Int = 15_000): PairingResult {
         val digits = code.filter { it.isDigit() }
         if (digits.isEmpty()) return PairingResult.WrongCode

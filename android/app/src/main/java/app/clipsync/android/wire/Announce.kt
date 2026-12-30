@@ -11,8 +11,10 @@ import com.google.gson.JsonParser
  * "Syncing image…" only when the image is still not there after [NOTICE_DELAY_MS].
  */
 data class Announce(val id: String, val mime: String, val size: Long, val name: String, val to: List<String>?) {
+    /** True if this announce is for [deviceId] (no `to` list means everyone). */
     fun addressedTo(deviceId: String) = to == null || deviceId in to
 
+    /** The announce as JSON bytes. */
     fun encode(): ByteArray {
         val o = JsonObject()
         o.addProperty("t", TYPE)
@@ -63,6 +65,7 @@ data class Announce(val id: String, val mime: String, val size: Long, val name: 
 object DataEnvelope {
     private val MAGIC = byteArrayOf(0, 'm'.code.toByte(), 'c'.code.toByte(), '2'.code.toByte(), 'd'.code.toByte(), 0)
 
+    /** True if [raw] starts with the data envelope magic. */
     fun isEnvelope(raw: ByteArray): Boolean =
         raw.size >= MAGIC.size + 4 && MAGIC.indices.all { raw[it] == MAGIC[it] }
 

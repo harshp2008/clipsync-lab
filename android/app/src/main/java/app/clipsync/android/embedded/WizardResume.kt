@@ -30,6 +30,7 @@ data class WizardFacts(
  * requirement is already met is skipped and one that is no longer met is shown again.
  */
 object WizardResume {
+    /** The first setup step that is not done, so the wizard resumes there. */
     fun firstUndone(savedStep: Int, f: WizardFacts): WizardStep {
         fun passed(s: WizardStep) = savedStep > s.ordinal
         for (s in WizardStep.values()) {
@@ -53,6 +54,7 @@ object WizardResume {
 /** What the main screen shows for the helper (text only; no styling here). */
 data class HelperMainUi(val status: String, val showSetupButton: Boolean)
 
+/** Decides the helper line on the main screen from the helper's state. */
 object HelperMainScreen {
     /**
      * [setupDone] only decides whether a first-time "Set up" button exists; "Re-run setup" always

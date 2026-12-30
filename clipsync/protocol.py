@@ -76,6 +76,7 @@ class UnsupportedMime(ValidationError):
 
 @dataclass(frozen=True, slots=True)
 class ClipPayload:
+    """One clip: text or image bytes plus its MIME type."""
     kind: Literal["text", "image"]
     mime: str
     text: str | None = None
@@ -125,6 +126,7 @@ class ClipPayload:
 
     @property
     def size_bytes(self) -> int:
+        """Size of the clip's content in bytes (UTF-8 for text)."""
         if self.kind == "text":
             assert self.text is not None
             return len(self.text.encode("utf-8"))
@@ -132,6 +134,7 @@ class ClipPayload:
         return len(self.data)
 
     def content_hash(self) -> str:
+        """SHA-256 over kind, MIME type and content: the clip's identity."""
         body = self.text.encode("utf-8") if self.kind == "text" else self.data
         assert body is not None
         prefix = (
@@ -144,6 +147,7 @@ class ClipPayload:
         return hashlib.sha256(prefix + body).hexdigest()
 
     def to_wire(self) -> dict[str, Any]:
+        """The payload as a JSON-ready dict (image bytes in base64)."""
         if self.kind == "text":
             return {
                 "kind": self.kind,
@@ -159,6 +163,7 @@ class ClipPayload:
 
     @classmethod
     def from_wire(cls, obj: Any) -> "ClipPayload":
+        """Build a payload from untrusted wire data; raise ValidationError if it is malformed."""
         if not isinstance(obj, Mapping):
             raise ValidationError("payload must be a Mapping")
         if "kind" not in obj:
@@ -215,6 +220,7 @@ class ClipPayload:
 
 @dataclass(frozen=True, slots=True)
 class ClipMessage:
+    """A clip with its sender, sequence number and wire metadata: one frame on the wire."""
     origin: str
     seq: int
     payload: ClipPayload
@@ -276,6 +282,7 @@ class ClipMessage:
         object.__setattr__(self, "content_hash", expected_hash)
 
     def to_wire(self) -> dict[str, Any]:
+        """The message as a JSON-ready dict."""
         return {
             "v": self.wire_version,
             "id": self.msg_id,
@@ -288,6 +295,7 @@ class ClipMessage:
 
     @classmethod
     def from_wire(cls, obj: Any) -> "ClipMessage":
+        """Build a message from untrusted wire data; raise ValidationError if it is malformed."""
         if not isinstance(obj, Mapping):
             raise ValidationError("obj must be a Mapping")
 
@@ -365,26 +373,31 @@ class ClipMessage:
 
 
 def text_payload(text: str, mime: str = "text/plain") -> ClipPayload:
+    """A text clip."""
     return ClipPayload(kind="text", mime=mime, text=text)
 
 
 def image_payload(data: bytes, mime: str) -> ClipPayload:
+    """An image clip."""
     return ClipPayload(kind="image", mime=mime, data=data)
 
 
 def canonical_json(obj: Mapping[str, Any]) -> bytes:
+    """Stable JSON bytes (sorted keys, no spaces) so equal messages encode equally."""
     return json.dumps(
         obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
 
 
 def encode_frame(msg: ClipMessage) -> bytes:
+    """Encode a message as one wire frame."""
     if not isinstance(msg, ClipMessage):
         raise ValidationError("msg must be a ClipMessage")
     return canonical_json(msg.to_wire())
 
 
 def decode_frame(frame: Any) -> ClipMessage:
+    """Decode and validate one untrusted wire frame."""
     if not isinstance(frame, (bytes, bytearray, memoryview)):
         raise ValidationError("frame must be bytes-like")
     raw = bytes(frame)

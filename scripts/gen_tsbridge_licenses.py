@@ -21,16 +21,19 @@ NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "PATENTS")
 
 
 def go(*args: str, **env: str) -> str:
+    """Run ``go`` in the tsbridge folder and return its output."""
     return subprocess.run(
         ["go", *args], cwd=BRIDGE, env={**os.environ, **env}, check=True, capture_output=True, text=True
     ).stdout
 
 
 def licence_files(folder: Path) -> list[Path]:
+    """The licence and notice files in a module folder."""
     return sorted(p for p in folder.iterdir() if p.is_file() and p.name.upper().startswith(NAMES))
 
 
 def main() -> int:
+    """Write the third-party licence file for the tsbridge Go modules."""
     tags = (BRIDGE / "build_tags.txt").read_text().strip()
     listing = go(
         "list", "-deps", "-tags", tags, "-f", "{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}{{end}}",

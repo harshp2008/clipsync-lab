@@ -153,6 +153,7 @@ def offered_types(
 
 
 def marker_bytes(native: str, data: bytes) -> bytes:
+    """The marker target's bytes (original MIME type and SHA-256) that tag our own clipboard write."""
     body = {"mime": native, "sha256": hashlib.sha256(data).hexdigest(), "v": 1}
     return json.dumps(body, sort_keys=True, separators=(",", ":")).encode("ascii")
 
@@ -260,6 +261,7 @@ class ImageOffer:
         )
 
     def targets(self) -> list[str]:
+        """The X targets offered for this image, in order."""
         extra = [] if self.native in self.image_types else [ORIGINAL_TARGET]
         return [*self.image_types, MARKER_TARGET, *extra]
 
@@ -284,7 +286,7 @@ class ImageOffer:
 
 # -- the X side (needs a display; not run by the test suite) ------------------
 def serve(offer: ImageOffer) -> int:  # pragma: no cover - needs a real X server
-    from Xlib import X, Xatom, display, error
+    from Xlib import X, Xatom, display
     from Xlib.protocol import event
 
     d = display.Display()

@@ -2,11 +2,13 @@ package app.clipsync.android.clip
 
 import kotlin.math.roundToInt
 
+/** The formats the app encodes images to. */
 enum class ImageFormat(val mime: String) { PNG("image/png"), JPEG("image/jpeg") }
 
 /** One encoding to try: format, quality and output size. */
 data class EncodeAttempt(val format: ImageFormat, val quality: Int, val width: Int, val height: Int)
 
+/** An image that fits the limit, with the encoding that made it fit. */
 class FittedImage(val mime: String, val bytes: ByteArray, val attempt: EncodeAttempt)
 
 /**

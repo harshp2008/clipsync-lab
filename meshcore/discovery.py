@@ -358,16 +358,19 @@ class Discovery:
 
     @property
     def accepted_beacons(self) -> int:
+        """Number of valid beacons accepted."""
         with self._lock:
             return self._accepted_beacons
 
     @property
     def ignored_beacons(self) -> int:
+        """Number of beacons dropped: invalid, another group, or not from a listed peer."""
         with self._lock:
             return self._ignored_beacons
 
     @property
     def send_errors(self) -> int:
+        """Number of beacon sends that failed."""
         with self._lock:
             return self._send_errors
 

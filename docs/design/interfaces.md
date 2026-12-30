@@ -3,7 +3,7 @@
 This file is the contract that `clipsync/` modules and their tests implement. It is
 written so that separately-owned chunks (agy or me) fit together without rework.
 Owner of this file: DeepSeek (orchestrator). Additive changes are allowed; breaking
-changes require a line in `docs/orchestrator/DECISIONS.md`.
+changes require a line in `docs/archive/orchestrator/DECISIONS.md`.
 
 ## Scope
 

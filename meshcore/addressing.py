@@ -136,14 +136,17 @@ class Address:
 
     @property
     def effective_port(self) -> int:
+        """The port, or the default hub port when none is set."""
         return self.port if self.port is not None else DEFAULT_WS_PORT
 
     @property
     def key(self) -> tuple[str, int]:
+        """What equality and hashing use: lower-case host and effective port."""
         return (self.host.lower(), self.effective_port)
 
     @property
     def websocket_url(self) -> str:
+        """The ``ws://`` URL for this address (IPv6 hosts in brackets)."""
         host = self.host
         if ":" in host and not (host.startswith("[") and host.endswith("]")):
             host = f"[{host}]"
@@ -280,6 +283,7 @@ class LastGoodStore:
 
     @property
     def path(self) -> Path:
+        """The JSON file the last good addresses are stored in."""
         return self._path
 
     def get(self, device_id: str) -> Address | None:

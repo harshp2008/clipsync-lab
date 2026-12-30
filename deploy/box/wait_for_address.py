@@ -16,6 +16,7 @@ import time
 
 
 def main(argv: list[str]) -> int:
+    """Command line entry point (``ADDRESS TIMEOUT``)."""
     address, timeout = argv[0], float(argv[1])
     deadline = time.monotonic() + timeout
     while True:

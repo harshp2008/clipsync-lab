@@ -28,6 +28,7 @@ class AdbKey private constructor(val privateKey: PrivateKey, val publicKey: RSAP
     /** `<base64 of the adb RSAPublicKey struct> <name>`, as in `~/.android/adbkey.pub`. */
     fun adbPublicKey(name: String = DEFAULT_NAME): String = AdbPublicKey.encode(publicKey) + " " + name
 
+    /** The private key in PKCS#8 form. */
     fun pkcs8(): ByteArray = privateKey.encoded
 
     companion object {
@@ -52,8 +53,10 @@ object AdbPublicKey {
     private const val WORDS = 64 // 2048 bits
     const val SIZE = 4 + 4 + WORDS * 4 + WORDS * 4 + 4
 
+    /** The public key in adb's base64 format (as in `adbkey.pub`). */
     fun encode(key: RSAPublicKey): String = Base64.getEncoder().encodeToString(encodeStruct(key.modulus, key.publicExponent))
 
+    /** adb's binary RSA public key struct for modulus [n] and exponent [e]. */
     fun encodeStruct(n: BigInteger, e: BigInteger): ByteArray {
         require(n.bitLength() <= WORDS * 32) { "only 2048-bit keys" }
         val r32 = BigInteger.ONE.shiftLeft(32)
@@ -89,6 +92,7 @@ object SelfSignedCertificate {
     private val SHA256_WITH_RSA = byteArrayOf(0x2a, 0x86.toByte(), 0x48, 0x86.toByte(), 0xf7.toByte(), 0x0d, 0x01, 0x01, 0x0b)
     private val COMMON_NAME = byteArrayOf(0x55, 0x04, 0x03)
 
+    /** A self-signed certificate for the key, for the TLS handshake with adbd. */
     fun create(privateKey: PrivateKey, publicKey: RSAPublicKey, commonName: String = "clipsync"): X509Certificate {
         val algorithm = seq(oid(SHA256_WITH_RSA), byteArrayOf(0x05, 0x00))
         val name = seq(set(seq(oid(COMMON_NAME), tlv(0x0c, commonName.toByteArray()))))

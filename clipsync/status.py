@@ -24,6 +24,7 @@ _QUEUE_LIMIT = 256
 
 
 def now_ms() -> int:
+    """Wall-clock time in milliseconds."""
     return int(time.time() * 1000)
 
 
@@ -83,6 +84,7 @@ class StatusFeed:
         self._subscriptions: list[_Subscription] = []
 
     def publish(self, event: Mapping[str, Any]) -> None:
+        """Send an event to every subscriber."""
         with self._lock:
             targets = list(self._subscriptions)
         for subscription in targets:
@@ -107,5 +109,6 @@ class StatusFeed:
 
     @property
     def subscribers(self) -> int:
+        """Number of live subscriptions."""
         with self._lock:
             return len(self._subscriptions)

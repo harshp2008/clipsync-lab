@@ -35,6 +35,7 @@ object HelperMain {
     private const val TAG = "clipsync-helper"
     private const val SCAN_MS = 2_000L
 
+    /** Entry point of the helper process (run by app_process as the shell user). */
     @JvmStatic
     fun main(args: Array<String>) {
         Log.i(TAG, "starting, version ${ClipHelperService.VERSION}, uid ${android.os.Process.myUid()}")
@@ -128,8 +129,10 @@ object ProviderCall {
     const val METHOD = "helper"
     const val EXTRA_BINDER = "binder"
 
+    /** The content provider authority the helper hands its binder to. */
     fun authority(pkg: String) = "$pkg.helper"
 
+    /** Hand the helper's binder to the app through its content provider; true on success. */
     fun sendBinder(pkg: String, binder: IBinder): Boolean {
         val authority = authority(pkg)
         val token = Binder()

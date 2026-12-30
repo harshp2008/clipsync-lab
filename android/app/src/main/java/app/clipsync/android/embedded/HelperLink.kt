@@ -63,11 +63,13 @@ object HelperLink {
 
     val alive: Boolean get() = helper?.asBinder()?.isBinderAlive == true
 
+    /** Be told when a helper attaches or detaches. */
     fun addListener(l: Listener) {
         listeners += l
         helper?.let { h -> main.post { if (helper === h) l.onHelperAttached(h) } }
     }
 
+    /** Stop being told about the helper. */
     fun removeListener(l: Listener) {
         listeners -= l
     }

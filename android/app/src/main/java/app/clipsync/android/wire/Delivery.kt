@@ -16,6 +16,7 @@ object Acks {
     const val VERSION = 1
     const val SUB = """{"type":"ack_sub","v":1}"""
 
+    /** The `clip_ack` control message for [version]. */
     fun ack(version: StateVersion): String {
         val root = JsonObject()
         val id = JsonArray()
@@ -75,6 +76,7 @@ class DeliveryTracker(
     private val acked = HashSet<String>()
     private var waiting: MutableSet<String>? = null
 
+    /** Start tracking a clip this device just sent ([bytes] sets the waits). */
     fun published(version: StateVersion, bytes: Int) {
         cancel()
         pending = version
@@ -100,6 +102,7 @@ class DeliveryTracker(
         uploading = false
     }
 
+    /** The hub holds the clip and names who still has to confirm it. */
     fun held(version: StateVersion, devices: Set<String>) {
         if (version != pending) return
         heard = true
@@ -116,6 +119,7 @@ class DeliveryTracker(
         deadline = deadline?.let { maxOf(it, heldUntil) }
     }
 
+    /** One device confirmed the clip. */
     fun acked(version: StateVersion, device: String) {
         if (version != pending) return
         heard = true
@@ -131,6 +135,7 @@ class DeliveryTracker(
         if (version > current) cancel()
     }
 
+    /** Stop tracking the current clip. */
     fun cancel() {
         pending = null
         deadline = null

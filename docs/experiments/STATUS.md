@@ -5,9 +5,22 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-30 by `2026-12-30-cleanup.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-30, codebase cleanup, no behaviour change; `2026-12-30-cleanup.md`, branch `cleanup/2026-12`, draft PR #8, not merged)
+
+* Dead code removed (`HLC.is_skewed`, `HelperLauncher.DEFAULT_AUTH_TIMEOUT_MS`, a script constant, 12 unused imports);
+  91 Python docstrings and 117 KDoc lines on public items that had none; two stale module docstrings fixed.
+* Docs: README 425 to 117 lines (setup, offline and manual-check text moved to `docs/project/11`); new
+  `docs/ARCHITECTURE.md`, `docs/README.md`, `docs/experiments/README.md`, `docs/archive/`; `08` is one current table;
+  `deploy/README.md` says what runs where; `.mcp.json` untracked. Org-audit items 1 to 9 done (branch deletion waits).
+* Code files of the open PRs #1 to #7 left alone; their split proposals are NEEDS_DECISION in the record.
+* Tests same as the base: 3.12 755 passed; 3.13 745 passed, 10 skipped; Kotlin 204 tests, 0 failed, 2 skipped.
+
+**To do:** Harsh: delete the 40 merged remote branches (list in the record); after PRs #2, #6, #7: split `hub.py`,
+`node.py`, `clipboard.py`, `daemon.py`, `config.py`. **Bugs:** none new.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 
@@ -36,7 +49,7 @@ checks; clear test clips from Samsung Keyboard history on the tablet; check the 
 **Bugs:** B68 fixed; B53 (Android) and B67 built and checked; B69 new (home network, not clipsync); B11, B47 likely fixed;
 B49, B57, Win11Clip B59 open.
 
-## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`, not pushed, not merged, not installed)
+## DONE (2026-12-23, timing and network bugs; `2026-12-23-timing-bugs.md`, branch `fix/timing-bugs-2026-12-23`; at the time not pushed, not merged, not installed. Since 2026-12-24: pushed, merged into `main`, installed with `main`)
 
 * Revert point: tag `pre-timing-bugs-2026-12-23` (= `a69a2ce`).
 * B53: after a 15 s network drop a clip arrives in 0.6 s (was 11.5). B58: it was the laptop's own check of the box.
@@ -403,7 +416,7 @@ as B11).
 * D2 Own Android app.
 * D4 Mom's phone: one-tap Quick Settings tiles.
 
-## Stale items in docs/orchestrator/NEEDS_HUMAN.md (resolved by evidence 2026-12-04)
+## Stale items in docs/archive/orchestrator/NEEDS_HUMAN.md (resolved by evidence 2026-12-04)
 
 H8, H11, H13, H14, H18, H19, H22, H30 already merged; H24 implemented (H29 remains);
 H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answered.

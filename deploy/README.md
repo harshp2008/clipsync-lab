@@ -1,7 +1,24 @@
-# Deployment files (written, not installed)
+# Deployment files
 
-These unit files are provided for the owner to review and install. **No service was
-installed or started by the agent** and `systemctl` was not run.
+The systemd units, and the installer for the TV box (`box/`). The test suite never runs `systemctl`; the units
+are installed by hand (laptops) or by `box/install.sh` (the box).
+
+## What is installed where
+
+As recorded on `main` (latest record `docs/experiments/2026-12-24-deploy-main.md`, 2026-12-24 14:12 IST; later
+runs on open PR branches may have changed the tablet). `docs/experiments/STATUS.md` is the running list.
+
+| Device | What runs | From | Version | Unit |
+|---|---|---|---|---|
+| TV box `rk3188-box` (100.102.147.28) | hub (`role = "relay"`, group `family-a`) | `/opt/clipsync`, installed by `box/install.sh` | `555e929` | system unit `clipsync-relay` |
+| Main laptop | member daemon | detached worktree `~/.local/share/clipsync-live-main` | `555e929` code (the worktree is at `132b448`, which adds docs only) | user unit `clipsync-daemon` (from `clipsync-member.service`) |
+| Old laptop | member daemon (device `old-laptop`) | detached worktree `~/.local/share/clipsync-live` | `555e929` | user unit `clipsync-daemon` |
+| Tablet (SM-X616B) | Android debug build | `adb install -r` | 2026-12-24 build (APK `64cec27c…`, = `main`) | the app's foreground service |
+| Phone (A55) | Android debug build | `adb install -r` | 2026-12-18 fix-run build (APK `97a15b77…`, older than `main`) | the app's foreground service |
+
+The live daemons run from their own worktrees so that a branch switch in the repo folder never changes them.
+
+## Unit files
 
 | File | Target | Notes |
 |---|---|---|

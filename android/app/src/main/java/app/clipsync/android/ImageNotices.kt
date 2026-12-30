@@ -24,6 +24,7 @@ class ImageNotices(
     private var shown = false
     private var cancelTimer: (() -> Unit)? = null
 
+    /** Another device announced an image for us: start the notice timer. */
     @Synchronized
     fun incoming(info: Announce, sender: String?) {
         if (sender == deviceId || !info.addressedTo(deviceId)) return
@@ -45,6 +46,7 @@ class ImageNotices(
         shown = false
     }
 
+    /** Show a failure notice for a while. */
     @Synchronized
     fun failed(title: String, text: String) {
         show(title, text, FAILED_SHOWN_MS)

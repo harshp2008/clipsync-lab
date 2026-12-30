@@ -1,77 +1,32 @@
 # 08. Status: built, verified, designed, missing
 
-Snapshot date: **2026-12-06** (box rows and note; the rest 2026-12-05), repo `~/Documents/GITHUB PROJECTS/clipsync-lab`, branch
-`feat/overnight-fixes` (from `feat/recopy-dedupe` @ `6094ae6`). **Update this file after every run.**
-Run-by-run detail: `docs/experiments/STATUS.md` and the dated files in `docs/experiments/`.
+**Current as of 2026-12-30**, branch `main` at `132b448` (checked by the cleanup run on `cleanup/2026-12`). Update
+this file after every run: change the table, do not stack dated paragraphs (the per-run detail lives in
+`docs/experiments/`; the running list is `docs/experiments/STATUS.md`).
 
-**2026-12-06:** the chain below is merged into local `main`, not pushed. The TV box install (`feat/tvbox-install`) is merged too (`37d972f`) and **installed and checked on the box** (B36 found and fixed on the way). `feat/status-routing` (`3393f11`: status feed, routing rules, pause, `--fallback-config`) is **not merged**. Python 3.12: 635 passed, three runs; 3.13 venv: 629 passed, 6 skipped, three runs. Records: `docs/experiments/2026-12-06-status-routing.md`, `2026-12-06-tvbox-install-prep.md`.
+## 1. Now
 
-**2026-12-08:** `feat/helper-offline-fallback` is merged into local `main` (`815f4b7`). `feat/ordering-and-acks` (not
-merged) is **built and checked on the tablet**: read before overwrite, delivery acks v1 (hub, laptop, app), kind
-`tablet`. Box hub and laptop daemon run it. Python 3.12: 659 passed x3; 3.13: 653 passed, 6 skipped x3; Kotlin 146
-passed, 2 skipped. Not verified: acks on a flaky real network, tablet to laptop through the box. Record:
-`docs/experiments/2026-12-08-ordering-and-delivery-acks.md`.
-
-**2026-12-18:** `fix/image-sync-and-ui` (off `feat/embedded-tailscale`, revert tag `pre-images-and-ui-2026-12-18`,
-not merged) is **built and checked on the A55, the tablet, the laptop and the box hub**: images keep their native
-format and land as one clipboard item that also offers PNG (Original / Always PNG / Always JPEG), 16 MB limit,
-"Syncing image" notice after 1 s, own writes never sent back (echo test passed with Always PNG and JPEG). Python 3.12:
-689 passed x3; Kotlin 192 passed, 2 skipped. Not verified: paste in real apps (Brave, a PNG-only phone app), Samsung
-Keyboard history showing one entry, laptop desktop notice. Record: `docs/experiments/2026-12-18-images-and-ui.md`.
-
-**2026-12-18 (fix run, later):** the review's must-fix and should-fix 1 to 6 are done, the hub no longer deflates
-frames per receiver (D9), and B60 and B61 are fixed (not merged). 8 MB images now take about 13 to 14 s both ways
-(were 36.5 s and 26.7 s), 2 MB about 3.4 s (was 6.3). The phone still sends at most 9 MB (OkHttp's 16 MiB queue).
-Laptop desktop notice, one item with JPEG + PNG, and one Win11Clip entry are now verified. Python 3.12: 705 passed x3;
-3.13: 695 passed, 10 skipped (no Pillow) x3; Kotlin 199 tests, 0 failed, 2 skipped. Not verified: Brave and a PNG-only phone app (need Harsh), echo test on this build
-(reaches the A55). Record: `docs/experiments/2026-12-18-fix-run.md`.
-
-**2026-12-23:** `fix/timing-bugs-2026-12-23` (off `fix/image-sync-and-ui`, revert tag `pre-timing-bugs-2026-12-23`, not
-pushed, not merged, installed nowhere) is **TESTED** in Python on loopback only: B52, B53, B58 and B62 to B66 fixed, B47 and B11
-likely fixed. Python 3.12: 724 passed x3; 3.13: 714 passed, 10 skipped (no Pillow) x3. The Android fixes for B53 and
-B67 are written but **not built**. Not verified: the real box, real Wi-Fi, the phones. B68 needs a decision.
-Record: `docs/experiments/2026-12-23-timing-bugs.md`.
-
-**2026-12-24:** `fix/startup-failback-2026-12-23` (off `fix/timing-bugs-2026-12-23`, revert tag
-`pre-startup-failback-2026-12-23`): B68 fixed (decision 27) and failback without the wait when alone on one's own hub
-(decision 28), both **TESTED** on loopback; a clip after a 75 or 100 s network drop now about 1 s (was 37 to 39 s).
-Python 3.12: 755 passed x3; 3.13: 745 passed, 10 skipped x3; Kotlin 204 tests, 0 failed, 2 skipped. Android B53 and
-B67 built; the tablet runs the new build: echo test with Always PNG and Always JPEG **VERIFIED** on the tablet (isolated
-test group), B53 **VERIFIED** on real Wi-Fi (clip about 1.1 s after the network returns). **Merged into `main`** with
-`fix/image-sync-and-ui` and `fix/timing-bugs-2026-12-23` (revert tag `pre-merge-2026-12-23`). The live laptop daemon,
-the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-startup-failback-tablet.md`.
-
-## 1. Branches (state on 2026-12-05, before the merge)
-
-```
-main (475b700 era; still has the election/link deadlock B8)
- -> diag/clipsync-audit-2026-12-04
- -> fix/p0-websockets-and-ports
- -> fix/p0b-flakes-and-preflight
- -> fix/p0c-restart-loop-and-sigterm
- -> feat/android-spike
- -> feat/images-and-b14
- -> feat/phone-verify-b17
- -> feat/recopy-dedupe
- -> feat/overnight-fixes      <- you are here
-merge-candidate/2026-12-05    = main with feat/overnight-fixes merged (--no-ff); main is untouched
-```
-
-**Merging this chain brings the deadlock fix to `main`. Do it before the TV box runs
-anything.** Older branches (`integration/*`, `agy/*`) are history; `integration/relay` is superseded
-and can be archived. The chain was reviewed on 2026-12-05 and the merge candidate is ready; Harsh decides (commands in
-`docs/experiments/2026-12-05-overnight-run.md`).
+| What | State | Source |
+|---|---|---|
+| `main` | All feature branches up to 2026-12-24 are merged: images in native format, timing and network fixes (B52, B53, B58, B62 to B68), startup clipboard rule (B68), failback without the wait, delivery acks, built-in helper and Tailscale, status feed and routing | `2026-12-24-startup-failback-tablet.md` |
+| Installed | Box hub and both laptop daemons on `555e929` (= `main` code); tablet on the 2026-12-24 build; A55 on the 2026-12-18 build | `2026-12-24-deploy-main.md`, `deploy/README.md` |
+| Tests on `main` | 3.12: 755 passed; 3.13: 745 passed, 10 skipped (no Pillow); Kotlin: 204 tests, 0 failed, 2 skipped (JDK 21) | `2026-12-30-cleanup.md` (baseline) |
+| Verified on devices | Text both ways laptop and tablet, image to the tablet, old laptop to main laptop and tablet (2026-12-24, through the box); echo test Always PNG / Always JPEG on the tablet; B53 on real Wi-Fi | `2026-12-24-*.md` |
+| Not verified | The A55 on this build; the failback change between real machines on a real network drop; Harsh's two hand paste checks | same |
+| Open draft PRs (not on `main`) | #1 UX audit (docs), #2 small bugs and removal of the legacy single relay, #3 M3 Expressive audit (docs), #4 incoming-feed design (docs), #5 build plan (docs), #6 incoming feed signal, #7 helper mode only changes when the user picks it (B71), and this cleanup | `gh pr list` |
+| Open bugs | `09-known-issues-and-exceptions.md` | |
 
 ## 2. Test results
 
 | Suite | Result | When |
 |---|---|---|
-| Python, 3.12 + websockets 10.4 | 563 passed, 3 of 3 clean runs | 2026-12-05 |
-| Python, 3.13 + websockets 15.0.1 + cryptography 43 | 557 passed + 6 skipped (no Pillow), 3 of 3 clean | 2026-12-05 |
-| Kotlin unit tests | 51 passed + 1 skipped | 2026-12-05 |
+| Python 3.12, websockets 10.4, Pillow | 755 passed, 3 of 3 clean runs | 2026-12-24 gate; again 2026-12-30 (cleanup run) |
+| Python 3.13, websockets 15.0.1, no Pillow (box-like) | 745 passed + 10 skipped (no Pillow), 3 of 3 clean | 2026-12-24 gate; again 2026-12-30 |
+| Kotlin unit tests (JDK 21) | 204 tests, 0 failed, 2 skipped | 2026-12-24; again 2026-12-30 |
+| Go (`android/tsbridge`) | 5 passed | 2026-12-08 (no Go on the main laptop since) |
 | Android to Python interop check | 4 of 4 in both environments | 2026-12-05 |
 | Smoke (relay + two members, loopback) | PASS, `TEXT-RETRY 0`, `FAILOVER-RETRY 0`, 2.48 s | 2026-12-05 |
-| Frozen acceptance suites | coordination, groups, hub, LAN (L1 to L11), state (S1 to S14), daemon, peer, resilience, deploy smoke, clipsync-on-meshcore | all green |
+| Frozen acceptance suites | coordination, groups, hub, LAN (L1 to L11), state (S1 to S14), daemon, peer, resilience, deploy smoke, clipsync-on-meshcore | green in every run above |
 
 Rule: test flakes are timing flakes until proven otherwise; the flake rule bounds the fix
 (prove timing, no product code, at most 3 tests, restart the 5-run count).
@@ -96,9 +51,9 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Deploy units | written | `systemd-analyze verify` only |
 | TV box relay | **installed and running** on 100.102.147.28:48765 (2026-12-06, `box_check.py` PASS) | VERIFIED: 24/24 live checks with a probe member (text, PNG, rules, pause, failover and hand-back, colours stable). Phone not checked |
 | Installer (`deploy/box/install.sh`) | done | VERIFIED 2026-12-06: dry run, `--apply` twice (first run failed its own check, B36), `INSTALL OK` |
-| Status feed: roster with stable colours, flow events, `status` / `subscribe` | built on `feat/status-routing` | TESTED; **VERIFIED live** against the box and the laptop daemon. The Android app does not use it yet. No UI |
-| Routing: per-device `send_to` / `receive_from`, `to` list in the frame, pause | built on `feat/status-routing` | TESTED; VERIFIED live on the laptop and the box hub. Legacy relay transport cannot address (B38) |
-| `phone_configure.py --fallback-config` | built on `feat/status-routing` | TESTED with a fake adb; **not run on the real phone** |
+| Status feed: roster with stable colours, flow events, `status` / `subscribe` | done (merged 2026-12-06) | TESTED; **VERIFIED live** against the box and the laptop daemon. The Android app does not use it yet. No UI |
+| Routing: per-device `send_to` / `receive_from`, `to` list in the frame, pause | done (merged 2026-12-06) | TESTED; VERIFIED live on the laptop and the box hub. Legacy relay transport cannot address (B38) |
+| `phone_configure.py --fallback-config` | done (merged 2026-12-06) | TESTED with a fake adb; **not run on the real phone** |
 | Android Quick Settings tiles, boot receiver, Keystore | built | **never run** |
 | Android: back to the preferred hub after a working link drops | done (B30) | VERIFIED 2026-12-05 |
 | Android: probing for the preferred hub while connected, discovery | **not built** | |
@@ -124,10 +79,10 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | P4 | Images both ways | verified with generated clips; real apps owed |
 | P5 | Offline/hotspot profile + challenge-response auth | NOT STARTED |
 | P6 | Mom's group install | NOT STARTED (needs her laptop + phone; tiles path) |
-| P7 | Delete legacy single-relay path and duplicate crypto, archive merged branches | NOT STARTED |
+| P7 | Delete legacy single-relay path and duplicate crypto, archive merged branches | In draft PR #2 (`fix/small-bugs-failure-tests`), not merged; branch clean-up waits for Harsh |
 | P8 | Files, contacts, Windows backend | NOT STARTED |
 
-## 5. Latest verified phone results (2026-12-05, overnight run)
+## 5. Phone results of the 2026-12-05 overnight run (history; newer device checks are in section 1)
 
 Phone Galaxy A55 (serial `RZCX809Y0FT`), Android 16. Passed on the real phone: text both ways;
 copy B then re-copy A; same item twice; `ignore-next`; `send`; password-like dummy text both ways;
@@ -139,7 +94,7 @@ The run left the laptop daemon running as the transient user unit `clipsync-daem
 (`systemctl --user stop clipsync-daemon`; it does not survive logout or reboot). Superseded 2026-12-07:
 it is now a persistent, enabled user unit (see `11`); a reboot test is pending.
 
-## 6. What Harsh still owes (manual checks)
+## 6. What Harsh still owes (manual checks; list of 2026-12-07, not re-checked since)
 
 1. Real-app image checks: Chrome "Copy image", Samsung Gallery copy, screenshot copy, paste
    into WhatsApp (see `docs/research/android-device-tests.md`, "Images").

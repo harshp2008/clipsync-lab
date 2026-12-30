@@ -44,9 +44,9 @@ the reasoning behind some rejected options.
 | `docs/design/meshcore-phase2a.md` | Earlier phase (part read) |
 | `docs/design/android-app.md`, `android-wire-format.md` | Android app and wire details |
 | `docs/design/interfaces.md` | Frozen module contracts (skimmed by headings) |
-| `docs/android-side.md` | Phone steps (older, untested at the time) |
+| `docs/archive/android-side.md` | Phone steps (older, untested at the time) |
 | `docs/research/*` | Why sync breaks, the 10-option comparison, the agy probe (skimmed; provenance only) |
-| `docs/orchestrator/*` | Plan, decisions, needs-human, final report of the first autonomous build (skimmed) |
+| `docs/archive/orchestrator/*` | Plan, decisions, needs-human, final report of the first autonomous build (skimmed) |
 | `docs/experiments/*.md` | One record per run. These are the evidence |
 | `docs/experiments/STATUS.md` | Running bug and status ledger. Mirrors `08` and `09` |
 | `docs/xclip-manual-checklist.md` | Manual laptop verification |
@@ -66,9 +66,9 @@ and key classes), `scripts/`, `deploy/`, `tests/` (names and counts).
 | Doc | Status |
 |---|---|
 | `README.md` (repo root) | Still accurate for running the laptop path; its status paragraph is old (460 tests, "never run on a device", "no TV box"). Needs a pointer to `docs/project/README.md` |
-| `docs/android-side.md` | Superseded by `05-android.md` for design; keep for exact steps |
+| `docs/archive/android-side.md` | Superseded by `05-android.md` for design; keep for exact steps |
 | `docs/design/*` | Valid design records. If they conflict with `docs/project/`, `docs/project/` has the newer decision |
-| `docs/orchestrator/*` | History. Do not edit |
+| `docs/archive/orchestrator/*` | History. Do not edit |
 | `docs/research/*` | History and justification. Do not edit |
 | `docs/experiments/*` | Immutable run records. Add new files; correct only with a dated addendum |
 

@@ -16,6 +16,7 @@ import javax.net.ssl.SSLException
 
 /** One adb packet (adb/protocol.txt): 24-byte little-endian header plus payload. */
 data class AdbMessage(val command: Int, val arg0: Int, val arg1: Int, val payload: ByteArray = ByteArray(0)) {
+    /** The message as adb wire bytes (header, then payload). */
     fun encode(): ByteArray {
         val out = ByteArray(HEADER + payload.size)
         put(out, 0, command); put(out, 4, arg0); put(out, 8, arg1); put(out, 12, payload.size)

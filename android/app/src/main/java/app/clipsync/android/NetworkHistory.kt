@@ -14,6 +14,7 @@ class NetworkHistory {
         return changed
     }
 
+    /** The default network went away. */
     @Synchronized
     fun lost() {
         gone = true

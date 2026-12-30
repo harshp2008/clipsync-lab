@@ -1,4 +1,4 @@
-"""Transport layer for clipsync prototype.
+"""The transport interface of clipsync, and the in-memory and file fakes used by tests.
 
 Carries opaque bytes frames across in-memory pairs and file-backed JSONL streams.
 Transports do not inspect or parse clip messages; they carry bytes-like frames as-is.

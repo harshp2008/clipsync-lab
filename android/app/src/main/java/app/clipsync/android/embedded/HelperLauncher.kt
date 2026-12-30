@@ -65,6 +65,7 @@ object HelperLauncher {
         val authTimeoutDisabled: Boolean get() = authTimeoutMs == 0L
     }
 
+    /** Read the launch command's `key=value` output. */
     fun parse(output: String): Report {
         val values = output.lineSequence()
             .map { it.trim() }
@@ -76,6 +77,4 @@ object HelperLauncher {
             launched = values["launched"] == "1",
         )
     }
-
-    const val DEFAULT_AUTH_TIMEOUT_MS = 7L * 24 * 60 * 60 * 1000
 }

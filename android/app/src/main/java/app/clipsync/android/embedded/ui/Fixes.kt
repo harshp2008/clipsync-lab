@@ -13,6 +13,7 @@ import app.clipsync.android.embedded.PairingService
 
 /** Runs the one action of a failure card. */
 object Fixes {
+    /** Run the action of a failure card: open a settings screen, pair again, retry or copy diagnostics. */
     fun perform(activity: Activity, action: FixAction) {
         when (action) {
             FixAction.OPEN_ABOUT_PHONE -> open(activity, Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
@@ -30,6 +31,7 @@ object Fixes {
         }
     }
 
+    /** Start the pairing service and open the Wireless debugging settings. */
     fun startPairing(activity: Activity) {
         PairingService.start(activity)
         openWirelessDebugging(activity)

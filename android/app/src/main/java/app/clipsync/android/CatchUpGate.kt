@@ -26,6 +26,7 @@ class CatchUpGate {
         return waiting.also { waiting = false }
     }
 
+    /** The helper went away: drop the pending read. */
     fun detached() {
         waiting = false
     }

@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import time
 import pytest
 
 from clipsync.clipboard import FakeClipboard
-from clipsync.config import DaemonConfig
 from clipsync.engine import SyncEngine, SyncStats
 from clipsync.state_transport import MeshStateTransport
-from clipsync.transport import FrameTooLarge, TransportError
+from clipsync.transport import FrameTooLarge
 from meshcore.config import MeshConfig
 from meshcore.coordination import (
     HLC,
-    MAX_CLOCK_AHEAD_S,
     MAX_STATE_KEYS_PER_GROUP,
     MAX_STATE_PAYLOAD_BYTES,
-    StateEntry,
     StateRegister,
     StateStats,
     StateVersion,
@@ -29,7 +25,7 @@ from meshcore.messages import (
     encode_state_frame,
     encode_state_sync,
 )
-from meshcore.node import Node, NodeError
+from meshcore.node import Node
 
 
 # 1. Key validation

@@ -16,6 +16,7 @@ object Diagnostics {
         "helper died: exit reason unavailable; up=${upSeconds?.let { "${it}s" } ?: "?"} screen=${if (screenOn) "on" else "off"} " +
             "locked=$locked usb=$usb wdbg=${wirelessDebugging ?: "?"}"
 
+    /** The diagnostics text: the sections, then the history and the errors. */
     fun report(sections: List<Pair<String, List<Pair<String, String>>>>, history: List<Event>, errors: List<Event>): String {
         val out = StringBuilder()
         out.append("clipsync diagnostics (no tokens, keys, codes or clip text)\n")
@@ -51,6 +52,7 @@ object Redactor {
     private val sixDigits = Regex("(?<![\\d.:-])\\d{6}(?![\\d.:-])")
     private val wsUserInfo = Regex("(wss?://)[^/@\\s]+@")
 
+    /** [text] with keys, named secrets, URL user info, random-looking tokens and six-digit codes replaced. */
     fun redact(text: String): String {
         var s = pem.replace(text, R)
         s = namedSecret.replace(s) { m -> m.value.substringBefore(m.value.firstOrNull { it == ':' || it == '=' }?.toString() ?: "") + "=" + R }
