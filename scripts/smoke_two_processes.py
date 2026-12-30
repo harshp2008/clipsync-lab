@@ -33,7 +33,6 @@ import time
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIRST_TEXT_TIMEOUT = 15.0
-ELECTION_TIMEOUT = 20.0
 POST_FAILOVER_TEXT_TIMEOUT = 15.0
 STOP_GRACE = 5.0
 POLL = 0.02
