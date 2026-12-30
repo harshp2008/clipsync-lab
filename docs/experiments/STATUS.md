@@ -5,9 +5,22 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-30 by `2026-12-30-cleanup.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-30, codebase cleanup, no behaviour change; `2026-12-30-cleanup.md`, branch `cleanup/2026-12`, draft PR #8, not merged)
+
+* Dead code removed (`HLC.is_skewed`, `HelperLauncher.DEFAULT_AUTH_TIMEOUT_MS`, a script constant, 12 unused imports);
+  91 Python docstrings and 117 KDoc lines on public items that had none; two stale module docstrings fixed.
+* Docs: README 425 to 117 lines (setup, offline and manual-check text moved to `docs/project/11`); new
+  `docs/ARCHITECTURE.md`, `docs/README.md`, `docs/experiments/README.md`, `docs/archive/`; `08` is one current table;
+  `deploy/README.md` says what runs where; `.mcp.json` untracked. Org-audit items 1 to 9 done (branch deletion waits).
+* Code files of the open PRs #1 to #7 left alone; their split proposals are NEEDS_DECISION in the record.
+* Tests same as the base: 3.12 755 passed; 3.13 745 passed, 10 skipped; Kotlin 204 tests, 0 failed, 2 skipped.
+
+**To do:** Harsh: delete the 40 merged remote branches (list in the record); after PRs #2, #6, #7: split `hub.py`,
+`node.py`, `clipboard.py`, `daemon.py`, `config.py`. **Bugs:** none new.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 
