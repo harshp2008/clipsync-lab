@@ -571,6 +571,7 @@ class SyncService : Service() {
     }
 }
 
+/** Starts [SyncService] again after a boot or an app update, if the service was on. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Resume.afterBroadcast(intent.action, ConfigStore(context).serviceEnabled)) {

@@ -62,7 +62,9 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
     @Volatile private var attachedAt: Long? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    /** Be told when the helper's state changes. */
     fun addListener(l: () -> Unit) { listeners += l }
+    /** Stop being told about state changes. */
     fun removeListener(l: () -> Unit) { listeners -= l }
 
     val enabled: Boolean get() = !store.useShizuku
@@ -89,6 +91,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
         }
     }
 
+    /** Stop watching and relaunching the helper. */
     fun stop() {
         active = false
         HelperLink.removeListener(this)
@@ -112,6 +115,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
         evaluate("retry now")
     }
 
+    /** Look at the facts again on the worker thread ([reason] goes to the history). */
     fun evaluate(reason: String) {
         if (!enabled) return
         worker.execute { step(reason) }
@@ -119,6 +123,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
 
     // --- pairing hooks (PairingService) ---
 
+    /** Pairing began (PairingService). */
     fun pairingStarted() {
         pairingInProgress = true
         setState(HelperState.Pairing, null, "pairing started")
@@ -130,6 +135,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
         setState(HelperState.Pairing, f, "pairing attempt failed")
     }
 
+    /** Pairing ended, well or with [failure] (PairingService). */
     fun pairingFinished(ok: Boolean, failure: HelperFailure?) {
         pairingInProgress = false
         if (ok) {
@@ -305,6 +311,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
 
     // --- facts ---
 
+    /** What the state machine needs to know, read from the system now. */
     fun facts(): HelperFacts {
         val cr = app.contentResolver
         return HelperFacts(
@@ -322,19 +329,24 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
         )
     }
 
+    /** Whether Wireless debugging is on; null if the setting cannot be read. */
     fun readWirelessDebugging(): Boolean? = try {
         Settings.Global.getInt(app.contentResolver, ADB_WIFI_ENABLED, 0) == 1
     } catch (e: SecurityException) {
         null
     }
 
+    /** True if the app holds WRITE_SECURE_SETTINGS (granted by the helper's `pm grant`). */
     fun canWriteSecureSettings() = app.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
+    /** True if the app may post notifications. */
     fun notificationsAllowed() = Build.VERSION.SDK_INT < 33 ||
         app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** True if the app is exempt from battery optimisation. */
     fun batteryUnrestricted() = app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
 
+    /** True if any network is Wi-Fi. */
     @Suppress("DEPRECATION")
     fun wifiConnected(): Boolean {
         val cm = app.getSystemService(ConnectivityManager::class.java)
@@ -349,6 +361,7 @@ class HelperManager private constructor(private val app: Context) : HelperLink.L
         if (store.authTimeoutMs > 0 || store.authTimeoutMs == AUTH_DEFAULT) add(HelperFailure.AUTH_TIMEOUT_ON)
     }
 
+    /** The diagnostics report for the helper (no secrets). */
     fun diagnostics(): String {
         val f = facts()
         val authText = when (val t = store.authTimeoutMs) {

@@ -10,6 +10,7 @@ interface StreamOpener {
     /** The provider's type for [uri], or null. May throw; the caller logs it. */
     fun type(uri: Uri): String?
 
+    /** Open a content URI for reading. */
     fun open(uri: Uri): InputStream
 }
 
@@ -30,6 +31,7 @@ class ClipExtractor(
     private val ownAuthority: String? = null,
     private val log: (String) -> Unit,
 ) {
+    /** One blob from the clip (an image, not yet converted, or text), or null; every way out logs why. */
     fun extract(clip: ClipData): ClipBlob? {
         val description = clip.description
         val types = (0 until description.mimeTypeCount).map { description.getMimeType(it) }

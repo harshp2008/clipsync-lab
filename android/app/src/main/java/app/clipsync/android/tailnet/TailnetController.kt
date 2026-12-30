@@ -4,19 +4,27 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** One running embedded node. The real one is the Go bridge ([GoEngine]). */
 interface TailnetHandle {
+    /** The node's status as JSON (see [NodeStatus.parse]). */
     fun status(): String
+    /** Forward a local port to [target] (`host:port`) through the tailnet; returns the port. */
     fun forward(target: String): Int
+    /** Start an interactive sign-in. */
     fun login()
+    /** Sign this node out of the tailnet. */
     fun logout()
+    /** The device's network changed to [ifName]. */
     fun networkChanged(ifName: String)
+    /** Stop the node. */
     fun close()
 }
 
+/** Starts the built-in Tailscale node (the real one wraps tsbridge; tests use a fake). */
 fun interface TailnetEngine {
     /** [authKey] is used only if the node is not signed in. [onChanged] may come from any thread. */
     fun start(authKey: String, controlUrl: String, onChanged: () -> Unit): TailnetHandle
 }
 
+/** The built-in Tailscale settings the controller reads and writes. */
 interface TailnetPrefs {
     var enabled: Boolean
     var joined: Boolean
@@ -31,7 +39,9 @@ interface TailnetPrefs {
 
 /** Runs tasks one at a time, in order; the node's calls block, so never on the main thread. */
 interface TailnetScheduler {
+    /** Run [task] after the tasks before it. */
     fun execute(task: () -> Unit)
+    /** Run [task] after [delayMs], in order with the others. */
     fun later(delayMs: Long, task: () -> Unit)
 }
 
@@ -63,10 +73,12 @@ class TailnetController(
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
+    /** Be told when the phase or the routes change. */
     fun addListener(l: () -> Unit) {
         listeners.add(l)
     }
 
+    /** Stop being told about changes. */
     fun removeListener(l: () -> Unit) {
         listeners.remove(l)
     }
@@ -89,6 +101,7 @@ class TailnetController(
         }
     }
 
+    /** Stop the node (the settings stay). */
     fun stop() = scheduler.execute { close() }
 
     /** The user chose the browser: make sure there is a node, and a sign-in page if it needs one. */
@@ -122,6 +135,7 @@ class TailnetController(
         publish()
     }
 
+    /** Tell the node the device's network changed. */
     fun networkChanged(ifName: String) = scheduler.execute { handle?.networkChanged(ifName) }
 
     private fun forget() {

@@ -41,6 +41,7 @@ data class HelperFacts(
     val launchInProgress: Boolean = false,
 )
 
+/** The helper's next state, what to do now, and why it failed if it did. */
 data class HelperDecision(val state: HelperState, val action: HelperAction, val failure: HelperFailure? = null)
 
 /** Why a launch attempt failed (from the adb client and the manager). */
@@ -61,6 +62,7 @@ class HelperMachine(
 
     val attempts: Int get() = failures
 
+    /** The next state and action for these facts. */
     fun evaluate(f: HelperFacts): HelperDecision {
         if (f.sdk < MIN_SDK) return HelperDecision(HelperState.Unsupported, HelperAction.None, HelperFailure.UNSUPPORTED)
         if (f.helperAlive) {
@@ -119,6 +121,7 @@ class HelperMachine(
         return HelperDecision(HelperState.Starting, HelperAction.RetryIn(delay), HelperFailure.ADBD_REFUSED)
     }
 
+    /** The state and action after a failed launch. */
     fun launchFailed(error: LaunchError): HelperDecision {
         if (error != LaunchError.CLOSED_AFTER_TLS) closes = 0 // no longer "in a row"
         return decide(error)

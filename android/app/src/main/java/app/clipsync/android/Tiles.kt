@@ -31,8 +31,10 @@ abstract class ClipTileService(private val action: String) : TileService() {
     }
 }
 
+/** Quick Settings tile: send the phone's clipboard. */
 class SendTileService : ClipTileService(TrampolineActivity.SEND)
 
+/** Quick Settings tile: fetch the group's latest clip. */
 class PasteTileService : ClipTileService(TrampolineActivity.PASTE)
 
 /**

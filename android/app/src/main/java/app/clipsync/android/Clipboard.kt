@@ -34,6 +34,7 @@ private const val TAG = "clipsync"
 object BlobStore {
     private val NAME = Regex("[0-9a-f]{64}\\.[a-z0-9]+")
 
+    /** The cache folder that holds the received clip. */
     fun dir(context: Context) = File(context.cacheDir, "clips").apply { mkdirs() }
 
     /** Replaces the stored clip and returns its content URI. */
@@ -69,23 +70,27 @@ object BlobStore {
         return out.takeIf { partial.renameTo(it) }
     }
 
+    /** The stored clip file behind one of our content URIs, or null. */
     fun file(context: Context, uri: Uri): File? {
         val name = uri.lastPathSegment ?: return null
         if (!name.matches(NAME)) return null
         return File(dir(context), name).takeIf { it.isFile }
     }
 
+    /** The MIME type of one of our content URIs, from its extension. */
     fun mimeOf(uri: Uri): String? = uri.lastPathSegment?.substringAfterLast('.', "")?.let(BlobTypes::mimeForExtension)
 
     /** What a paste target shows as the file name: never the hash. */
     fun displayName(uri: Uri): String = "clipsync." + (uri.lastPathSegment?.substringAfterLast('.') ?: "bin")
 }
 
+/** Reads and writes the system clipboard, and holds the "Paste images as" setting. */
 object Clipboard {
     /** The "Paste images as" setting: one of [PasteTypes.MODES]. */
     fun pasteMode(context: Context): String =
         PasteTypes.mode(context.getSharedPreferences("clipsync", Context.MODE_PRIVATE).getString(PASTE_MODE_KEY, null))
 
+    /** Save the "Paste images as" setting. */
     fun setPasteMode(context: Context, mode: String) {
         context.getSharedPreferences("clipsync", Context.MODE_PRIVATE).edit().putString(PASTE_MODE_KEY, PasteTypes.mode(mode)).apply()
     }

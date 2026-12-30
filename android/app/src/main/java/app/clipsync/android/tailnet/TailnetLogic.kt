@@ -42,6 +42,7 @@ data class NodeStatus(
     }
 }
 
+/** Problems the Tailscale setup can show: one sentence, and why with what to do. */
 enum class TailnetProblem(val sentence: String, val why: String) {
     NO_BROWSER(
         "No web browser found.",
@@ -69,6 +70,7 @@ enum class TailnetProblem(val sentence: String, val why: String) {
     ),
 }
 
+/** Where the built-in Tailscale node is, for the UI. */
 enum class TailnetPhase {
     /** The built-in node is not in use; the app dials the hub as before. */
     OFF,
@@ -83,6 +85,7 @@ enum class TailnetPhase {
     FAILED,
 }
 
+/** The phase from the setting, the node's status and what the app saw. */
 fun phaseOf(enabled: Boolean, status: NodeStatus?, joined: Boolean, startFailed: Boolean): TailnetPhase = when {
     !enabled -> TailnetPhase.OFF
     startFailed -> TailnetPhase.FAILED
@@ -148,6 +151,7 @@ fun routedUrls(urls: List<String>, ports: Map<String, Int>): List<String> {
     return local + urls
 }
 
+/** True for a hub URL that goes through the built-in node's local forwarder. */
 fun isLoopbackUrl(url: String): Boolean = url.startsWith("ws://127.0.0.1:")
 
 /** The name this device asks for in the tailnet. Distinct from the Tailscale app's own name. */
@@ -156,20 +160,25 @@ fun nodeHostname(model: String): String {
     return if (tail.isEmpty()) "clipsync" else "clipsync-$tail".take(63).trimEnd('-')
 }
 
+/** Whether to remind the user that the node's key will expire. */
 enum class ExpiryCue {
     NONE,
     /** Show the instructions: just signed in, or "remind me later" is due. */
     SHOW,
 }
 
+/** One day in milliseconds: the reminder's snooze, and the unit of [daysUntil]. */
 const val REMIND_AFTER_MS = 24 * 60 * 60 * 1000L
 
+/** Show the expiry reminder only when connected, the key expires, and it is not done or snoozed. */
 fun expiryCue(connected: Boolean, keyExpiry: Long, done: Boolean, remindAtMs: Long, nowMs: Long): ExpiryCue =
     if (!connected || keyExpiry <= 0 || done || nowMs < remindAtMs) ExpiryCue.NONE else ExpiryCue.SHOW
 
+/** The key's expiry (seconds since 1970) as a date like "3 January 2027". */
 fun expiryDate(keyExpiry: Long): String =
     SimpleDateFormat("d MMMM yyyy", Locale.UK).format(Date(keyExpiry * 1000))
 
+/** Whole days from [nowMs] until the key expires. */
 fun daysUntil(keyExpiry: Long, nowMs: Long): Long = (keyExpiry * 1000 - nowMs) / REMIND_AFTER_MS
 
 /** Where to add it, never what to replace. [hubs] are the "host:port" targets the app forwards. */

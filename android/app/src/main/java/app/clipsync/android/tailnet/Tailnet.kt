@@ -32,6 +32,7 @@ object Tailnet {
     private const val NOTIFICATION = 7
     private var instance: TailnetController? = null
 
+    /** The app's one controller, made on first use. */
     @Synchronized
     fun get(context: Context): TailnetController = instance ?: create(context.applicationContext).also { instance = it }
 
@@ -117,6 +118,7 @@ internal class DefaultNetwork(private val app: Context) {
         return (found.firstOrNull { it.wifi } ?: found.firstOrNull())?.name.orEmpty()
     }
 
+    /** Call [changed] with the interface name when the internet network changes. */
     fun watch(changed: (String) -> Unit) {
         val connectivity = app.getSystemService(ConnectivityManager::class.java)
         // A plain request means "internet, and not a VPN".
@@ -193,6 +195,7 @@ private class GoEngine(
     )
 }
 
+/** [TailnetPrefs] kept in the app's "tailnet" shared preferences. */
 class AndroidTailnetPrefs(context: Context) : TailnetPrefs {
     private val prefs = context.getSharedPreferences("tailnet", Context.MODE_PRIVATE)
     private val secrets = ConfigStore(context)

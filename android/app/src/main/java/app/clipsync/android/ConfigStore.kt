@@ -21,6 +21,7 @@ class ConfigStore(context: Context) {
         get() = prefs.getBoolean("service", false)
         set(value) = prefs.edit().putBoolean("service", value).apply()
 
+    /** The saved hub config, or null if it is not complete. */
     fun load(): HubConfig? {
         val urls = prefs.getString("urls", null)?.split(Regex("[\\s,]+"))?.filter { it.isNotEmpty() }
         val token = unwrap("token")
@@ -46,11 +47,13 @@ class ConfigStore(context: Context) {
         edit.apply()
     }
 
+    /** A plain (not secret) setting, or an empty string. */
     fun field(name: String): String = prefs.getString(name, "") ?: ""
 
     /** Another secret, wrapped like the token; null deletes it. */
     fun secret(name: String): String? = unwrap(name)
 
+    /** Save a secret wrapped by the Keystore; null deletes it. */
     fun setSecret(name: String, value: String?) {
         val edit = prefs.edit()
         if (value == null) edit.remove(name) else edit.putString(name, wrap(value))

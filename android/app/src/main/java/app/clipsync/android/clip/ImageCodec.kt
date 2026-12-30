@@ -22,6 +22,7 @@ object ImageCodec {
     /** Largest decoded size; bigger sources are subsampled while decoding. */
     private const val MAX_DECODE_PIXELS = 24_000_000L
 
+    /** The image as it will be sent: as is if it fits [limit], else re-encoded smaller. */
     fun prepare(blob: ClipBlob, limit: Int = Limits.MAX_IMAGE_BYTES): Prepared {
         val inBytes = blob.bytes.size
         if (!ImageFit.needsReencode(blob.mime, inBytes, limit)) return Prepared(blob, "image kept: ${blob.mime}, $inBytes bytes")

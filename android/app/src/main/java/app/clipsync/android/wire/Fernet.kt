@@ -9,6 +9,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+/** A bad Fernet key or token: malformed, wrong key or tampered, or not decryptable. */
 class FernetException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
@@ -30,6 +31,7 @@ class Fernet(keyBase64: String) {
         encryptionKey = SecretKeySpec(raw, 16, 16, "AES")
     }
 
+    /** Encrypt into a Fernet token (random IV, current time). */
     fun encrypt(plaintext: ByteArray): ByteArray {
         val iv = ByteArray(16).also { SecureRandom().nextBytes(it) }
         return encrypt(plaintext, System.currentTimeMillis() / 1000, iv)
@@ -45,6 +47,7 @@ class Fernet(keyBase64: String) {
         return Base64.getUrlEncoder().encode(signed + hmac(signed, signed.size))
     }
 
+    /** Check and decrypt a Fernet token. */
     fun decrypt(token: ByteArray): ByteArray {
         val raw = try {
             Base64.getUrlDecoder().decode(token)

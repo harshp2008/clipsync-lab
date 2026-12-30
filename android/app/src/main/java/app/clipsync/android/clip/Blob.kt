@@ -17,12 +17,14 @@ class ClipBlob(val mime: String, val bytes: ByteArray, val name: String? = null)
     val kind: BlobKind? get() = BlobTypes.kindOf(mime)
 }
 
+/** The kinds of non-text clip, with their wire name and size limit. */
 enum class BlobKind(val wire: String, val maxBytes: Int) {
     TEXT("text", Limits.MAX_TEXT_BYTES),
     IMAGE("image", Limits.MAX_IMAGE_BYTES),
     // FILE and CONTACT come later (roadmap P8); they will carry ClipBlob.name.
 }
 
+/** MIME types and file extensions of the clips the app accepts. */
 object BlobTypes {
     private val EXTENSIONS = linkedMapOf(
         "image/png" to "png",
@@ -58,16 +60,20 @@ object BlobTypes {
     /** Most bytes the helper reads from another app before conversion shrinks them. */
     const val MAX_RAW_IMAGE_READ = 48 * 1024 * 1024
 
+    /** The blob kind for a MIME type, or null if the app does not take it. */
     fun kindOf(mime: String): BlobKind? = when (mime) {
         in Limits.TEXT_MIMES -> BlobKind.TEXT
         in Limits.IMAGE_MIMES -> BlobKind.IMAGE
         else -> null
     }
 
+    /** True for any `image/` MIME type. */
     fun isImage(mime: String?): Boolean = mime != null && mime.trim().lowercase().startsWith("image/")
 
+    /** The file extension for a MIME type the app takes, or null. */
     fun extensionFor(mime: String): String? = EXTENSIONS[mime]
 
+    /** The MIME type for a file extension, or null. */
     fun mimeForExtension(extension: String): String? =
         EXTENSIONS.entries.firstOrNull { it.value == extension }?.key
 
@@ -78,6 +84,7 @@ object BlobTypes {
         return ClipPayload.of(kind.wire, blob.mime, blob.bytes)
     }
 
+    /** The blob carried by a received payload. */
     fun fromPayload(payload: ClipPayload) = ClipBlob(payload.mime, payload.body)
 }
 
@@ -95,6 +102,7 @@ fun InputStream.readAtMost(limit: Int): ByteArray? {
 
 /** Image type from the first bytes. The bytes win over what a provider claims. */
 object ImageSniffer {
+    /** The image type from the bytes' magic number, or null. */
     fun mimeOf(b: ByteArray): String? = when {
         b.startsWithBytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
         b.startsWithBytes(0xFF, 0xD8, 0xFF) -> "image/jpeg"
