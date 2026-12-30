@@ -1,8 +1,11 @@
 # Incoming-transfer status feed (design, v1)
 
-**Status: DESIGNED ONLY (2026-12-25).** No code yet. Written for the queued run
-`clipsync-incoming-status` (builds it) and `win11clip-incoming-tiles` (reads it). Record of the
-design run: `docs/experiments/2026-12-25-incoming-feed-design.md`.
+**Status: BUILT on branch `feat/incoming-signal` (2026-12-30), not on `main`, not installed.**
+meshcore `meshcore/coming.py` (hub, link, node), the daemon's feed `clipsync/incoming.py`, the
+Android app's announce (`wire/Coming.kt`), Win11Clip's reader (Win11Clip PR #23). Record:
+`docs/experiments/2026-12-30-incoming-signal.md`; where the code differs from this text it is listed
+there (choices C3 to C8: extra reasons `receive_off`, `paused`, `undecryptable`, and `written` on
+`arrived`). Design run: `docs/experiments/2026-12-25-incoming-feed-design.md`.
 
 Harsh, 25 Dec 04:55 IST: "when devices send images and it takes time... win11clip should make a
 fake spot for the incoming image(s, there could be more than one) and show them in the correct

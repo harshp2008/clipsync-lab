@@ -5,9 +5,17 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-25 by `2026-12-25-incoming-feed-design.md`.
+Last updated: 2026-12-30 by `2026-12-30-incoming-signal.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-30, incoming feed built, build plan Part 0; `2026-12-30-incoming-signal.md`, branch `feat/incoming-signal`, draft PR)
+
+* meshcore early signal (`coming_sub`/`coming_ready`, `state_coming`, `state_dropped`, generic names), the daemon's
+  `incoming` feed on `subscribe`, the Android app's announce, B77 fixed; Win11Clip reads it (Win11Clip PR #23) and
+  its `--slow` live check passes with a 5.9 MB image (tile median 0.64 s, 9 of 10 runs within 1 s). Nothing installed.
+
+**To do:** Harsh: review both PRs, O17, O18; Part P merges. **Bugs:** B77 and B78 fixed; none new open.
 
 ## DONE (2026-12-25, incoming-transfer status feed, design only; `2026-12-25-incoming-feed-design.md`, branch `docs/burn-clipsync-feed-design`, draft PR)
 
@@ -15,7 +23,7 @@ Last updated: 2026-12-25 by `2026-12-25-incoming-feed-design.md`.
   (meshcore, generic); local `incoming` events on the existing `subscribe` stream; states `sending`, `forwarding`,
   `writing`, `arrived`, `failed`, `timed_out`; restart, link/unlink, security, test plan. No code, 0 tests run.
 
-**To do:** build it (item `clipsync-incoming-status`); Harsh: O17, O18. **Bugs:** none new.
+**To do:** built 2026-12-30 (above). **Bugs:** none new.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 

@@ -207,6 +207,11 @@ Same commands from the shell: `clipsync status`, `clipsync subscribe`,
 | `hub` | the hub, its role or this device's connection changed | `connected`, `hub` (or `null`) |
 | `rules` | a rule or the pause changed | `paused`, `send_to`, `receive_from`, and `changed` (`direction`, `device_id`, `allowed`) for a rule change |
 | `lagged` | the reader was too slow | `dropped`: how many events were lost (the queue holds 256) |
+| `incoming` | a clip from another device is on its way or ended (feature `incoming` 1; branch `feat/incoming-signal`) | `id`, `session`, `from` (`id`, `name`, `kind`, `color`), `order`, `kind`, `mime`, `wire_bytes`, `size`, `state` (`sending`, `forwarding`, `writing`, `arrived`, `failed`, `timed_out`), `reason`, `late`, `started`, `updated`, `deadline`; `on_clipboard` and `written` on `arrived`. Full rules: [`incoming-status-feed.md`](incoming-status-feed.md) |
+
+With the incoming feed the snapshot also has `"features":{"incoming":1}`, `"session"` (new on
+every daemon start) and `"incoming"` (the entries still on their way and those ended in the last
+60 s, at most 64). The socket refuses a peer of another uid (`SO_PEERCRED`).
 
 A device that is itself the hub also gets `roster` and `flow` events (from its own hub
 code), so a laptop acting as the hub shows the same feed as a member.
