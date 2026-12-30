@@ -11,7 +11,7 @@ runs on open PR branches may have changed the tablet). `docs/experiments/STATUS.
 | Device | What runs | From | Version | Unit |
 |---|---|---|---|---|
 | TV box `rk3188-box` (100.102.147.28) | hub (`role = "relay"`, group `family-a`) | `/opt/clipsync`, installed by `box/install.sh` | `555e929` | system unit `clipsync-relay` |
-| Main laptop | member daemon | detached worktree `~/.local/share/clipsync-live-main` | `555e929` | user unit `clipsync-daemon` (from `clipsync-member.service`) |
+| Main laptop | member daemon | detached worktree `~/.local/share/clipsync-live-main` | `555e929` code (the worktree is at `132b448`, which adds docs only) | user unit `clipsync-daemon` (from `clipsync-member.service`) |
 | Old laptop | member daemon (device `old-laptop`) | detached worktree `~/.local/share/clipsync-live` | `555e929` | user unit `clipsync-daemon` |
 | Tablet (SM-X616B) | Android debug build | `adb install -r` | 2026-12-24 build (APK `64cec27c…`, = `main`) | the app's foreground service |
 | Phone (A55) | Android debug build | `adb install -r` | 2026-12-18 fix-run build (APK `97a15b77…`, older than `main`) | the app's foreground service |
