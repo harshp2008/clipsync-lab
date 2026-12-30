@@ -27,7 +27,7 @@ bug is found or fixed.
 | B16 | 2026-12-05 | Phone APK was signed with a deleted throwaway key so `adb install -r` failed | FIXED | Debug builds pinned to `~/.android/debug.keystore`; one reinstall done |
 | B17 | 2026-12-05 | Laptop images over 6,000,000 bytes were refused by the phone side limit | FIXED (`feat/phone-verify-b17`) | `clipsync/imagefit.py` shrinks before send |
 | B18 | 2026-12-05 | A6 test's 50 ms probe timed out under load (became 8 times more frequent after B14) | FIXED (test uses 1.0 s) | |
-| B19 | 2026-12-05 | Images of about 1 MiB or more written with xclip left the laptop clipboard stuck (readers hang); existed on every earlier branch and `main` | FIXED | Written with `wl-copy` above 1,000,000 bytes |
+| B19 | 2026-12-05 | Images of about 1 MiB or more written with xclip left the laptop clipboard stuck (readers hang); existed on every earlier branch and `main` | FIXED | Written with `wl-copy` above 1,000,000 bytes (Wayland); on plain X11 the image helper serves it, and without the helper the write is refused (B77) |
 | B20 | 2026-12-05 | A received GIF/WebP was re-encoded by the phone on read-back and returned as PNG | FIXED (`feat/overnight-fixes`; GIF checked on the phone) | The bytes are compared with the received clip before any conversion (`SyncState.isSameImage`) |
 | B21 | 2026-12-05 | An image referenced only inside a clip's HTML cannot be read if its provider is not exported (Android grants item URIs only). Logged, not sent. Samsung Notes' real shape unknown | OPEN (Android limit) | |
 | B22 | 2026-12-05 | A file copy in Nautilus synced the **full file paths** as text (it offers them next to `x-special/gnome-copied-files`); present on every earlier branch | FIXED (`feat/recopy-dedupe`) | File-manager copies are ignored (`clipsync/clipboard.py`) |
@@ -76,6 +76,8 @@ bug is found or fixed.
 | B66 | 2026-12-23 | One failed clipboard write on the receiving laptop lost the clip | FIXED, same branch (`ef4a391`) | Retried after 1, 2, 4, 8 and 16 s (`clipsync/engine.py`) |
 | B67 | 2026-12-23 | Android: a hub handshake that is never answered left the app "connecting" for good | FIXED (`5bee6c0`), built and unit-tested 2026-12-24 (`anUnansweredHandshakeIsGivenUp`); installed on the tablet | 10 s limit (`HubClient.kt`) |
 | B68 | 2026-12-23 | A laptop daemon that starts puts its old clipboard over the group's newest clip (18 of 20 starts in a local test) | FIXED on `fix/startup-failback-2026-12-23` (`4e3e1bc`, 2026-12-24; behaviour change approved by Harsh, decision 27 in `10`) | The clipboard at the start is held until the hub has answered; the group's clip wins. A copy made while clipsync was off is not sent (accepted). `tests/test_b68_startup_clipboard.py` |
+| B77 | 2026-12-25 | On plain X11 (no `WAYLAND_DISPLAY`) without the image helper (no python-xlib), a received image over 1 MB was written with xclip and the clipboard stuck (B19's hang). Numbers B70 to B78 come from the plan (branch `docs/clipsync-plan`, PR #5) | FIXED on `feat/incoming-signal` (`1d13a57`) | The write is refused with an error naming python-xlib; the engine retries and the incoming feed ends the entry `failed` `write_failed`. `tests/test_b19_xclip_large_write.py` |
+| B78 | 2026-12-25 | No early signal for an incoming item on the local feed, so Win11Clip's loading tile never showed for a real image | FIXED on `feat/incoming-signal` (feature) | `incoming` feed; record `2026-12-30-incoming-signal.md` |
 | B69 | 2026-12-24 | **Not clipsync (home network):** two devices on the same access-point radio (`C0:D7:AA:D4:F2:73`, 5 GHz ch 161, the mesh node at `192.168.1.2`) cannot reach each other, though each reaches every other host; a LAN hub on the laptop is then unreachable from a phone on that radio | OPEN, environment | Seen after a Wi-Fi drop moved the tablet onto the laptop's radio. The tailnet path works. Check the router's client-isolation setting for that radio |
 | (Win11Clip B59) | 2026-12-18 | Win11Clip killed (863 MB peak) while its history held 40 MB and 10 MB test image entries | OPEN | Win11Clip keeps images as base64 in memory and one JSON file |
 | (Win11Clip B20) | 2026-12-05 | Original paste failure unreproduced; formatted text pastes plain; images over about 16 MB silently fail | OPEN | Separate repo tracker |
@@ -96,7 +98,7 @@ bug is found or fixed.
 | Android 13+ clears the primary clip after about 60 minutes | The phone's clipboard is not a history | Do not design around it |
 | Android Binder limit about 1 MB for the clip itself | Large clips cannot be carried raw | Image = file plus `content://` URI; bytes out of band |
 | GNOME Mutter has no data-control protocol | `wl-paste` flickers and can hang | xclip via XWayland by default |
-| xclip 0.13 cannot serve about 1 MiB or more | Large images get stuck | `wl-copy` above 1,000,000 bytes |
+| xclip 0.13 cannot serve about 1 MiB or more | Large images get stuck | `wl-copy` above 1,000,000 bytes on Wayland; the image helper (python-xlib) on X11, else refused (B77) |
 | Public Wi-Fi client isolation | No broadcast/multicast/direct traffic; discovery cannot work | Tailnet addresses, hotspot |
 | Two devices on different networks with no internet | Cannot reach each other | No fix |
 | Plane/flight with the box in luggage | No hub, no sync | Accepted; laptop can be hub if on the same link |

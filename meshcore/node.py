@@ -17,6 +17,7 @@ from meshcore.addressing import (
     ordered_addresses,
     parse_address,
 )
+from meshcore.coming import PHASE_SENDING, encode_coming_sub, encode_state_coming
 from meshcore.config import MeshConfig, PeerConfig, format_ws_url
 from meshcore.coordination import (
     HLC,
@@ -175,6 +176,14 @@ class Node:
         self._delivery = DeliveryTracker()
         self._confirmed: dict[StateVersion, None] = {}
         self.link_keepalive: float = LINK_KEEPALIVE_S
+
+        # Early signal (meshcore.coming), off until the app asks for it: then this node
+        # subscribes, announces its own uploads once the hub said coming_ready, and passes
+        # the hub's state_coming / state_dropped (and its own drops) to the callbacks.
+        self._coming: bool = False
+        self._hub_coming: bool = False  # the hub of the current link answered coming_sub
+        self._coming_callbacks: list[Callable[[str, StateVersion, int, str | None, str], None]] = []
+        self._dropped_callbacks: list[Callable[[str, StateVersion, str], None]] = []
 
         self._hub: HubServer | None = None
         self._election: Election | None = None
@@ -459,6 +468,7 @@ class Node:
             on_status=self._emit_status,
             local_acks=self._acks,
             on_delivery=self._handle_ack,
+            on_coming=self._handle_coming,
         )
         self._hub.start()
 
@@ -722,6 +732,18 @@ class Node:
                 link = self._link
                 if link is not None and link.connected:
                     self._delivery.sent(version)
+                    if self._coming and self._hub_coming:
+                        try:
+                            # Same connection, just before the frame: the hub has it first.
+                            link.send_control(
+                                encode_state_coming(
+                                    key, version, len(frame), mime=mime,
+                                    to=list(to) if to is not None else None,
+                                    phase=PHASE_SENDING,
+                                )
+                            )
+                        except Exception:
+                            pass
                     try:
                         link.send(frame)
                         with self._state_stats_lock:
@@ -746,6 +768,65 @@ class Node:
     def cancel_delivery(self) -> None:
         """Stop resending (the app was paused)."""
         self._delivery.cancel()
+
+    # -- early signal ------------------------------------------------------------
+
+    def enable_coming(self) -> None:
+        """Opt in to the early signal (``docs/design/incoming-status-feed.md``): from the
+        next connection, subscribe to it and announce this device's own uploads."""
+        if self._coming:
+            return
+        self._coming = True
+        with self._link_lock:
+            link = self._link
+        if link is not None and link.connected:
+            try:
+                link.send_control(encode_coming_sub())
+            except LinkError:
+                pass
+
+    def on_state_coming(
+        self, callback: Callable[[str, StateVersion, int, str | None, str], None]
+    ) -> None:
+        """``callback(key, version, wire_bytes, mime, phase)`` when a value for this
+        device is on its way (phase ``sending`` or ``forwarding``)."""
+        self._coming_callbacks.append(callback)
+        self.enable_coming()
+
+    def on_state_dropped(self, callback: Callable[[str, StateVersion, str], None]) -> None:
+        """``callback(key, version, reason)`` when an announced value will not come, or a
+        frame for this device was dropped here (``superseded``, ``rejected``,
+        ``undecryptable``)."""
+        self._dropped_callbacks.append(callback)
+        self.enable_coming()
+
+    def _handle_coming(self, event: dict[str, Any]) -> None:
+        """An early-signal event from the hub of our link, or from our own hub server."""
+        kind = event.get("event")
+        if kind == "ready":
+            self._hub_coming = True
+            return
+        version = event.get("version")
+        if not isinstance(version, StateVersion) or version.author == self.device_id:
+            return
+        if kind == "coming":
+            to = event.get("to")
+            if to is not None and self.device_id not in to:
+                return
+            for cb in list(self._coming_callbacks):
+                try:
+                    cb(event["key"], version, event["wire_bytes"], event["mime"], event["phase"])
+                except Exception:
+                    pass
+        elif kind == "dropped":
+            self._notify_dropped(event["key"], version, event["reason"])
+
+    def _notify_dropped(self, key: str, version: StateVersion, reason: str) -> None:
+        for cb in list(self._dropped_callbacks):
+            try:
+                cb(key, version, reason)
+            except Exception:
+                pass
 
     def on_clip(self, callback: Callable[[str, StateVersion, bytes], None]) -> None:
         """Like :meth:`on_state`, with the whole version (its ID, for :meth:`ack_state`)."""
@@ -1004,6 +1085,7 @@ class Node:
                     on_status=self._handle_client_status,
                     on_ack=self._handle_ack,
                     keepalive=self.link_keepalive,
+                    on_coming=self._handle_coming,
                 )
                 # The callback runs on the link worker thread *inside* connect(),
                 # while Node still holds _link_lock, so it must be given the link
@@ -1039,11 +1121,14 @@ class Node:
             return
 
         self._hub_acks = False
+        self._hub_coming = False
         self._delivery.connected()
         try:
             # Before state_sync, so the answer comes before the hub's stored clip does.
             if self._acks:
                 link.send_control(encode_ack_sub())
+            if self._coming:
+                link.send_control(encode_coming_sub())
             link.send_control(encode_state_sync())
         except Exception:
             return
@@ -1095,6 +1180,7 @@ class Node:
                 with self._state_stats_lock:
                     self._stat_rejected_skew += 1
                 self._log_skew_warning(key, version.author, version.wall_ms, now_ms)
+                self._notify_dropped(key, version, "rejected")
                 return
 
             # Not addressed to us: a hub that predates "to" sent it to everyone. Drop it.
@@ -1106,18 +1192,16 @@ class Node:
             if self._cipher is not None:
                 try:
                     decrypted = self._cipher.decrypt(body)
-                except MeshCryptoError:
-                    with self._lifecycle_lock:
-                        self._dropped_undecryptable += 1
-                    return
                 except Exception:
                     with self._lifecycle_lock:
                         self._dropped_undecryptable += 1
+                    self._notify_dropped(key, version, "undecryptable")
                     return
             else:
                 decrypted = body
 
             self._hlc.accept(version.wall_ms, version.counter)
+            held = self._state_register.get_version(key)
             won = self._state_register.merge(key, version, decrypted, frame_bytes=payload)
             if won:
                 with self._state_stats_lock:
@@ -1127,6 +1211,9 @@ class Node:
             else:
                 with self._state_stats_lock:
                     self._stat_ignored += 1
+                if held is not None and held > version:
+                    # A newer value is already here: last writer wins, this one is not used.
+                    self._notify_dropped(key, version, "superseded")
                 if version in self._confirmed:
                     self.ack_state(version)  # sent again: our confirmation was lost
             return
@@ -1157,13 +1244,10 @@ class Node:
         if self._cipher is not None:
             try:
                 decrypted = self._cipher.decrypt(body)
-            except MeshCryptoError:
-                with self._lifecycle_lock:
-                    self._dropped_undecryptable += 1
-                return
             except Exception:
                 with self._lifecycle_lock:
                     self._dropped_undecryptable += 1
+                self._notify_dropped(key, version, "undecryptable")
                 return
         else:
             decrypted = body

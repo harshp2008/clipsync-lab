@@ -130,6 +130,7 @@ class SyncEngine:
         known_ids: Callable[[], Iterable[str]] | None = None,
         notices: Any = None,
         display_name: str | None = None,
+        incoming: Any = None,
     ) -> None:
         if not isinstance(device_id, str) or not device_id.strip():
             raise ValueError("device_id must be a non-empty string")
@@ -188,6 +189,9 @@ class SyncEngine:
         self._notices = notices
         self._display_name = display_name or device_id
         self._last_read_failure: str | None = None
+        # The incoming feed (clipsync.incoming, through the daemon): writing, arrived and
+        # failed for each received clip. Called with the frame as received.
+        self._incoming = incoming
 
     # -- public API -----------------------------------------------------------
     def poll_once(self) -> SyncStats:
@@ -289,6 +293,18 @@ class SyncEngine:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _report(self, what: str, frame: bytes, *args: Any, **kwargs: Any) -> None:
+        """Tell the incoming feed what became of a received clip (best effort)."""
+        if self._incoming is None:
+            return
+        method = getattr(self._incoming, what, None)
+        if method is None:
+            return
+        try:
+            method(frame, *args, **kwargs)
+        except Exception:  # noqa: BLE001 - the feed must never break sync
+            logger.debug("incoming feed report failed")
+
     def _notify_arrived(self, content_hash: str) -> None:
         if self._notices is not None:
             try:
@@ -360,24 +376,28 @@ class SyncEngine:
 
     # -- receive path ---------------------------------------------------------
     def _handle_frame(self, frame: bytes, stats: SyncStats) -> None:
+        received = frame
         if self._paused():
             stats.dropped_paused += 1
+            self._report("failed", received, "paused", create=False)
             return
-        received = frame
         if self._codec is not None:
             try:
                 frame = self._codec.decrypt(frame)
             except CryptoError:
                 stats.dropped_invalid += 1
+                self._report("failed", received, "undecryptable")
                 return
         try:
             msg = decode_frame(frame)
         except PayloadTooLarge:
             stats.rejected_too_large += 1
             self._notify_failed("A copied item was too large to receive")
+            self._report("failed", received, "too_large")
             return
         except ValidationError:
             stats.dropped_invalid += 1
+            self._report("failed", received, "invalid")
             return
 
         if msg.origin == self.device_id:
@@ -388,12 +408,14 @@ class SyncEngine:
             # Receiving from this device is off: dropped here, whatever the hub forwarded.
             stats.dropped_rule += 1
             self._notify_dropped(msg.content_hash)
+            self._report("failed", received, "receive_off", create=False)
             return
 
         last = self._last_seq.get(msg.origin)
         if last is not None and msg.seq <= last:
             stats.dropped_stale += 1
             self._notify_dropped(msg.content_hash)
+            self._report("failed", received, "superseded")
             return
 
         if msg.msg_id in self._seen_ids:
@@ -402,11 +424,15 @@ class SyncEngine:
             self._confirm(received)
             # Seen means it was written here before: a re-announced resend is ready.
             self._notify_arrived(msg.content_hash)
+            self._report("arrived", received, written=False)
             return
 
         # The group's current value now, even if writing it here fails.
         self._current_hash = msg.content_hash
         self._remember(msg.content_hash)
+        if self._unwritten is not None:
+            # A newer clip came while the older one still waited for its write.
+            self._report("failed", self._unwritten[1], "superseded")
         self._unwritten = None
 
         if msg.content_hash == self._last_local_hash:
@@ -416,8 +442,10 @@ class SyncEngine:
             stats.dropped_dup += 1
             self._confirm(received)
             self._notify_arrived(msg.content_hash)
+            self._report("arrived", received, written=False)
             return
 
+        self._report("writing", received, msg.payload)
         try:
             self._clipboard.write(msg.payload)
         except CLIPBOARD_FAILURES as exc:
@@ -449,6 +477,7 @@ class SyncEngine:
         stats.applied += 1
         self._confirm(received)
         self._notify_arrived(msg.content_hash)
+        self._report("arrived", received, written=True)
 
     def _retry_write(self, stats: SyncStats) -> None:
         """Try the received clip whose write failed again, when due (B66).
@@ -461,6 +490,7 @@ class SyncEngine:
         msg, received = self._unwritten
         if self._paused():
             self._unwritten = None
+            self._report("failed", received, "paused")
             return
         try:
             self._clipboard.write(msg.payload)
@@ -470,6 +500,7 @@ class SyncEngine:
             if self._write_failures >= len(WRITE_RETRY_S):
                 self._unwritten = None
                 logger.warning("a received clip could not be put on the clipboard; giving up")
+                self._report("failed", received, "write_failed")
             else:
                 self._write_due = self._monotonic() + WRITE_RETRY_S[self._write_failures]
             return
@@ -521,6 +552,9 @@ class SyncEngine:
             # The write that reported a failure did get through after all.
             self._written(*unwritten, stats)
             return
+        if unwritten is not None:
+            # Something was copied here meanwhile: that copy is newer.
+            self._report("failed", unwritten[1], "superseded")
 
         if self._paused():
             # Seen, never sent: not now and not when the pause ends.
