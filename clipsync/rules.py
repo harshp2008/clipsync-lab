@@ -52,14 +52,17 @@ class Rules:
 
     @property
     def paused(self) -> bool:
+        """True while the global pause is on."""
         with self._lock:
             return self._paused
 
     def send_allowed(self, device_id: str) -> bool:
+        """True if clips may be sent to this device."""
         with self._lock:
             return self._send_to.get(device_id, True)
 
     def receive_allowed(self, device_id: str) -> bool:
+        """True if clips from this device may be applied."""
         with self._lock:
             return self._receive_from.get(device_id, True)
 
@@ -77,6 +80,7 @@ class Rules:
             return [i for i in known if self._send_to.get(i, True)]
 
     def snapshot(self) -> dict[str, Any]:
+        """The rules as a JSON-ready dict (for ``rules get`` and the status feed)."""
         with self._lock:
             return {
                 "paused": self._paused,

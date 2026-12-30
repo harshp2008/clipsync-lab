@@ -52,6 +52,7 @@ _MAX_ANNOUNCE = 2048
 
 @dataclass(frozen=True)
 class Announce:
+    """An announce frame: an image is on its way (content hash, type, size, sender)."""
     id: str  # the clip's content hash
     mime: str
     size: int
@@ -59,12 +60,14 @@ class Announce:
     to: tuple[str, ...] | None
 
     def addressed_to(self, device_id: str) -> bool:
+        """True if this announce is for ``device_id`` (no ``to`` list means everyone)."""
         return self.to is None or device_id in self.to
 
 
 def announce_bytes(
     content_hash: str, mime: str, size: int, name: str, to: Iterable[str] | None
 ) -> bytes:
+    """Encode an announce frame for the given clip."""
     body: dict[str, Any] = {
         "t": ANNOUNCE_TYPE,
         "v": 1,
@@ -140,6 +143,7 @@ class DesktopNotifier:
 
     def show(self, summary: str, body: str = "", *, handle: int | None = None,
              expire_ms: int = -1) -> int:
+        """Show or replace a desktop notice; return its handle for ``close``."""
         with self._lock:
             if handle is None:
                 handle = self._next
@@ -148,6 +152,7 @@ class DesktopNotifier:
         return handle
 
     def close(self, handle: int) -> None:
+        """Close the notice with this handle (queued, never blocks)."""
         self._jobs.put(("close", handle, "", "", 0))
 
     def flush(self, timeout: float = 5.0) -> None:
