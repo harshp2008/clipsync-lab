@@ -11,7 +11,7 @@ box, phone, tablet or installed Win11Clip.
 |---|---|
 | Date and time | 2026-12-30, 08:56 IST to 10:59 IST |
 | Laptop | Main: hostname `harsh`, HP Laptop 15-fd1xxx (`/sys/class/dmi/id/product_name`), Intel Core Ultra 7 155H, 22 threads, 22 GB RAM (`MemTotal` 24,008,112 kB), Ubuntu 24.04.5 LTS, GNOME Shell 46.0, kernel 7.0.0-56-generic |
-| Repo, branch | `clipsync-lab`, `feat/incoming-signal` in its own worktree `../clipsync-lab-wq-incoming`, from `origin/main` `132b448` |
+| Repo, branch | `clipsync-lab`, `feat/incoming-signal` in its own worktree `../clipsync-lab-wq-incoming`, from `origin/main` `132b448`; draft PR #6 (Win11Clip: draft PR #23) |
 | Head | code and docs `9d5331b` (final gate passed there); this record's own commit follows it. Win11Clip `bc170d5` |
 | Tools | Python 3.12.3, pytest 7.4.4, websockets 10.4, OpenJDK 21 and 25, cargo 1.98.1, Node 24.24.0 |
 | Load at start | load average 4.55 / 3.93 / 3.29, 11 `claude` processes (other runs busy); no timing was measured at start |

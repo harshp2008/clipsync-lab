@@ -9,7 +9,7 @@ Last updated: 2026-12-30 by `2026-12-30-incoming-signal.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
-## DONE (2026-12-30, incoming feed built, build plan Part 0; `2026-12-30-incoming-signal.md`, branch `feat/incoming-signal`, draft PR)
+## DONE (2026-12-30, incoming feed built, build plan Part 0; `2026-12-30-incoming-signal.md`, branch `feat/incoming-signal`, draft PR #6)
 
 * meshcore early signal (`coming_sub`/`coming_ready`, `state_coming`, `state_dropped`, generic names), the daemon's
   `incoming` feed on `subscribe`, the Android app's announce, B77 fixed; Win11Clip reads it (Win11Clip PR #23) and
