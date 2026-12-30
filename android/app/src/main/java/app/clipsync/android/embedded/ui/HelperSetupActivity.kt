@@ -13,7 +13,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,17 +27,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.clipsync.android.ConfigStore
@@ -221,6 +214,8 @@ private fun Wizard(activity: Activity, restart: Boolean) {
                         "Next: clipsync opens Developer options. Turn on Wireless debugging, tap \"Pair device with pairing code\" and leave that " +
                             "window open. Pull down the notification shade and type the 6-digit code into clipsync's notification.",
                     )
+                    // This is one of the two places that change the mode, so say so.
+                    if (store.useShizuku) Body("This switches clipsync from the Shizuku app to the built-in helper.")
                     Primary(if (facts.paired) "Pair again" else "Start pairing") {
                         switchToBuiltInHelper(activity, store)
                         Fixes.startPairing(activity)
@@ -357,16 +352,4 @@ fun FailureCard(activity: Activity, f: HelperFailure, action: FixAction = f.acti
             Button(onClick = { Fixes.perform(activity, action) }, modifier = Modifier.padding(top = 10.dp)) { Text(action.label) }
         }
     }
-}
-
-@Composable
-fun ClipsyncTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val scheme: ColorScheme = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
 }

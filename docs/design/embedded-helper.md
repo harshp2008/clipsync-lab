@@ -281,10 +281,13 @@ standby and "Put unused apps to sleep" can stop a background app; the en-GB stri
 ## 7. Settings and the old path
 
 * "Restart helper", "Re-run setup", "Diagnostics" (copyable, redacted).
-* "Use the old Shizuku app instead": while on, the app never starts the embedded helper and binds
-  through Shizuku exactly as before. While off, the app never touches Shizuku. Default: **on** for an
-  install that was set up before this version (so Harsh's phone keeps working when the APK is
-  updated), **off** for a new install. The wizard turns it off when the user taps "Start pairing"
-  (or "Already paired: skip"), because pairing and launching run inside the embedded mode. If setup
-  then fails, phone-to-laptop stays paused with a failure card until it is fixed or the switch is
-  turned back on. The Shizuku app may stay installed; it is ignored.
+* The helper setting ("Built-in helper" or "Shizuku app (the old way)", `HelperSetting.kt`; a switch named "Use the
+  old Shizuku app instead" until 2026-12-30): in Shizuku mode the app never starts the embedded helper and binds through
+  Shizuku exactly as before; in built-in mode it never touches Shizuku.
+* The mode changes only when the user picks it: in that setting, or in the wizard by tapping "Start pairing" (or
+  "Already paired: skip"), which says so when it leaves Shizuku. Pairing and launching run inside the embedded mode. If
+  setup then fails, phone-to-laptop stays paused with a failure card until it is fixed or Shizuku is picked again. The
+  Shizuku app may stay installed; it is ignored.
+* The first value is decided once, at process start, and stored (`HelperMode.kt`, B71). A new install: built-in. An
+  install that already has settings and no stored value: Shizuku only if the Shizuku app is installed and the built-in
+  helper was never paired or set up (a phone set up before the built-in helper keeps working when updated).

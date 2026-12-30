@@ -20,15 +20,19 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class HelperStore(context: Context) {
     private val prefs = context.getSharedPreferences("helper", Context.MODE_PRIVATE)
-    private val legacy = context.getSharedPreferences("clipsync", Context.MODE_PRIVATE)
+    private val mode = HelperMode(prefs, context.getSharedPreferences("clipsync", Context.MODE_PRIVATE)) {
+        runCatching { context.packageManager.getPackageInfo(SHIZUKU_APP, 0) }.isSuccess
+    }
 
-    /**
-     * "Use the old Shizuku app instead". Default on for an install that was set up before the
-     * embedded helper existed (so an update does not stop a working phone), off for a new one.
-     */
+    /** "Use the old Shizuku app instead". Only the user changes it: see [HelperMode]. */
     var useShizuku: Boolean
-        get() = if (prefs.contains(KEY_SHIZUKU)) prefs.getBoolean(KEY_SHIZUKU, false) else legacy.contains("urls")
-        set(value) = prefs.edit().putBoolean(KEY_SHIZUKU, value).apply()
+        get() = mode.useShizuku
+        set(value) {
+            mode.useShizuku = value
+        }
+
+    /** At process start, before anything can save settings. */
+    fun decideMode() = mode.decide()
 
     var setupDone: Boolean
         get() = prefs.getBoolean("setup_done", false)
@@ -116,6 +120,6 @@ class HelperStore(context: Context) {
 
     private companion object {
         const val ALIAS = "clipsync-adb-key"
-        const val KEY_SHIZUKU = "use_shizuku"
+        const val SHIZUKU_APP = "moe.shizuku.privileged.api" // also under <queries> in the manifest
     }
 }

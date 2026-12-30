@@ -96,12 +96,13 @@ step 2; the token and key are not printed):
 ```bash
 python3 scripts/phone_configure.py ~/.config/clipsync/phone-test.toml --serial RZCX809Y0FT
 ```
-Expected log: `clipsync: debug config saved, sync started`. Then open clipsync once, tap
+Expected log: `clipsync: debug config saved, sync started`. These steps test the Shizuku path, and a new install
+uses the built-in helper: open clipsync once, pick "Shizuku app (the old way)" under "Phone-to-laptop helper", tap
 "Allow Shizuku" and allow notifications. (Worked on the A55 on 2026-12-05. If it fails,
 type the values as below.) To paste the token and key, use scrcpy with Ctrl+V, then
 **close scrcpy** (it syncs the clipboard itself and would fake every result below).
 Address `ws://LAPTOP_IP:48765/`, device id `phone`, group `family-a`. Tap "Save and
-start background sync", allow notifications, tap "Allow Shizuku" and allow.
+start background sync", allow notifications, pick "Shizuku app (the old way)", tap "Allow Shizuku" and allow.
 
 Expected notification: `clipsync running` / `Hub: connected`.
 ```bash
@@ -187,7 +188,7 @@ uninstalled, so this is a fresh install. Builds always use `~/.android/debug.key
 ```bash
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
-Then step 6 again (**Allow Shizuku again**). Expected log: `clipsync-helper: listening`.
+Then step 6 again (**pick Shizuku and Allow Shizuku again**: a fresh install). Expected log: `clipsync-helper: listening`.
 
 **B. Test images without a real app (debug build only).**
 ```bash

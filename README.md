@@ -26,6 +26,11 @@ tablet runs it; the live laptop daemon, the box and the A55 still run the 2026-1
 whatever is copied, including anything a password manager marks as secret or sensitive,
 encrypted end to end between your own devices; the hub cannot read clips.
 
+**Which phone-to-laptop helper the Android app uses** (2026-12-30): the built-in one, unless you pick the old Shizuku
+app in the "Phone-to-laptop helper" setting on the main screen (or had set up with Shizuku before the built-in helper
+existed). Saving or joining does not change it. Until that day a new install moved to Shizuku the first time it saved
+(B71); installed apps get the fix with their next update.
+
 ## What is here
 
 | Path | What |

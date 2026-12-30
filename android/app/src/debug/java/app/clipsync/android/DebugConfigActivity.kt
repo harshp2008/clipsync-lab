@@ -9,7 +9,7 @@ import app.clipsync.android.wire.Fernet
  * DEBUG BUILDS ONLY. Saves the connection settings and starts background sync, so a test
  * run needs no typing on the phone. Guarded by DUMP (the adb shell has it, apps do not).
  * Use `scripts/phone_configure.py`; it never prints the token or the key. No value is
- * logged here either. Shizuku permission still has to be allowed once on the phone.
+ * logged here either. The phone-to-laptop helper still has to be set up once on the phone.
  *
  * Extras: urls, token, e2e_key, device_id, group_id.
  */

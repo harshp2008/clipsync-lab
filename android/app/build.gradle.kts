@@ -1,14 +1,16 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    // Compose is used only for the helper set-up wizard and diagnostics (embedded helper).
+    // Compose is used for the helper (its setting, set-up wizard and diagnostics) and the Tailscale screen.
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "app.clipsync.android"
-    compileSdk = 36
-    buildToolsVersion = "35.0.0"
+    // 37.1: what Compose 1.13 (Material 3 1.5.0) asks for. targetSdk stays 34, so the app behaves as before.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "app.clipsync.android"
@@ -40,13 +42,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 
     sourceSets {
         // One copy of the wire vectors, shared with the Python tests.
-        getByName("test").resources.srcDir("../../tests/vectors")
+        getByName("test").resources.directories.add("../../tests/vectors")
     }
 
     testOptions {
@@ -64,7 +63,7 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.11.0")
-    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.10.1")

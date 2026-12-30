@@ -1,7 +1,6 @@
 package app.clipsync.android
 
 import android.Manifest
-import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -13,14 +12,21 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import app.clipsync.android.clip.PasteTypes
 import app.clipsync.android.embedded.HelperLink
 import app.clipsync.android.embedded.HelperMainScreen
+import app.clipsync.android.embedded.HelperMainUi
 import app.clipsync.android.embedded.HelperManager
 import app.clipsync.android.embedded.HelperStore
+import app.clipsync.android.embedded.ui.ClipsyncTheme
 import app.clipsync.android.embedded.ui.DiagnosticsActivity
+import app.clipsync.android.embedded.ui.HelperSetting
 import app.clipsync.android.embedded.ui.HelperSetupActivity
 import app.clipsync.android.tailnet.AndroidTailnetPrefs
 import app.clipsync.android.tailnet.ExpiryCue
@@ -35,7 +41,7 @@ import android.widget.Toast
 import rikka.shizuku.Shizuku
 
 /** Bare setup screen for the spike: connection settings, start/stop, Shizuku permission. */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) // secrets are typed here
@@ -106,13 +112,23 @@ class MainActivity : Activity() {
         }
         // --- Phone-to-laptop helper (built-in helper, or the old Shizuku app as a fallback) ---
         val helperStore = HelperStore(this)
-        column.addView(TextView(this).apply { text = "\nPhone-to-laptop helper"; textSize = 18f })
-        helperStatus = TextView(this).also { column.addView(it) }
-        // Everything set up and running: text only, no "set up" or "start" title or button here.
-        setupButton = Button(this).apply {
-            text = "Set up the built-in helper"
-            setOnClickListener(View.OnClickListener { startActivity(Intent(this@MainActivity, HelperSetupActivity::class.java)) })
-        }.also { column.addView(it) }
+        column.addView(
+            ComposeView(this).apply {
+                setContent {
+                    ClipsyncTheme {
+                        helperSetting?.let { (useShizuku, ui) ->
+                            HelperSetting(
+                                useShizuku = useShizuku,
+                                ui = ui,
+                                onPick = ::pickHelper,
+                                onSetUp = { startActivity(Intent(this@MainActivity, HelperSetupActivity::class.java)) },
+                                onAllowShizuku = ::requestShizuku,
+                            )
+                        }
+                    }
+                }
+            },
+        )
         column.addView(TextView(this).apply { text = "\nSettings"; textSize = 16f })
         button("Re-run setup") {
             startActivity(Intent(this, HelperSetupActivity::class.java).putExtra(HelperSetupActivity.EXTRA_RESTART, true))
@@ -143,26 +159,6 @@ class MainActivity : Activity() {
             },
         )
         column.addView(
-            Switch(this).apply {
-                text = "Use the old Shizuku app instead"
-                isChecked = helperStore.useShizuku
-                setOnCheckedChangeListener { _, on ->
-                    helperStore.useShizuku = on
-                    // Never both: stop the built-in helper when going back to Shizuku.
-                    if (on) {
-                        HelperLink.stop()
-                        HelperManager.get(this@MainActivity).apply { stop(); start() } // B44: reset the stale state
-                    }
-                    if (store.serviceEnabled && store.load() != null) {
-                        stopService(Intent(this@MainActivity, SyncService::class.java))
-                        SyncService.start(this@MainActivity)
-                    }
-                    showHelperStatus()
-                }
-            },
-        )
-        button("Allow Shizuku (old app only)") { requestShizuku() }
-        column.addView(
             TextView(this).apply {
                 text = "Add the \"Send clip\" and \"Get clip\" tiles from the Quick Settings edit screen."
             },
@@ -180,7 +176,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private var helperStatus: TextView? = null
+    /** (use Shizuku, its status): what the helper setting shows. */
+    private var helperSetting by mutableStateOf<Pair<Boolean, HelperMainUi>?>(null)
     private var tailnetStatus: TextView? = null
     private var tailnetButton: Button? = null
     private var tailnet: TailnetController? = null
@@ -208,7 +205,6 @@ class MainActivity : Activity() {
             else -> "Tailscale settings"
         }
     }
-    private var setupButton: Button? = null
     private val helperChanged: () -> Unit = { showHelperStatus() }
 
     override fun onResume() {
@@ -229,9 +225,25 @@ class MainActivity : Activity() {
     private fun showHelperStatus() {
         val m = HelperManager.get(this)
         val store = HelperStore(this)
-        val ui = HelperMainScreen.ui(store.useShizuku, m.state, m.failure, store.setupDone)
-        helperStatus?.text = ui.status
-        setupButton?.visibility = if (ui.showSetupButton) View.VISIBLE else View.GONE
+        helperSetting = store.useShizuku to HelperMainScreen.ui(store.useShizuku, m.state, m.failure, store.setupDone)
+    }
+
+    /** The user picked a helper in the setting. Tapping the one already in use changes nothing. */
+    private fun pickHelper(useShizuku: Boolean) {
+        val helperStore = HelperStore(this)
+        if (helperStore.useShizuku == useShizuku) return
+        helperStore.useShizuku = useShizuku
+        // Never both: stop the built-in helper when going back to Shizuku.
+        if (useShizuku) {
+            HelperLink.stop()
+            HelperManager.get(this).apply { stop(); start() } // B44: reset the stale state
+        }
+        val store = ConfigStore(this)
+        if (store.serviceEnabled && store.load() != null) {
+            stopService(Intent(this, SyncService::class.java))
+            SyncService.start(this)
+        }
+        showHelperStatus()
     }
 
     private fun requestShizuku() {

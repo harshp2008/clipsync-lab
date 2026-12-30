@@ -17,7 +17,9 @@ Debug builds can also be configured from the laptop, without typing on the phone
 
 ## Build (from the repository root)
 
-Needs JDK 17 to 21 (JDK 25 fails with "What went wrong: 25.0.5.1", 2026-12-24: set `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` where 25 is the default), Android SDK platform 36 and build-tools 35.0.0, `ANDROID_HOME` set.
+Needs JDK 17 to 21 (JDK 25 fails with "What went wrong: 25.0.5.1", 2026-12-24: set `JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` where 25 is the default), Android SDK platform 37.1 (`platforms;android-37.1`) and build-tools 36.0.0, `ANDROID_HOME` set.
+The build is Gradle 9.5.1, Android Gradle plugin 9.3.3, Kotlin 2.2.21 and Compose BOM 2026.12.00 (Material 3
+1.5.0, which needs that toolchain); `targetSdk` stays 34.
 
 First build the built-in Tailscale library, `app/libs/tsbridge.aar` (not committed; again after
 any change under `tsbridge/`). It needs Go and an Android NDK (`ANDROID_NDK_HOME`), and
@@ -32,6 +34,13 @@ scripts/build_tsbridge.sh
 ```
 
 APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+
+## Helper mode check on an emulator
+
+`python3 scripts/android_helper_mode_check.py android/app/build/outputs/apk/debug/app-debug.apk --serial emulator-5554`
+checks that the phone-to-laptop helper mode changes only when picked (B71): a fresh install, saving, switching both
+ways, restarts; with `--old-apk` also the update from a build before the fix. It uninstalls the app, so it refuses
+anything but an emulator.
 
 ## Interop check against the Python hub (loopback, throwaway secrets, fake clipboard)
 

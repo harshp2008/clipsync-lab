@@ -75,7 +75,7 @@ encrypted end to end between your own devices. (The skip was removed 2026-12-05.
 | Service resumes after an app update and when the app is opened (B26) | VERIFIED 2026-12-05 |
 | Helper bound again until connected, also after it dies (B29) | VERIFIED 2026-12-05 |
 | Quick Settings tiles (Send clip / Get clip), invisible activity, boot receiver, Keystore | BUILT, **never run** |
-| Built-in helper (no Shizuku app): own Wireless-debugging adb client (SPAKE2 pairing, STLS connect, shell stream), own `app_process` helper, state machine, Compose setup wizard, redacted diagnostics, "Use the old Shizuku app instead" switch (`feat/embedded-helper`, 2026-12-06, `docs/design/embedded-helper.md`) | BUILT; pairing proven against the laptop's real `adb pair`; helper launch, handoff, death, app-crash re-handoff and APK-replace exit **VERIFIED on the A55 over USB adb**. The app's own pairing/connect against the phone's adbd, the wizard on screen and boot: **not run** (needs Harsh) |
+| Built-in helper (no Shizuku app): own Wireless-debugging adb client (SPAKE2 pairing, STLS connect, shell stream), own `app_process` helper, state machine, Compose setup wizard, redacted diagnostics, a helper setting to pick the Shizuku app instead (`feat/embedded-helper`, 2026-12-06, `docs/design/embedded-helper.md`) | BUILT; pairing proven against the laptop's real `adb pair`; helper launch, handoff, death, app-crash re-handoff and APK-replace exit **VERIFIED on the A55 over USB adb**. The app's own pairing/connect against the phone's adbd, the wizard on screen and boot: **not run** (needs Harsh) |
 | Hub election/failback, UDP discovery in Kotlin | DESIGNED ONLY. The stub tries a fixed address list (spaces or commas in the hub address field); after a working link drops it tries the first again, which with B30 gave a working failback on the phone 2026-12-05. It does not probe while connected |
 | QR setup, "too large" notification, "Never sleeping apps" prompt, age limit on the stored value | DESIGNED ONLY |
 | Files, contacts | Not built; generic blob path ready, wire kind reserved |
@@ -98,7 +98,7 @@ wizard, `SyncService` runs `HelperManager`: Wi-Fi -> switch Wireless debugging o
 with our Keystore-wrapped key -> launch the helper with `app_process` as shell -> the helper hands
 its binder to our provider. Boot uses the same path (no tap). A new Wi-Fi network still needs one
 "Always allow" tap (Android's dialog). Reads return nothing while the phone is locked (Android rule).
-Existing installs stay on Shizuku until the wizard is run; new installs use the built-in helper.
+Installs set up with Shizuku stay on it until the user picks the built-in helper; new installs use the built-in helper (the mode is stored once and only the user changes it, B71).
 
 ## 6. Reconnect, battery
 
@@ -141,5 +141,5 @@ Android test plan T0 to T8 in `android-seamless-clipboard.md` (**T2 first**).
   add `--ez sensitive true` to mark it as password managers do.
 * The phone's `adbd` logs the whole command of `adb shell <command>`: never put a secret on
   one (B32).
-* Build: `./android/gradlew -p android assembleDebug testDebugUnitTest` (JDK 17+, SDK platform 36, build-tools 35.0.0, `ANDROID_HOME`). APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
+* Build: `./android/gradlew -p android assembleDebug testDebugUnitTest` (JDK 17 to 21, SDK platform 37.1, build-tools 36.0.0, `ANDROID_HOME`; AGP 9.3.3, Gradle 9.5.1, Kotlin 2.2.21, Material 3 1.5.0 since 2026-12-30). APK: `android/app/build/outputs/apk/debug/app-debug.apk`.
 * Android allows one active VPN: Tailscale occupies it.
