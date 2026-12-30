@@ -597,3 +597,71 @@ def test_the_hubs_own_device_gets_the_feed_too(tmp_path: Path) -> None:
         for d in daemons.values():
             d.close()
         stop_all(cluster)
+
+
+# -- scripts/fake_incoming_feed.py ----------------------------------------------------------
+
+
+def _fake_feed(tmp_path: Path, scenario: str):
+    import subprocess
+    import sys
+
+    path = tmp_path / "fake" / "control.sock"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "fake_incoming_feed.py"
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(script), "--socket", str(path), "--scenario", scenario],
+        stdout=subprocess.PIPE, text=True,
+    )
+    assert proc.stdout is not None and "fake incoming feed" in proc.stdout.readline()
+    return proc, path
+
+
+def _read_stream(path: Path, count: int, timeout: float = 15.0) -> list[dict]:
+    import socket as socket_module
+
+    with socket_module.socket(socket_module.AF_UNIX) as conn:
+        conn.settimeout(timeout)
+        conn.connect(str(path))
+        conn.sendall(b"subscribe\n")
+        reader = conn.makefile("r")
+        lines = []
+        for text in reader:
+            lines.append(json.loads(text))
+            if len(lines) >= count:
+                break
+        return lines
+
+
+def test_the_fake_feed_serves_three_images_out_of_order(tmp_path: Path) -> None:
+    proc, path = _fake_feed(tmp_path, "three")
+    try:
+        assert oct(path.stat().st_mode & 0o777) == "0o600"
+        lines = _read_stream(path, 1 + 3 + 9)
+        assert lines[0]["features"] == {"incoming": 1}
+        events = lines[1:]
+        ids = [e["id"] for e in events[:3]]
+        assert [e["order"] for e in events[:3]] == sorted(e["order"] for e in events[:3])
+        arrived = [e["id"] for e in events if e["state"] == "arrived"]
+        assert arrived == [ids[1], ids[0], ids[2]]
+    finally:
+        proc.terminate()
+        proc.wait(5)
+
+
+def test_the_fake_feed_old_daemon_and_restart(tmp_path: Path) -> None:
+    proc, path = _fake_feed(tmp_path, "old")
+    try:
+        snapshot = _read_stream(path, 1)[0]
+        assert "features" not in snapshot and "incoming" not in snapshot
+    finally:
+        proc.terminate()
+        proc.wait(5)
+    proc, path = _fake_feed(tmp_path, "restart")
+    try:
+        first = _read_stream(path, 3)  # snapshot, sending, forwarding, then EOF
+        second = _read_stream(path, 4)
+        assert first[0]["session"] != second[0]["session"]
+        assert second[-1]["state"] == "arrived" and second[-1]["id"] == first[1]["id"]
+    finally:
+        proc.terminate()
+        proc.wait(5)
