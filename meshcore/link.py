@@ -41,6 +41,17 @@ from meshcore.status import decode_status
 
 logger = logging.getLogger("meshcore.link")
 
+
+def _not_debug(record: logging.LogRecord) -> bool:
+    return record.levelno > logging.DEBUG
+
+
+# websockets logs every handshake header at DEBUG, "Authorization: Bearer <token>"
+# included, so --log-level DEBUG wrote the group token into the journal, on the hub for
+# every device that connected. Only its DEBUG records are dropped; no level changes.
+for _name in ("websockets.client", "websockets.server"):
+    logging.getLogger(_name).addFilter(_not_debug)
+
 # Upper bound on Link.close(): the worker's own teardown takes about 1 s.
 CLOSE_JOIN_TIMEOUT_S = 5.0
 
