@@ -17,8 +17,14 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- To see whether the Shizuku app is there, when an old install's helper mode is decided. -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <!-- Cleartext ws:// on purpose: content is end-to-end encrypted. The token is not (bug B4). -->
     <application
+        android:name=".ClipsyncApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_clip"
         android:label="@string/app_name"
