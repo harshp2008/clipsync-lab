@@ -42,6 +42,8 @@ sees ciphertext. It must also work with no internet (hotspot, plane Wi-Fi).
 | 13 | [13-agent-rules.md](13-agent-rules.md) | Rules every AI agent must follow in this repo |
 | 14 | [14-backlog.md](14-backlog.md) | Harsh's later ideas with his reasons; nothing in it is built |
 
+Code layout (folders and modules): [`../ARCHITECTURE.md`](../ARCHITECTURE.md). Index of the rest of `docs/`: [`../README.md`](../README.md).
+
 ## 3. How to keep this folder alive (mandatory)
 
 1. **Before work:** read this README and the files relevant to your task, plus
