@@ -61,4 +61,4 @@ device, how long the copy took to appear, and any daemon log line.
 - Report back: OS + GNOME version, `uname -r`, whether XWayland was running
   (`pgrep Xwayland`), the exact daemon log lines for #11/#12, and the FAIL rows with
   their observations. Those decide whether xclip becomes the default on Wayland
-  sessions (see `docs/orchestrator/NEEDS_HUMAN.md`, H31).
+  sessions (see `docs/archive/orchestrator/NEEDS_HUMAN.md`, H31).

@@ -83,7 +83,7 @@ Android specifics: `docs/research/android-seamless-clipboard.md`.
 | E2E encryption | Done (meshcore Fernet per group; hub never sees key; non-loopback bind refuses without `e2e_key`) | Duplicate crypto stacks (`clipsync/crypto.py` legacy codec vs `meshcore/crypto.py`) | S |
 | Transport security (H15) | Bearer token in cleartext over `ws://` | Challenge-response auth (above) | M |
 | Installer with auto deps | None (`pip install -e .` by hand; units written, never installed) | Installer per device kind; port preflight; version pinning | M |
-| Android client | **Missing.** `docs/android-side.md` is UNTESTED and predates meshcore | Kotlin app: meshcore client, Fernet, state channel, FGS; Shizuku helper for phone→laptop | L |
+| Android client | **Missing.** `docs/archive/android-side.md` is UNTESTED and predates meshcore | Kotlin app: meshcore client, Fernet, state channel, FGS; Shizuku helper for phone→laptop | L |
 | Images | Protocol supports png/jpeg/webp/gif up to 8 MiB raw (~6 MiB through mesh); laptop daemon handles them | Android image read (URI) and write (FileProvider); real-desktop image test | M |
 | Files, contacts | Missing | Later: files need chunking (not the 8 MiB state frame); contacts = vCard text, small | L |
 | Windows | Missing | Later: clipboard backend + service wrapper; protocol is portable | M |

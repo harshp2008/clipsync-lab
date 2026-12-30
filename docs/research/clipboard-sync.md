@@ -313,7 +313,7 @@ exemption, at the cost of using that keyboard. [VERIFIED] [SyncClipboard](https:
 - **Key handling:** generate the salt randomly, distribute the passphrase out of band,
   rotate on device loss, and never commit keys to git.
 - **No real credentials or cloud projects were created in this run;** anything needing
-  an account, phone, or system change is listed in `docs/orchestrator/NEEDS_HUMAN.md`.
+  an account, phone, or system change is listed in `docs/archive/orchestrator/NEEDS_HUMAN.md`.
 
 ### 4.4 What is not verified
 

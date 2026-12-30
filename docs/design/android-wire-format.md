@@ -57,7 +57,7 @@ body                       Fernet token, ASCII
 ## 5. Encryption
 
 * Fernet. The group `e2e_key` is the Fernet key itself: 32 bytes, url-safe base64 with
-  padding. No passphrase or KDF on this path (`docs/android-side.md` predates this).
+  padding. No passphrase or KDF on this path (`docs/archive/android-side.md` predates this).
 * First 16 bytes: HMAC-SHA256 key. Last 16: AES-128-CBC key.
 * Token = url-safe base64 **with padding** of
   `0x80 || time(u64 BE, seconds) || IV(16) || ciphertext(PKCS7) || HMAC(32)`.

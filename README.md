@@ -47,8 +47,7 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | `scripts/gen_secrets.py` | Prints a fresh group token + Fernet key; `--write FILE` is 0600 and never overwrites. |
 | `scripts/smoke_two_processes.py` | Headless real-process smoke: relay + two members, file clipboard, loopback, failover check. Stdlib only. |
 | `deploy/` | systemd units (written, not installed) and install notes. |
-| [`docs/android-side.md`](docs/android-side.md) | Exact phone steps (UNTESTED). |
-| [`docs/orchestrator/`](docs/orchestrator/) | Plan, decisions, needs-human, final report. |
+| [`docs/archive/`](docs/archive/) | Old docs kept for history: the first phone guide and the orchestrator plan, decisions and report. |
 
 ## Run it for real (laptop)
 

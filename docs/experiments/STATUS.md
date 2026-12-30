@@ -403,7 +403,7 @@ as B11).
 * D2 Own Android app.
 * D4 Mom's phone: one-tap Quick Settings tiles.
 
-## Stale items in docs/orchestrator/NEEDS_HUMAN.md (resolved by evidence 2026-12-04)
+## Stale items in docs/archive/orchestrator/NEEDS_HUMAN.md (resolved by evidence 2026-12-04)
 
 H8, H11, H13, H14, H18, H19, H22, H30 already merged; H24 implemented (H29 remains);
 H28 effectively approved by merge 644e6e6; H6/H23 superseded by H31; H25 answered.

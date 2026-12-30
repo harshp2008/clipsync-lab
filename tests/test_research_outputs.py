@@ -41,7 +41,7 @@ def test_options_doc_covers_all_ten_options() -> None:
     assert len(text) > 3000, "options doc looks too short to be a real survey"
 
 
-ANDROID_DOC = Path("docs/android-side.md")
+ANDROID_DOC = Path("docs/archive/android-side.md")
 
 
 def test_android_doc_covers_all_three_paths() -> None:
