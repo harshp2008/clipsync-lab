@@ -7,7 +7,7 @@ Done by Claude Code, unattended, from Harsh's work queue (item `clipsync-shizuku
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-30, 15:13 to about 16:25 IST |
+| Date and time | 2026-12-30, 15:13 to 16:13 IST |
 | Model | Claude Sonnet 5.6 (`claude-sonnet-5-6`), effort high; Claude Code 2.1.358 |
 | Repo, branch | `clipsync-lab`, `clipsync-shizuku-mode`, worktree `~/Documents/GITHUB PROJECTS/clipsync-lab-wq-shizuku` |
 | Base and head | `origin/main` at `132b448`; code head `5268eb2`, the commits after it are documentation and one debug-source comment |
