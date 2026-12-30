@@ -7,6 +7,7 @@ frozen :class:`DaemonConfig`.
 
 from __future__ import annotations
 
+import ipaddress
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,13 @@ from meshcore.messages import HELLO_KINDS
 from .crypto import CryptoError, FernetCodec
 from .imagefit import mesh_frame_bytes, mesh_state_payload_bytes
 
-__all__ = ["ConfigError", "DaemonConfig", "ensure_no_placeholders", "load_config"]
+__all__ = [
+    "ConfigError",
+    "DaemonConfig",
+    "check_relay_url_encryption",
+    "ensure_no_placeholders",
+    "load_config",
+]
 
 _ALLOWED_KEYS = frozenset(
     {
@@ -748,6 +755,36 @@ def load_config(path: str | Path) -> DaemonConfig:
         image_helper=image_helper,
         png_copy_max_megapixels=png_copy_max_megapixels,
     )
+
+
+def check_relay_url_encryption(config: DaemonConfig) -> str | None:
+    """Refuse the single-relay mode (``relay_url``) off this machine without a key.
+
+    meshcore nodes have the same rule in ``Node.start``; this older path had none, so
+    clips crossed the network in plain text.  Returns the warning to log when
+    ``allow_insecure`` lets it through, else ``None``.
+
+    Raises
+    ------
+    ConfigError:
+        No ``e2e_key``, a relay on another machine, and no ``allow_insecure``.
+    """
+    if config.relay_url is None or config.e2e_key is not None or config.uses_meshcore():
+        return None
+    host = urllib.parse.urlsplit(config.relay_url).hostname or ""
+    if host == "localhost":
+        return None
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return None
+    except ValueError:
+        pass
+    if not config.allow_insecure:
+        raise ConfigError(
+            "e2e_key is required when 'relay_url' is on another machine, "
+            "unless allow_insecure = true is explicitly set"
+        )
+    return "allow_insecure=True is set: sending without e2e_key to a relay on another machine"
 
 
 def ensure_no_placeholders(config: DaemonConfig) -> None:
