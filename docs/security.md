@@ -1,8 +1,8 @@
 # Security: what clipsync protects, and what it does not
 
-Checked against the code on 2026-12-30. It describes this repository, not what is installed on any device:
-the installed versions are older (`docs/experiments/STATUS.md`). Nobody outside the project has reviewed or
-attacked it.
+Checked against the code on 2026-12-30. It describes this repository, not what is installed on any device: what
+each device runs is in `docs/experiments/STATUS.md`, and the two fixes made while writing it (sections 4 and 11)
+were installed nowhere on that date. Nobody outside the project has reviewed or attacked it.
 
 ## The short version
 
@@ -216,6 +216,13 @@ the one firewall rule it adds lets in Tailscale only.
   `tests/test_b35_install_firewall.py`
 * **No test** for the systemd sandbox settings.
 
+## Not on `main` yet
+
+The branch `feat/easy-setup` adds two protections: a device joins with a short code (an ECDH key exchange and a
+slow hash) instead of copying secrets by hand, and a removed device is shut out by a new token and key. They are
+**not** in this version and were not checked for this page. Add them above, with their code and tests, when the
+branch is merged.
+
 ## What is NOT protected
 
 ### Passwords and secrets are synced
@@ -282,6 +289,8 @@ The config file with the token and key is plain text, and clipsync does not chec
 * **The app installed today is a debug build.** Anyone who can use `adb` on the phone can point it at another
   hub, and with a debugger can read its stored token and key.
 * The last two received images are kept unencrypted in the app's private cache.
+* With the built-in Tailscale, any app on the phone can connect to the local port that leads to your hub. The hub
+  still asks it for the token.
 * The built-in helper uses Android's **Wireless debugging** and switches it back on when it needs it (only paired
   devices can connect). clipsync keeps a paired key that gives it a shell on its own phone, so a tampered clipsync
   app would have that shell.

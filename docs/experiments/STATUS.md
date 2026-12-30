@@ -5,9 +5,18 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-30 by `2026-12-30-security-page.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-30, security page; `2026-12-30-security-page.md`, branch `docs/security-page`, draft PR, not merged, installed nowhere)
+
+* `docs/security.md` (build plan part 0b): what is protected and what is not, each claim with its code and test.
+* B79 fixed: `--log-level DEBUG` printed the group token. B80 fixed: the old `relay_url` mode sent plain text to another
+  machine when no key was set.
+
+**To do:** run the Kotlin and Go tests the page cites; test the phone's missing-key refusal; decide on marking received
+clips sensitive on Android; update the page after `feat/easy-setup` and PR #2 merge. **Bugs:** B4 open.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 

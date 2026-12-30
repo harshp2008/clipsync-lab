@@ -41,6 +41,10 @@ test group), B53 **VERIFIED** on real Wi-Fi (clip about 1.1 s after the network 
 `fix/image-sync-and-ui` and `fix/timing-bugs-2026-12-23` (revert tag `pre-merge-2026-12-23`). The live laptop daemon,
 the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-startup-failback-tablet.md`.
 
+**2026-12-30:** `docs/security-page` (off `main`, draft PR, not merged, installed nowhere): the security page
+`docs/security.md` (build plan 0b), and two leaks found while checking it are fixed and **TESTED**: B79 (token in DEBUG
+logs) and B80 (`relay_url` without a key sent plain text). Record: `docs/experiments/2026-12-30-security-page.md`.
+
 ## 1. Branches (state on 2026-12-05, before the merge)
 
 ```

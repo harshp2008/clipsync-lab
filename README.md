@@ -5,31 +5,36 @@
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
-## Current state (2026-12-24)
+## Current state (2026-12-30)
 
 | Part | State |
 |---|---|
-| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (still on `a69a2ce`, the 2026-12-18 code) |
-| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-18 |
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (`555e929` since 2026-12-24) |
+| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-24 (`555e929`) |
 | Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
 | Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
+| Security | What is protected and what is not: [`docs/security.md`](docs/security.md). Two leaks fixed 2026-12-30 (B79, B80), not yet installed on any device |
 | Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 
 Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
 `fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
-tablet runs it; the live laptop daemon, the box and the A55 still run the 2026-12-18 code and are updated separately
-(`docs/project/11-operations-testing-and-deploy.md`). `docs/experiments/STATUS.md` says what is installed and verified.
+tablet runs it, and the box and both laptop daemons were updated on 2026-12-24
+(`docs/experiments/2026-12-24-deploy-main.md`); the A55 still runs the 2026-12-18 code.
+`docs/experiments/STATUS.md` says what is installed and verified.
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
-encrypted end to end between your own devices; the hub cannot read clips.
+encrypted end to end between your own devices; the hub cannot read clips. Read
+[`docs/security.md`](docs/security.md) before trusting it with anything: it lists what is protected, with the code
+and test behind each claim, and what is not.
 
 ## What is here
 
 | Path | What |
 |---|---|
+| [`docs/security.md`](docs/security.md) | What clipsync protects and what it does not, in plain words. |
 | [`docs/research/clipboard-sync.md`](docs/research/clipboard-sync.md) | Final synthesis: why sync breaks, 10-option comparison, recommendation + fallback, privacy note. |
 | [`docs/research/agy-options-landscape.md`](docs/research/agy-options-landscape.md) | Raw agy survey (kept for provenance; reviewer corrections at the top). |
 | [`docs/design/interfaces.md`](docs/design/interfaces.md) | Frozen module contracts that let separately-owned chunks fit together. |
@@ -63,7 +68,8 @@ Ubuntu's own Python refuses `pip install --user`. A `clipsync` command for
 > **Security:** the shared group token and the E2E key must stay out of git. Keep
 > them in `~/.config/clipsync/` with `chmod 600`. The relay gets each group's token
 > only, never the E2E key. Tokens cross `ws://` in cleartext (TLS is not implemented),
-> so bind the relay to loopback or a private tailnet/trusted LAN only.
+> so bind the relay to loopback or a private tailnet/trusted LAN only. More:
+> [`docs/security.md`](docs/security.md).
 
 ### 1. Generate secrets
 
@@ -335,7 +341,8 @@ not a working client yet.
 
 The older single-relay workflow is still supported (and still needed by
 `clipsync-peer`); the current laptop/mesh path is **"Run it for real (laptop)"**
-above. It uses the real clipboard.
+above. It uses the real clipboard. A `relay_url` on another machine needs an `e2e_key`
+(or `allow_insecure = true`); on this machine it does not.
 
 ```bash
 # long random token, kept out of git
