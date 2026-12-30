@@ -219,11 +219,6 @@ class HLC:
             version = StateVersion(w, counter, author if author is not None else self.device_id)
             return (version, corrected)
 
-    def is_skewed(self, wall_ms: int) -> bool:
-        """Check if wall_ms is beyond the allowed clock ahead bound."""
-        now_ms = self.now_ms()
-        return wall_ms > now_ms + self._max_clock_ahead_s * 1000
-
     def accept(self, wall_ms: int, counter: int) -> bool:
         """Accept an incoming version after skew check, raising accepted_floor and last.
 
