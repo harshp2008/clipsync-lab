@@ -98,6 +98,7 @@ class KnownDevice:
     color_at: int  # ms since the epoch when the colour was assigned
 
     def to_json(self) -> dict[str, Any]:
+        """The device as a JSON-ready dict for the roster."""
         return {
             "id": self.id,
             "name": self.name,
@@ -155,6 +156,7 @@ class KnownDevices:
     # -- reading -----------------------------------------------------------------
 
     def get(self, device_id: str) -> KnownDevice | None:
+        """The known device with this id, or None."""
         with self._lock:
             return self._devices.get(device_id)
 
@@ -164,6 +166,7 @@ class KnownDevices:
             return sorted(self._devices.values(), key=lambda d: (d.color_at, d.id))
 
     def to_json(self) -> list[dict[str, Any]]:
+        """All known devices as JSON-ready dicts."""
         return [d.to_json() for d in self.entries()]
 
     def view(self, online: Iterable[str]) -> list[dict[str, Any]]:
@@ -349,6 +352,7 @@ def encode_status_roster(
     devices: list[dict[str, Any]],
     now_ms: int,
 ) -> str:
+    """The hub's status roster for one member: who it is, the hub, and every device."""
     return json.dumps(
         {
             "type": CONTROL_STATUS_ROSTER,

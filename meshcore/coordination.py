@@ -59,6 +59,7 @@ class StateEntry:
 
     @property
     def ciphertext(self) -> bytes:
+        """Alias for ``payload``."""
         return self.payload
 
 
@@ -84,28 +85,34 @@ class StateRegister:
         self._lock = threading.Lock()
 
     def get(self, key: str) -> StateEntry | None:
+        """The entry for ``key``, or None."""
         with self._lock:
             return self._entries.get(key)
 
     def get_version(self, key: str) -> StateVersion | None:
+        """The version stored for ``key``, or None."""
         with self._lock:
             entry = self._entries.get(key)
             return entry.version if entry is not None else None
 
     def get_payload(self, key: str) -> bytes | None:
+        """The payload stored for ``key``, or None."""
         with self._lock:
             entry = self._entries.get(key)
             return entry.payload if entry is not None else None
 
     def items(self) -> list[tuple[str, StateEntry]]:
+        """A snapshot of all (key, entry) pairs."""
         with self._lock:
             return list(self._entries.items())
 
     def keys(self) -> list[str]:
+        """A snapshot of all keys."""
         with self._lock:
             return list(self._entries.keys())
 
     def values(self) -> list[StateEntry]:
+        """A snapshot of all entries."""
         with self._lock:
             return list(self._entries.values())
 
@@ -182,15 +189,18 @@ class HLC:
 
     @property
     def accepted_floor(self) -> tuple[int, int]:
+        """The highest (wall_ms, counter) accepted so far."""
         with self._lock:
             return self._accepted_floor
 
     @property
     def last(self) -> tuple[int, int]:
+        """The last (wall_ms, counter) this clock issued or accepted."""
         with self._lock:
             return self._last
 
     def now_ms(self) -> int:
+        """Wall-clock time in milliseconds from the injected clock."""
         return int(self._wall_clock() * 1000)
 
     def publish(self, author: str | None = None) -> tuple[StateVersion, bool]:
@@ -334,6 +344,7 @@ class HubTracker:
 
     @property
     def current_hub(self) -> str | None:
+        """The hub this tracker currently follows, or None."""
         return self._current_hub
 
     def observe(self, candidate_hub: str | None, *, immediate: bool = False) -> None:

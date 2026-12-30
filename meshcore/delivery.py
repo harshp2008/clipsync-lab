@@ -62,6 +62,7 @@ def clip_id(version: StateVersion) -> list[Any]:
 
 
 def parse_clip_id(raw: Any) -> StateVersion | None:
+    """Parse a clip ID from the wire; None if it is malformed."""
     if not isinstance(raw, list) or len(raw) != 3:
         return None
     wall_ms, counter, author = raw
@@ -83,10 +84,12 @@ def encode_ack_sub() -> str:
 
 
 def encode_ack_ready(version: int) -> str:
+    """The hub's answer to ``ack_sub``: the ack version both sides speak."""
     return _dumps({"type": CONTROL_ACK_READY, "v": version})
 
 
 def encode_clip_held(version: StateVersion, waiting: Iterable[str]) -> str:
+    """The hub's ``clip_held``: it has the clip, and these devices still have to confirm."""
     return _dumps(
         {"type": CONTROL_CLIP_HELD, "v": ACK_VERSION, "id": clip_id(version), "waiting": sorted(waiting)}
     )
@@ -164,6 +167,7 @@ class DeliveryTracker:
             return self._version
 
     def published(self, version: StateVersion, nbytes: int, item: Any = None) -> None:
+        """Start tracking a clip this device just published (``nbytes`` sets the waits)."""
         with self._lock:
             self._clear()
             self._version = version
@@ -187,6 +191,7 @@ class DeliveryTracker:
             self._uploading = False
 
     def held(self, version: StateVersion, waiting: Iterable[str]) -> None:
+        """The hub holds the clip and names who still has to confirm it."""
         with self._lock:
             if version != self._version:
                 return
@@ -199,6 +204,7 @@ class DeliveryTracker:
                 self._deadline = max(self._deadline, self._clock() + self._held_wait)
 
     def acked(self, version: StateVersion, device_id: str) -> None:
+        """One device confirmed the clip."""
         with self._lock:
             if version != self._version:
                 return
@@ -216,6 +222,7 @@ class DeliveryTracker:
                 self._clear()
 
     def cancel(self) -> None:
+        """Stop tracking the current clip."""
         with self._lock:
             self._clear()
 
