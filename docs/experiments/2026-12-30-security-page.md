@@ -5,7 +5,7 @@ attempt 1). Version described: `main` at `132b448` plus this branch's two fixes.
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-30, 23:10 to END_TIME IST |
+| Date and time | 2026-12-30 23:10 to 2026-12-31 00:05 IST |
 | Laptop | OLD laptop `harsh-patel-asus-vivobook`: ASUS VivoBook X521FL, Intel Core i7-10510U (4 cores, 8 threads), 7.1 GiB RAM, Ubuntu 26.04.1 LTS, GNOME Shell 50.1, kernel 7.0.0-56-generic |
 | Repo and branch | `clipsync-lab`, `docs/security-page` (worktree of its own), base `origin/main` `132b448` |
 | Commits | `5d3984e` tests, `9fde667` B79, `3af0ef6` B80, `6bf26e3` the page, then the docs and this record |
@@ -26,7 +26,13 @@ attempt 1). Version described: `main` at `132b448` plus this branch's two fixes.
 |---|---|---|---|
 | Baseline at `132b448`, 3.12.15, websockets 15.0.1 | 753 passed, 2 failed; the 2 rerun alone: 2 passed (755) | 329.69 s | 7.43 |
 | With the fixes, same environment (before the last 4 tests were added) | 768 passed, 0 failed | 320.18 s | 8.60 |
-| Gate, three times each | running when this was written | | |
+| Gate 1: 3.12.15, websockets 10.4, Pillow 13.0.0 | 772 passed | 303.42 s | 7.21 |
+| Gate 1: 3.13.16, websockets 15.0.1, no Pillow (like the box) | 762 passed, 10 skipped (need Pillow) | 308.28 s | 6.27 |
+| Gate 2: 3.12 / 3.13 | 772 passed / 762 passed, 10 skipped | 308.46 s / 293.96 s | 6.30 / 6.53 |
+| Gate 3: 3.12 / 3.13 | 772 passed / 762 passed, 10 skipped | 310.15 s / 293.97 s | 8.14 / 7.27 |
+
+772 is the 755 of `main` plus 17 new tests. The B79 test was also run on websockets 10.4 with the fix taken out: it
+failed there too, and passed with it. Other work was running on the laptop throughout (12 `claude` processes).
 
 The first baseline run showed 2 failures that came from this run's sandbox, not the code: its temp path made
 AF_UNIX socket paths too long. With `TMPDIR` and `--basetemp` set to the short sandbox path both passed.

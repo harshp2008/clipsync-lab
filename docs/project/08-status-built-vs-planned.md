@@ -43,7 +43,7 @@ the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-s
 
 **2026-12-30:** `docs/security-page` (off `main`, draft PR, not merged, installed nowhere): the security page
 `docs/security.md` (build plan 0b), and two leaks found while checking it are fixed and **TESTED**: B79 (token in DEBUG
-logs) and B80 (`relay_url` without a key sent plain text). Record: `docs/experiments/2026-12-30-security-page.md`.
+logs) and B80 (`relay_url` without a key sent plain text). Python 3.12: 772 passed x3; 3.13: 762 passed, 10 skipped x3. Record: `docs/experiments/2026-12-30-security-page.md`.
 
 ## 1. Branches (state on 2026-12-05, before the merge)
 

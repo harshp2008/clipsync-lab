@@ -12,6 +12,7 @@ Last updated: 2026-12-30 by `2026-12-30-security-page.md`.
 ## DONE (2026-12-30, security page; `2026-12-30-security-page.md`, branch `docs/security-page`, draft PR, not merged, installed nowhere)
 
 * `docs/security.md` (build plan part 0b): what is protected and what is not, each claim with its code and test.
+* Python 3.12: 772 passed x3; 3.13: 762 passed, 10 skipped (no Pillow) x3. Kotlin and Go not run.
 * B79 fixed: `--log-level DEBUG` printed the group token. B80 fixed: the old `relay_url` mode sent plain text to another
   machine when no key was set.
 
