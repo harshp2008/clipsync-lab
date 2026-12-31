@@ -82,6 +82,15 @@ def main(argv: list[str]) -> int:
             clipboard=clipboard,
             transport=MeshStateTransport(node),
         )
+        # The early signal (incoming feed): the phone announces its image before the upload.
+        incoming: list[dict] = []
+        publish = daemon.incoming._publish
+
+        def record(event: dict) -> None:
+            incoming.append(dict(event))
+            publish(event)
+
+        daemon.incoming._publish = record
         try:
             daemon.connect()
             clipboard.set_payload(text_payload("from python नमस्ते"))
@@ -130,7 +139,14 @@ def main(argv: list[str]) -> int:
             confirmed = node.unconfirmed is None
             print(f"command exit {code}; python received {seen} of {len(EXPECTED)}")
             print(f"python's last clip confirmed by the phone: {'yes' if confirmed else 'no'}")
-            return code if code != 0 else (0 if seen == len(EXPECTED) and confirmed else 1)
+            phone_image = [
+                e for e in incoming if e.get("kind") == "image" and e["from"]["id"] == "phone"
+            ]
+            states = [e["state"] for e in phone_image]
+            announced = bool(states) and states[0] == "sending" and states[-1] == "arrived"
+            print(f"incoming feed for the phone's image: {' -> '.join(states) or 'nothing'}")
+            ok = seen == len(EXPECTED) and confirmed and announced
+            return code if code != 0 else (0 if ok else 1)
         finally:
             daemon.close()
             hub.stop()

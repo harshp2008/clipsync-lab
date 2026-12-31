@@ -162,6 +162,7 @@ One relay serves several groups; each has its own id, token and key (your group 
 | Real `adb pair` vs our pairing code | `scripts/adb_pair_check.sh` | Paired; wrong code refused (2026-12-06, platform-tools 34.0.4). Sandbox adb server on port 5299, nothing touches the phone |
 | Interop | `python3 scripts/android_interop_check.py` | Python received 4 of 4 on 3.12 and 3.13 |
 | Process smoke | `python3 scripts/smoke_two_processes.py` | About 2 s, stdlib only, exit 0 = PASS (relay plus two members, file clipboard, hub kill and re-election) |
+| Incoming feed, separate processes | `python3 scripts/incoming_feed_live_check.py` | About 2.5 min, exit 0 = PASS: relay plus laptop, tablet and phone daemons in a sandbox, file clipboards, slowed uploads; seven cases (one, three, a 15 MB image, `write_failed`, timed out then late, two senders, restart). `--case NAME` for one, `--serve` to keep the group up for a reader. The acceptance suite runs three quick cases (about 18 s) |
 | Join, revoke, new key, end to end | `scripts/e2e_join.sh` | Passed 2026-12-24, about 11 s: three daemons on Xvfb, a throwaway group in a sandbox |
 | The app's join against real nodes | `scripts/android_join_check.py -- ./android/gradlew …` (command in the file) | Passed 3 of 3 (2026-12-24) |
 | Shared join values | `scripts/gen_join_vectors.py` makes `tests/vectors/meshcore_join_v1.json` | Read by the Python and the Kotlin tests |

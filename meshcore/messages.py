@@ -40,6 +40,19 @@ CONTROL_GROUP_LOG = "group_log"
 CONTROL_GROUP_HELLO = "group_hello"
 GROUP_PATH = "/group"  # where a listed device with an old token catches up
 PAIR_PATH = "/pair"  # where a new device, which has no token yet, opens its request
+# Early signal for a value on its way (docs/design/incoming-status-feed.md, meshcore.coming),
+# opt-in like the two above. Generic names: no clipboard words on the wire.
+CONTROL_COMING_SUB = "coming_sub"
+CONTROL_COMING_READY = "coming_ready"
+CONTROL_STATE_COMING = "state_coming"
+CONTROL_STATE_DROPPED = "state_dropped"
+COMING_VERSION = 1
+COMING_TYPES = (
+    CONTROL_COMING_SUB,
+    CONTROL_COMING_READY,
+    CONTROL_STATE_COMING,
+    CONTROL_STATE_DROPPED,
+)
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
 STATE_MAGIC = b"\x00mc2s\x00"
@@ -343,6 +356,8 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
         return (msg_type, dict(data))  # meshcore.rendezvous validates the fields
     if msg_type in (CONTROL_GROUP_SUB, CONTROL_GROUP_HEAD, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO):
         return (msg_type, dict(data))  # meshcore.members validates the entries
+    if msg_type in COMING_TYPES:
+        return (msg_type, dict(data))  # meshcore.coming validates the fields
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")
 

@@ -51,12 +51,19 @@ def test_large_image_on_wayland_is_written_with_wl_copy() -> None:
 
 @pytest.mark.parametrize(
     "env, size",
-    [(WAYLAND, XCLIP_MAX_WRITE_BYTES), (X11, XCLIP_MAX_WRITE_BYTES + 1)],
+    [(WAYLAND, XCLIP_MAX_WRITE_BYTES), (X11, XCLIP_MAX_WRITE_BYTES)],
 )
-def test_small_or_plain_x11_writes_stay_on_xclip(env, size) -> None:
+def test_small_writes_stay_on_xclip(env, size) -> None:
     runner = Recorder()
     backend(runner, env).write(image(size))
     assert runner.calls[0][0][0] == "xclip"
+
+
+def test_b77_a_large_image_on_plain_x11_without_the_helper_is_refused_not_left_stuck() -> None:
+    runner = Recorder()
+    with pytest.raises(ClipboardError, match="python-xlib"):
+        backend(runner, X11).write(image(XCLIP_MAX_WRITE_BYTES + 1))
+    assert runner.calls == [], "xclip is never started for it"
 
 
 def test_text_stays_on_xclip() -> None:

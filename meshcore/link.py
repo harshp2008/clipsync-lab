@@ -21,12 +21,14 @@ except ImportError:  # not a Unix system
 
 import websockets
 
+from meshcore.coming import decode_coming
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES
 from meshcore.delivery import decode_ack
 from meshcore.messages import (
     CONTROL_ACK_READY,
     CONTROL_CLIP_ACK,
     CONTROL_CLIP_HELD,
+    COMING_TYPES,
     CONTROL_LEAVING,
     CONTROL_GROUP_HEAD,
     CONTROL_GROUP_HELLO,
@@ -310,6 +312,7 @@ class Link:
         keepalive: float | None = None,
         on_pair: Callable[[dict[str, Any]], None] | None = None,
         on_refused: Callable[[], None] | None = None,
+        on_coming: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._url: str = url
         # pair_waiting and pair_msg from the hub (meshcore.rendezvous), passed on as they are.
@@ -319,6 +322,8 @@ class Link:
         # Seconds between pings, to notice a connection that is dead without a close.
         self._keepalive: float | None = keepalive
         self._on_ack: Callable[[dict[str, Any]], None] | None = on_ack
+        # Early signal (meshcore.coming): coming_ready, state_coming and state_dropped.
+        self._on_coming: Callable[[dict[str, Any]], None] | None = on_coming
         self._token: str = token
         self._hello: Hello | None = hello
         self._max_frame_bytes: int = max_frame_bytes
@@ -734,6 +739,13 @@ class Link:
                             if self._on_pair is not None:
                                 try:
                                     self._on_pair(payload)
+                                except Exception:
+                                    pass
+                        elif msg_type in COMING_TYPES:
+                            coming = decode_coming(msg_type, payload)
+                            if coming is not None and self._on_coming is not None:
+                                try:
+                                    self._on_coming(coming)
                                 except Exception:
                                     pass
                         elif msg_type == CONTROL_LEAVING:

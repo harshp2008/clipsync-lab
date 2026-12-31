@@ -5,7 +5,7 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-31 by `2026-12-31-easy-setup-merge.md`.
+Last updated: 2026-12-31 by `2026-12-31-incoming-status.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
@@ -28,10 +28,25 @@ Last updated: 2026-12-31 by `2026-12-31-easy-setup-merge.md`.
 | #9 | `docs/security-page` | conflicts in docs only |
 | #8 | `cleanup/2026-12` | conflicts: `ConfigStore.kt`, `README.md`, docs |
 | #7 | `clipsync-shizuku-mode` | clean |
-| #6 | `feat/incoming-signal` | conflicts: `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, this file |
+| (this run) | `clipsync-incoming-status` | from `main` `c5a07a4`: contains PR #6 with its conflicts resolved, so it merges cleanly. Against the others: #13 conflicts in `clipsync/config.py`, `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, docs; #2 in `clipsync/config.py`, `daemon.py`, `engine.py`, `README.md`, docs (all both sides adding code) |
+| #6 | `feat/incoming-signal` | conflicts: `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, this file. Resolved in `clipsync-incoming-status`, which contains it: merge that one instead |
 | #5 | `docs/clipsync-plan` | conflicts in docs only |
 | #4, #3, #1 | design and audit docs | conflict in this file only (#1 also `09`) |
 | #2 | `fix/small-bugs-failure-tests` | conflicts: `clipsync/config.py`, `daemon.py`, `README.md`, docs (as the easy-setup record said) |
+
+## DONE (2026-12-31, incoming feed onto `main`, reader and live check; `2026-12-31-incoming-status.md`, branch `clipsync-incoming-status`)
+
+* PR #6 (`feat/incoming-signal`) merged into a branch from today's `main`: seven conflicts, all both sides adding
+  code, kept both. Nothing merged into `main`, nothing installed.
+* `clipsync incoming`: the reference reader and test client of the feed (tiles in the sender's order, restart and
+  reconnect rules); guide for Win11Clip `docs/design/incoming-feed-readers.md`.
+* The headless `file` clipboard keeps images; `scripts/incoming_feed_live_check.py` runs the item's cases with
+  separate daemon processes (one, three, a 15 MB image, write_failed, timed out then late, two senders, restart):
+  7 of 7; `--serve` keeps a sandbox group up for Win11Clip's run.
+* New tests: 29 (file backend 9, reader 16, cases at the real caps 3, live acceptance 1).
+
+**To do:** Harsh: review and merge this branch (it replaces PR #6); O17, O18. **Bugs:** B86 new (open): a copy is
+lost when a synced clip is written within one poll of it.
 
 ## DONE (2026-12-31, easy setup merged and deployed; `2026-12-31-easy-setup-merge.md`)
 
@@ -50,6 +65,22 @@ manual-config laptop is listed as kind "other").
 
 * B81 (members kept every received clip in memory) fixed in `meshcore/link.py`, merged as `e124d11` (PR #11), and
   deployed to the box and both laptops. B82 to B84 found there (ledger `09`).
+
+## DONE (2026-12-30, incoming feed built, build plan Part 0; `2026-12-30-incoming-signal.md`, branch `feat/incoming-signal`, draft PR #6)
+
+* meshcore early signal (`coming_sub`/`coming_ready`, `state_coming`, `state_dropped`, generic names), the daemon's
+  `incoming` feed on `subscribe`, the Android app's announce, B77 fixed; Win11Clip reads it (Win11Clip PR #23) and
+  its `--slow` live check passes with a 5.9 MB image (tile median 0.64 s, 9 of 10 runs within 1 s). Nothing installed.
+
+**To do:** Harsh: review both PRs, O17, O18; Part P merges. **Bugs:** B77 and B78 fixed; none new open.
+
+## DONE (2026-12-25, incoming-transfer status feed, design only; `2026-12-25-incoming-feed-design.md`, branch `docs/burn-clipsync-feed-design`, draft PR)
+
+* Spec `docs/design/incoming-status-feed.md`: wire frames `coming_sub`/`coming_ready`, `state_coming`, `state_dropped`
+  (meshcore, generic); local `incoming` events on the existing `subscribe` stream; states `sending`, `forwarding`,
+  `writing`, `arrived`, `failed`, `timed_out`; restart, link/unlink, security, test plan. No code, 0 tests run.
+
+**To do:** built 2026-12-30 (above). **Bugs:** none new.
 
 ## DONE (2026-12-24, easy setup; `2026-12-24-easy-setup.md`, branch `feat/easy-setup`, merged 2026-12-31)
 

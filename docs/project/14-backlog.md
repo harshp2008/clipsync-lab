@@ -130,6 +130,14 @@ Tests to plan:
   **failure signal**; later, which device an item came from.
 * Win11Clip reads a **small local status feed** from clipsync (the existing `clipsync subscribe`
   stream), never clipsync internals, so each app keeps working without the other.
+* **Designed 2026-12-25:** `docs/design/incoming-status-feed.md` (wire frames, local `incoming`
+  events, states, restart rules, link and unlink, test plan). **Built 2026-12-30** on
+  `feat/incoming-signal` (record `docs/experiments/2026-12-30-incoming-signal.md`). **Brought onto
+  `main` 2026-12-31** on `clipsync-incoming-status` with the reader `clipsync incoming` and the live
+  check (record `docs/experiments/2026-12-31-incoming-status.md`). Left: send the announce before the
+  node encrypts (50 to 115 ms earlier for a 6 MB image); byte progress (v2); B86 (a copy lost when a
+  synced clip is written within one poll of it: read the clipboard once more just before writing an
+  incoming clip, and keep the local copy if it changed).
 * Also Win11Clip's own B59: it keeps every image as PNG base64 in memory and in one JSON file
   (crashed at 863 MB). The fix run's 12.6 MP cap on the PNG copy only limits what clipsync
   offers; noisy photos can still give large PNGs.

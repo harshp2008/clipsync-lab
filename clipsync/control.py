@@ -23,6 +23,7 @@ import os
 import select
 import socket
 import stat
+import struct
 import sys
 import threading
 from pathlib import Path
@@ -94,6 +95,20 @@ def socket_path(env: Mapping[str, str] | None = None) -> Path | None:
     if runtime:
         return Path(runtime) / "clipsync" / "control.sock"
     return None
+
+
+def peer_uid(conn: socket.socket) -> int | None:
+    """The user id of the process at the other end (``SO_PEERCRED``), or ``None`` where
+    the system cannot tell."""
+    option = getattr(socket, "SO_PEERCRED", None)
+    if option is None:
+        return None
+    try:
+        creds = conn.getsockopt(socket.SOL_SOCKET, option, struct.calcsize("3i"))
+    except OSError:
+        return None
+    _pid, uid, _gid = struct.unpack("3i", creds)
+    return uid
 
 
 def _read_line(conn: socket.socket, limit: int = _MAX_LINE) -> str:
@@ -223,6 +238,12 @@ class ControlServer:
 
     def _handle(self, conn: socket.socket) -> None:
         with conn:
+            # The socket is 0600 in a 0700 directory already; this also refuses another
+            # user that got a descriptor some other way (design incoming-status-feed 8).
+            uid = peer_uid(conn)
+            if uid is not None and uid != os.getuid():
+                logger.warning("control socket: refused a connection from another user")
+                return
             try:
                 conn.settimeout(_REQUEST_TIMEOUT)
                 line = _read_line(conn)
