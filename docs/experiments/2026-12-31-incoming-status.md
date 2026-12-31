@@ -13,10 +13,10 @@ hub, box, phone, tablet or installed Win11Clip.
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-31, 16:08 IST to (running) |
+| Date and time | 2026-12-31, 16:08 IST to 17:08 IST |
 | Laptop | Main: hostname `harsh`, HP Laptop 15-fd1xxx, Intel Core Ultra 7 155H (16 cores, 22 threads), 22 GB RAM (`MemTotal` 24,008,112 kB), Ubuntu 24.04.5 LTS, GNOME Shell 46.0, kernel 7.0.0-56-generic |
-| Repo, branch | `clipsync-lab`, branch `clipsync-incoming-status` in its own worktree `../clipsync-lab-wq-incoming-status`, from `origin/main` `c5a07a4` |
-| Head | (filled at the end) |
+| Repo, branch | `clipsync-lab`, branch `clipsync-incoming-status` in its own worktree `../clipsync-lab-wq-incoming-status` (removed at the end), from `origin/main` `c5a07a4`; draft PR #15 |
+| Head | code `b5589aa`, docs `7d5fbf8`; this record's last commit follows. Final gate at `4113945` (same code) |
 | Tools | Python 3.12.3, pytest 7.4.4, websockets 10.4, OpenJDK 21 |
 | Load at start | load average 8.26 / 5.89 / 4.68, 14 `claude` processes (other runs busy) |
 
@@ -53,8 +53,14 @@ hub, box, phone, tablet or installed Win11Clip.
    the laptop's feed showing the phone's image `sending -> forwarding -> writing -> arrived`.
 10. Measurements with the QUIET file (below).
 
-**To do**
-* PR, report, cleanup.
+11. Draft PR #15 (https://github.com/harshp2008/clipsync-lab/pull/15); work-queue report; sandbox and worktree removed.
+
+**To do** (for later runs, none blocks this item)
+* Harsh: review and merge PR #15 (it contains PR #6 and PR #4); answer O17 and O18.
+* B86: read the clipboard once more just before writing a received clip (its own run, after PR #13).
+* Send the announce before the node encrypts (the 0.5 s before a 15 MB image's tile); byte progress (v2).
+* Win11Clip's run (`win11clip-incoming-tiles`): build on `docs/design/incoming-feed-readers.md`; develop with
+  `scripts/incoming_feed_live_check.py --serve` and `clipsync incoming`.
 
 **Bugs found**: B86 (open), below. None in the feed itself.
 
@@ -129,6 +135,14 @@ so rule 15 does not apply. flameshot-fast was not touched.
 |---|---|---|
 | B86 | A copy on a laptop is lost when a clip from another device is written to that laptop's clipboard before the daemon's next poll has read the copy (a window of one poll, 0.5 s by default). Seen in 3 of 14 starts of the live check (0.05 s poll), where a member copied while another member's text was reaching it: its clipboard file then held the other text, written by its daemon (mode 0600) | OPEN, ledger `09`, backlog `14`. Proposed fix there |
 | (none in the feed) | 2 runs of 10 failed in a case under load 9 to 12 and their output was not kept; the likely cause is case `two` assuming the tablet's clip is the older one, which load can reverse (C7). The case now checks last-writer-wins instead | fixed in the script; watch for it in later runs |
+
+## NEEDS_HARSH
+
+Nothing blocks. To decide when convenient: merge PR #15 (instead of PR #6); O17 and O18 (`10`).
+
+## Tracker entry
+
+Written to `~/Documents/project-tracker.md` on the main laptop (2026-12-31 section).
 
 ## Revert
 

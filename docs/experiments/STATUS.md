@@ -28,13 +28,13 @@ Last updated: 2026-12-31 by `2026-12-31-incoming-status.md`.
 | #9 | `docs/security-page` | conflicts in docs only |
 | #8 | `cleanup/2026-12` | conflicts: `ConfigStore.kt`, `README.md`, docs |
 | #7 | `clipsync-shizuku-mode` | clean |
-| (this run) | `clipsync-incoming-status` | from `main` `c5a07a4`: contains PR #6 with its conflicts resolved, so it merges cleanly. Against the others: #13 conflicts in `clipsync/config.py`, `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, docs; #2 in `clipsync/config.py`, `daemon.py`, `engine.py`, `README.md`, docs (all both sides adding code) |
-| #6 | `feat/incoming-signal` | conflicts: `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, this file. Resolved in `clipsync-incoming-status`, which contains it: merge that one instead |
+| #15 | `clipsync-incoming-status` | from `main` `c5a07a4`: contains PR #6 with its conflicts resolved, so it merges cleanly. Against the others: #13 conflicts in `clipsync/config.py`, `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, docs; #2 in `clipsync/config.py`, `daemon.py`, `engine.py`, `README.md`, docs (all both sides adding code) |
+| #6 | `feat/incoming-signal` | conflicts: `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, this file. Resolved in `clipsync-incoming-status` (PR #15), which contains it: merge that one instead |
 | #5 | `docs/clipsync-plan` | conflicts in docs only |
 | #4, #3, #1 | design and audit docs | conflict in this file only (#1 also `09`) |
 | #2 | `fix/small-bugs-failure-tests` | conflicts: `clipsync/config.py`, `daemon.py`, `README.md`, docs (as the easy-setup record said) |
 
-## DONE (2026-12-31, incoming feed onto `main`, reader and live check; `2026-12-31-incoming-status.md`, branch `clipsync-incoming-status`)
+## DONE (2026-12-31, incoming feed onto `main`, reader and live check; `2026-12-31-incoming-status.md`, branch `clipsync-incoming-status`, draft PR #15)
 
 * PR #6 (`feat/incoming-signal`) merged into a branch from today's `main`: seven conflicts, all both sides adding
   code, kept both. Nothing merged into `main`, nothing installed.
