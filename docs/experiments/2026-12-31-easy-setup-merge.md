@@ -221,7 +221,8 @@ After undoing the box, check B82 (restart the Main laptop's daemon if a phone or
 
 ## Left behind
 
-* The last clip on every device is the test text below ("final"). Test texts and one noise PNG went to the group;
+* The last clip on every device is the test text `CLIPSYNC-TEST easy-setup-merge final 1798710133` (15:12, confirmed
+  by phone, tablet and OLD-LAPTOP). Its `wl-copy` process on the Main laptop stays as the clipboard owner until the next copy, as `wl-copy` always does. Test texts and one noise PNG went to the group;
   the phone's and tablet's keyboard clipboard history may hold them.
 * Kept for undo: the box backups and `~/.config/clipsync/box/bundle-2026-12-31-easy-setup` (mode 700, holds the hub
   token), `~/.config/clipsync/backup-2026-12-31-pre-easy-setup/` on both laptops, `/root/clipsync-install-20261231-easy-setup` on the box.
