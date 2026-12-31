@@ -41,7 +41,7 @@ sees ciphertext. It must also work with no internet (hotspot, plane Wi-Fi).
 | 12 | [12-sources-and-provenance.md](12-sources-and-provenance.md) | Where each fact came from, history of the project, old docs map |
 | 13 | [13-agent-rules.md](13-agent-rules.md) | Rules every AI agent must follow in this repo |
 | 14 | [14-backlog.md](14-backlog.md) | Harsh's later ideas with his reasons; nothing in it is built |
-| 15 | [15-build-plan.md](15-build-plan.md) | The build plan from 2026-12-25: parts in order (sync library, network lab, phone as hub, PixelBoard, device graph, TUI), sizes, tests, what needs Harsh |
+| 15 | [15-build-plan.md](15-build-plan.md) | The build plan from 2026-12-25: parts in order (sync library, network lab, phone as hub, PixelBoard, device graph, TUI), sizes, tests, what needs Harsh; Part 1b-d (direct or hub) added 2026-12-31 from [`../research/p2p-vs-hub.md`](../research/p2p-vs-hub.md) |
 
 ## 3. How to keep this folder alive (mandatory)
 

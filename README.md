@@ -5,7 +5,7 @@
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
-## Current state (2026-12-25)
+## Current state (2026-12-31)
 
 | Part | State |
 |---|---|
@@ -17,6 +17,9 @@ between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
 | Unfinished | The device-graph UI, the phone as a hub, the PixelBoard bridge, a TUI, files and contacts, challenge-response auth (B4), mom's group, Windows/macOS. Win11Clip's loading tile does not show yet for a real image (B78). Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 | Plan | The next runs, in order, with sizes and what needs Harsh: [`docs/project/15-build-plan.md`](docs/project/15-build-plan.md) |
+| Peer to peer or hub (research, 2026-12-31) | Measured in the network lab: the box forwards clips untouched; direct is faster below 3 devices everywhere and on home Wi-Fi up to 5 while the box is slow; the hub is faster from 3 devices away from home. Recommendation only, nothing built: [`docs/research/p2p-vs-hub.md`](docs/research/p2p-vs-hub.md) |
+| Network lab | `tests/netlab/`: rootless namespaces (rootlesskit), Wi-Fi and tailnet profiles, peer-to-peer prototype; the first piece of plan Part 1b. Run on its own with `CLIPSYNC_NETLAB=1` |
+| Memory (B81, 2026-12-31) | Members kept every received clip in memory until their link closed; fixed on branch `clipsync-p2p-research`, not yet on the live laptops |
 
 Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
 `fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
@@ -34,6 +37,8 @@ encrypted end to end between your own devices; the hub cannot read clips.
 |---|---|
 | [`docs/research/clipboard-sync.md`](docs/research/clipboard-sync.md) | Final synthesis: why sync breaks, 10-option comparison, recommendation + fallback, privacy note. |
 | [`docs/research/agy-options-landscape.md`](docs/research/agy-options-landscape.md) | Raw agy survey (kept for provenance; reviewer corrections at the top). |
+| [`docs/research/p2p-vs-hub.md`](docs/research/p2p-vs-hub.md) | Peer to peer or hub on small networks: lab numbers, the recommended rule, the losing options. |
+| [`tests/netlab/`](tests/netlab/README.md) | Rootless network lab (namespaces, netem, WireGuard) and the peer-to-peer vs hub benchmark. |
 | [`docs/design/interfaces.md`](docs/design/interfaces.md) | Frozen module contracts that let separately-owned chunks fit together. |
 | `clipsync/protocol.py` | Wire format, strict validation of untrusted frames, content hashing. |
 | `clipsync/clipboard.py` | Backend interface, `FakeClipboard`, `WlClipboardBackend` (the default, never executed in tests), and the opt-in `FileClipboardBackend` (headless/test only). |

@@ -84,7 +84,8 @@ Sonnet 5.6 for docs, UI polish and straightforward code. Antigravity (agy) only 
 | 0 | Incoming signal and Win11Clip end to end | clipsync's `incoming` feed event (PR #4 design), Win11Clip's `--slow` check made real, a loading tile for a real image | meshcore and feed tests from PR #4's plan; Win11Clip live check with the slow image | M | Opus 5.5 | none to build; Harsh installs the Win11Clip build when he likes |
 | 0b | Security page | `docs/security.md`: plain words, every claim linked to the code and the test that backs it, and what is **not** protected | review against the code; a test list per claim | S | Sonnet 5.6 | none |
 | 1a | Sync library cut | the library with no clipboard words (wire aliases, versioned), a state channel and an **event channel** (queue, ttl), a Kotlin `:meshcore` Gradle module split out of the app, shared test vectors | Python and Kotlin unit tests; cross-language vectors; the whole suite unchanged | L | Opus 5.5 | none |
-| 1b | Network lab and hard tests | a rootless network lab (namespaces, bridges, `netem`) and the scenario suite in section 5.1b; fixes for what it finds; F2 fixed | the lab itself, then the real-device matrix | L | Opus 5.5 | real-device matrix: box off at the plug, tablet hotspot, mobile data + tailnet |
+| 1b | Network lab and hard tests (**started 2026-12-31**: `tests/netlab/` lab, profiles lan / tailnet, first use the direct-or-hub research, `2026-12-31-p2p-vs-hub.md`) | a rootless network lab (namespaces, bridges, `netem`) and the scenario suite in section 5.1b; fixes for what it finds; F2 fixed | the lab itself, then the real-device matrix | L | Opus 5.5 | real-device matrix: box off at the plug, tablet hotspot, mobile data + tailnet |
+| 1b-d | Direct or hub per clip (research done 2026-12-31: `docs/research/p2p-vs-hub.md`) | the rule of that page: direct below 3 devices everywhere, direct on the home LAN up to 5 while the box is the slow path, hub from 3 devices away from home; fallback to the hub on a failed direct send; the hub keeps the delivery record | the lab's `p2p_bench` cases as tests, then one real run (box path measured, NEEDS_HARSH 6) | M | Opus 5.5 | **Harsh: yes to the rule**; one read-only look at the box during a clip |
 | 1c | Phone can be the hub | a Kotlin hub (WebSocket server, election, forwarding, roster, status feed) in `:meshcore`; the phone takes over when the box dies and hands back | Kotlin unit tests on the shared election vectors; Python nodes against the Kotlin hub in the lab; tablet as hub | L | Opus 5.5 | **Harsh: may a phone be hub on battery?** Tablet and A55 runs |
 | 2 | PixelBoard bridge | the clipsync bridge service with placeholders, one Morphe patch for PixelBoard, a rebase-and-build action | bridge unit tests; an emulator test keyboard; the patch applied in CI; a real phone with PixelBoard | L | Opus 5.5 | **Harsh supplies his Gboard APK** and installs on his phone; route check (section 6) |
 | 3a | Graph backend | Android part 6 (`status_sub`, roster, flows, `to`, rules, pause); **published rules** so others see "not listening"; group-wide flows; hub choice | Python and Kotlin tests; lab scenarios with three devices | M | Opus 5.5 | none |
@@ -180,6 +181,31 @@ time (queue rule 12).
 
 Then the **real-device matrix** (needs Harsh or a device run): box unplugged; tablet hotspot with the laptop, no
 internet; A55 on mobile data with the built-in Tailscale; airport-like isolated Wi-Fi if one is at hand.
+
+**State (2026-12-31).** The lab exists: `tests/netlab/` (README there). It enters a user namespace through
+`rootlesskit`, because Ubuntu 24.04 and later block plain `unshare -U` (AppArmor); one namespace per device, a
+bridge, netem, an `ifb` for shared Wi-Fi airtime, and a kernel WireGuard mesh for the tailnet profile. Its first use was
+the direct-or-hub research (next section). The scenario table above is still to be written as tests.
+
+### 1b-d. Direct or hub per clip (research 2026-12-31)
+
+Harsh asked (2026-12-25 16:36 IST) whether peer to peer is faster on small networks and whether the box "unpacks and
+repacks" what it relays. Answer and numbers: [`../research/p2p-vs-hub.md`](../research/p2p-vs-hub.md); record:
+`2026-12-31-p2p-vs-hub.md`.
+
+* The box forwards the sender's exact bytes (552 of 552 lab clips); the per-receiver re-compression was removed by D9
+  on 2026-12-18. It does store each clip whole before forwarding, and on the box Tailscale's user-space WireGuard
+  decrypts and encrypts every packet.
+* Text: no difference worth having (0 ms at home, 6 ms away).
+* Images on home Wi-Fi with the box as slow as measured on 2026-12-18: direct is 3.4 to 5.2 times faster at 2 to 5
+  devices. With a fast wired hub the hub wins from 3 devices (24 to 37 %).
+* Away from home (4G): direct wins at 2 devices (22 %), the box on fibre from 3 (37 to 64 %).
+
+**Delivers (when Harsh says yes):** backlog 1 built with that rule: a direct link per receiver beside the hub link (the
+lab's `benchnode.py` mesh mode shows the pieces exist: each device runs its `HubServer` and links to its peers), the
+choice per clip from the share-to and receive-from lists and the path each receiver answers on, an immediate fallback
+to the hub (B69), the hub keeping the delivery record. Depends on 1a (the library cut) and, for phones receiving
+directly, 1c (a server in the app).
 
 ### 1c. Phone can be the hub
 
@@ -283,6 +309,9 @@ second instance on another port, never the live hub.
 
 ### 5. Memory growth
 
+**Found already (2026-12-31):** B81, every member kept every received clip in its link's inbox; fixed on
+`clipsync-p2p-research`. The soak still has to show whether anything else grows.
+
 **Delivers.** A soak harness that runs the daemon, the hub and two members for hours in the lab and samples RSS,
 `tracemalloc` top allocations and open descriptors every minute; the leak found and fixed; the same for the app on the
 tablet (`dumpsys meminfo` over time). Measured last, with the QUIET file set (queue rule 11), load noted.
@@ -293,7 +322,7 @@ A Windows clipboard backend for the Python daemon, then a UI. Not before Parts 1
 
 ### Later, not in this plan's order (from `14-backlog.md`)
 
-Hybrid direct or hub per device (backlog 1), laptop as the main hub while awake (3), hotspot roles and Bluetooth
+Hybrid direct or hub per device (backlog 1; researched, now Part 1b-d), laptop as the main hub while awake (3), hotspot roles and Bluetooth
 pairing (4a to 4c), the catch-up log (4d), a smaller binary wire format that lifts the phone's 9 MB limit (6),
 notification sync and file sync on the event channel, the KDE Connect replacement, the January installer.
 
@@ -307,6 +336,9 @@ notification sync and file sync on the event channel, the KDE Connect replacemen
    default with an off switch; he can say no.
 5. **Device runs:** real-device matrix (1b), tablet as hub (1c), PixelBoard on his phone (2), his look at the UI
    (3b, 3c), one run on the box (4).
+6. **Direct or hub** (Part 1b-d): yes or no to the rule of `docs/research/p2p-vs-hub.md`; and permission for one
+   read-only look at the box (CPU of `tailscaled` and the hub while a 2 MB clip passes) to confirm that the box, not
+   the phones' Tailscale, is the slow part of today's path.
 
 ## 7. How to change this plan
 

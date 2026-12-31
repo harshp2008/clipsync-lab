@@ -45,7 +45,7 @@ the reasoning behind some rejected options.
 | `docs/design/android-app.md`, `android-wire-format.md` | Android app and wire details |
 | `docs/design/interfaces.md` | Frozen module contracts (skimmed by headings) |
 | `docs/android-side.md` | Phone steps (older, untested at the time) |
-| `docs/research/*` | Why sync breaks, the 10-option comparison, the agy probe (skimmed; provenance only) |
+| `docs/research/*` | Why sync breaks, the 10-option comparison, the agy probe (skimmed; provenance only); `p2p-vs-hub.md` (2026-12-31) is current: the direct-or-hub numbers and rule behind plan Part 1b-d |
 | `docs/orchestrator/*` | Plan, decisions, needs-human, final report of the first autonomous build (skimmed) |
 | `docs/experiments/*.md` | One record per run. These are the evidence |
 | `docs/experiments/STATUS.md` | Running bug and status ledger. Mirrors `08` and `09` |

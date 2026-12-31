@@ -5,9 +5,22 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-25 by `2026-12-25-build-plan.md`.
+Last updated: 2026-12-31 by `2026-12-31-p2p-vs-hub.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-31, peer to peer or hub, research; `2026-12-31-p2p-vs-hub.md`, branch `clipsync-p2p-research`, draft PR on `docs/clipsync-plan`)
+
+* Answer and rule: `docs/research/p2p-vs-hub.md`; fitted into the plan as Part 1b-d. The box hub forwards the sender's
+  exact bytes (552 of 552 lab clips); the re-compression per receiver ended with D9 (2026-12-18).
+* Rule: direct below 3 devices everywhere; on home Wi-Fi direct up to 5 while the box is the slow path; through the hub
+  from 3 devices away from home. Nothing built in the daemon or the app.
+* Network lab `tests/netlab/` (plan Part 1b, first piece): rootless via rootlesskit, profiles lan, lan-wifibox,
+  lan-slowbox, tailnet; `CLIPSYNC_NETLAB=1` checks 3 passed.
+* B81 found and fixed (members kept every received clip in memory). Python 3.12: 759 passed, 1 skipped.
+
+**To do:** Harsh's yes to the rule and one read-only look at the box (plan NEEDS_HARSH 6); build Part 1b-d after 1a.
+**Bugs:** B81 fixed on the branch (not deployed).
 
 ## DONE (2026-12-25, planning run, docs only; `2026-12-25-build-plan.md`, branch `docs/clipsync-plan`)
 

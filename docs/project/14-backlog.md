@@ -46,6 +46,10 @@ devices available for you to copy or receive from."
 * The hub still tracks **delivery status** for every clip, direct or not.
 * Example: 6 devices on the network, but the phone shares only with the laptop: the phone sends
   to the laptop directly. The laptop shares with all 5 others: it sends once to the hub.
+* **Researched 2026-12-31** in the network lab (`docs/research/p2p-vs-hub.md`): the idea holds, with numbers. Direct
+  below 3 devices everywhere; on the home Wi-Fi direct up to 5 while the box is the slow path it is today; through
+  the hub from 3 devices when the sender is away from home. Text makes no difference. A failed direct send falls back
+  to the hub (B69). Build plan Part 1b-d.
 
 ## 2. Hub failure must "just work"
 
