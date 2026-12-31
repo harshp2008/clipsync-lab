@@ -5,9 +5,26 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-31 by `2026-12-31-p2p-vs-hub.md`.
+Last updated: 2026-12-31 by `2026-12-31-direct-or-hub.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-31, direct or hub per clip, built, not deployed; `2026-12-31-direct-or-hub.md`, branch `clipsync-direct-or-hub-rule`, draft PR on `docs/clipsync-plan`)
+
+* PR #10 (research, lab) merged into `docs/clipsync-plan`, with `main` (B81) merged in.
+* Plan Part 1a, Python side: ack version 2 names (`held`, `ack`, `item`; version 1 kept for the app), event channel
+  (queued at the hub, ttl), library vectors. Kotlin `:meshcore` module not done.
+* Plan Part 1b-d for laptops: the research's rule per item, peer links, the hub keeps the record (`"direct"` list),
+  fallback with a top-up (B69), setting `route = "auto" | "hub"` (default `"auto"`). Feature page and deploy plan:
+  `docs/design/direct-or-hub.md`.
+* Network lab with the real `Node`: 14 passed; device counts 2, 3, 5, 6 on the LAN with the slow box, 2 and 3 on the
+  tailnet, B69, a receiver killed mid-send, the box killed and back: nothing lost, doubled or changed. Images on the
+  LAN with the slow box: direct 4.7x (2 devices), 3.6x (3), 2.8x (5) faster than hub only.
+* L1 reproduced (2 of 4 with no pause): the research prototype gives up connecting after 30 s; the network was healthy.
+* Suites: 3.12 801 passed, 2 skipped x3; 3.13 791 passed, 12 skipped x3.
+
+**To do:** deploy (box hub first; plan on the feature page); Kotlin module; phones need Part 1c to go direct; the
+read-only box check (ssh refused this laptop's key). **Bugs:** none new in the product; L1 and N1 are lab issues.
 
 ## DONE (2026-12-31, peer to peer or hub, research; `2026-12-31-p2p-vs-hub.md`, branch `clipsync-p2p-research`, draft PR #10 on `docs/clipsync-plan`)
 

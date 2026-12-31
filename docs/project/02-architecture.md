@@ -54,10 +54,13 @@ meshcore file is standard-library only.
 | `coordination.py` | Sort key, hub pick/probe, debounce tracker, HLC clock, `StateVersion`/`StateRegister`; pure logic |
 | `messages.py` | `Hello`, roster, leaving, state frame codec (`STATE_MAGIC`), data envelope |
 | `election.py` | Drives probing of the preferred relay and peers, debounce, `on_hub_changed` |
-| `delivery.py` | Delivery acks v1: messages and the retry state of the latest own clip; stdlib only (`docs/design/delivery-acks.md`) |
+| `delivery.py` | Delivery acks (version 2 names `held` / `ack` since 2026-12-31, version 1 per connection for the app): messages and the retry state of the latest own item; stdlib only (`docs/design/delivery-acks.md`) |
 | `hub.py` | `HubServer`: per-group forwarder, token to group mapping, state register per group, snapshots on `state_sync`, author check, skew check |
 | `link.py` | `Link`: client side, reconnect loop, hello after every connect, `on_connected`, `probe_hub` |
-| `node.py` | `Node` facade: roles member/relay, hub or client, publish/publish_state/on_state, security gate |
+| `node.py` | `Node` facade: roles member/relay, hub or client, publish/publish_state/on_state, events (`publish_event`, `on_event`), direct or hub per item, security gate |
+| `channels.py` | `StateChannel` and `EventChannel` (coordination-v2 section 2; 2026-12-31, not on `main` yet) |
+| `route.py` | The direct-or-hub rule, pure (`plan_route`, `network_of_host`); `docs/design/direct-or-hub.md` (2026-12-31, not on `main` yet) |
+| `peers.py` | `PeerLinks`: links to other members' own servers for direct sends, failure marks (2026-12-31, not on `main` yet) |
 | `addressing.py` | `Address`, `ordered_addresses`, `LastGoodStore` (remembers last working host:port per peer) |
 | `discovery.py` | UDP beacons (HMAC-authenticated), expiry, `create_udp_socket` |
 | `crypto.py` | `GroupCipher` (Fernet), lazy import of `cryptography` |

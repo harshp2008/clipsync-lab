@@ -12,6 +12,10 @@ merged) is **built and checked on the tablet**: read before overwrite, delivery 
 passed, 2 skipped. Not verified: acks on a flaky real network, tablet to laptop through the box. Record:
 `docs/experiments/2026-12-08-ordering-and-delivery-acks.md`.
 
+**2026-12-31:** branch `clipsync-direct-or-hub-rule` (on `docs/clipsync-plan`, draft PR): plan Part 1a on the Python
+side (ack version 2, event channel) and Part 1b-d (direct or hub per item, fallback to the hub). Not deployed. Record:
+`docs/experiments/2026-12-31-direct-or-hub.md`.
+
 **2026-12-18:** `fix/image-sync-and-ui` (off `feat/embedded-tailscale`, revert tag `pre-images-and-ui-2026-12-18`,
 not merged) is **built and checked on the A55, the tablet, the laptop and the box hub**: images keep their native
 format and land as one clipboard item that also offers PNG (Original / Always PNG / Always JPEG), 16 MB limit,
@@ -114,6 +118,8 @@ Legend per `README.md`. "Real" = run on actual hardware.
 | Win11Clip: `ignore-next` before a paste | built on its branch `feat/clipsync-ignore-next` | TESTED, live daemon check 2026-12-05; **not installed**; a paste from the popup not verified |
 | GIF stays GIF through the phone (B20) | done | VERIFIED 2026-12-05 (debug-tool clip) |
 | Service restarts after an app update (B26) | done | VERIFIED 2026-12-05 |
+| Direct or hub per item (`route = "auto"`), fallback to the hub | built 2026-12-31 on `clipsync-direct-or-hub-rule` (laptops; phones need Part 1c) | TESTED loopback and in the network lab (real `Node`, namespaces, netem, WireGuard); **not deployed** |
+| Event channel (queued at the hub, ttl), ack version 2 names | built 2026-12-31 (Python; Kotlin module not done) | TESTED |
 | Files, contacts, Quick-Share-style transfer | **not built** | wire kind reserved |
 | Windows / macOS / iOS | **not built** | experimental later |
 | Age limit on hub's stored value | **not built** | on STATUS to-do |

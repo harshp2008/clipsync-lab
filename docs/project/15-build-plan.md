@@ -83,9 +83,9 @@ Sonnet 5.6 for docs, UI polish and straightforward code. Antigravity (agy) only 
 | P | Merge what is waiting | PR #2 and `feat/easy-setup` in `main` (their records say how to resolve the conflicts) | the gate on the merged result | S | Opus 5.5 | **Harsh's merge word** for both |
 | 0 | Incoming signal and Win11Clip end to end | clipsync's `incoming` feed event (PR #4 design), Win11Clip's `--slow` check made real, a loading tile for a real image | meshcore and feed tests from PR #4's plan; Win11Clip live check with the slow image | M | Opus 5.5 | none to build; Harsh installs the Win11Clip build when he likes |
 | 0b | Security page | `docs/security.md`: plain words, every claim linked to the code and the test that backs it, and what is **not** protected | review against the code; a test list per claim | S | Sonnet 5.6 | none |
-| 1a | Sync library cut | the library with no clipboard words (wire aliases, versioned), a state channel and an **event channel** (queue, ttl), a Kotlin `:meshcore` Gradle module split out of the app, shared test vectors | Python and Kotlin unit tests; cross-language vectors; the whole suite unchanged | L | Opus 5.5 | none |
+| 1a | Sync library cut (**Python side built 2026-12-31**, branch `clipsync-direct-or-hub-rule`, `2026-12-31-direct-or-hub.md`; Kotlin module still to do) | the library with no clipboard words (wire aliases, versioned), a state channel and an **event channel** (queue, ttl), a Kotlin `:meshcore` Gradle module split out of the app, shared test vectors | Python and Kotlin unit tests; cross-language vectors; the whole suite unchanged | L | Opus 5.5 | none |
 | 1b | Network lab and hard tests (**started 2026-12-31**: `tests/netlab/` lab, profiles lan / tailnet, first use the direct-or-hub research, `2026-12-31-p2p-vs-hub.md`) | a rootless network lab (namespaces, bridges, `netem`) and the scenario suite in section 5.1b; fixes for what it finds; F2 fixed | the lab itself, then the real-device matrix | L | Opus 5.5 | real-device matrix: box off at the plug, tablet hotspot, mobile data + tailnet |
-| 1b-d | Direct or hub per clip (research done 2026-12-31: `docs/research/p2p-vs-hub.md`) | the rule of that page: direct below 3 devices everywhere, direct on the home LAN up to 5 while the box is the slow path, hub from 3 devices away from home; fallback to the hub on a failed direct send; the hub keeps the delivery record | the lab's `p2p_bench` cases as tests, then one real run (box path measured, NEEDS_HARSH 6) | M | Opus 5.5 | **Harsh: yes to the rule**; one read-only look at the box during a clip |
+| 1b-d | Direct or hub per clip (research done 2026-12-31: `docs/research/p2p-vs-hub.md`; **built 2026-12-31**, laptops only, not deployed: `docs/design/direct-or-hub.md`) | the rule of that page: direct below 3 devices everywhere, direct on the home LAN up to 5 while the box is the slow path, hub from 3 devices away from home; fallback to the hub on a failed direct send; the hub keeps the delivery record | the lab's `p2p_bench` cases as tests, then one real run (box path measured, NEEDS_HARSH 6) | M | Opus 5.5 | ~~Harsh: yes to the rule~~ (yes, 2026-12-31 06:03); one read-only look at the box during a clip; the deploy |
 | 1c | Phone can be the hub | a Kotlin hub (WebSocket server, election, forwarding, roster, status feed) in `:meshcore`; the phone takes over when the box dies and hands back | Kotlin unit tests on the shared election vectors; Python nodes against the Kotlin hub in the lab; tablet as hub | L | Opus 5.5 | **Harsh: may a phone be hub on battery?** Tablet and A55 runs |
 | 2 | PixelBoard bridge | the clipsync bridge service with placeholders, one Morphe patch for PixelBoard, a rebase-and-build action | bridge unit tests; an emulator test keyboard; the patch applied in CI; a real phone with PixelBoard | L | Opus 5.5 | **Harsh supplies his Gboard APK** and installs on his phone; route check (section 6) |
 | 3a | Graph backend | Android part 6 (`status_sub`, roster, flows, `to`, rules, pause); **published rules** so others see "not listening"; group-wide flows; hub choice | Python and Kotlin tests; lab scenarios with three devices | M | Opus 5.5 | none |
@@ -149,6 +149,12 @@ old clips; PixelBoard's signing key was once exposed upstream). Linked from the 
 4. Shared test vectors (`tests/vectors/`) for every message, run by both languages.
 5. Decision to record: the library stays in this repo until the first second app starts (coordination-v2 open point 4).
 
+**State (2026-12-31, `2026-12-31-direct-or-hub.md`).** Items 1, 2, 4 and 5 are built on the Python side: ack version 2
+(`held`, `ack`, `item`) with version 1 kept per connection for the app; `state_channel` and `event_channel`
+(`meshcore/channels.py`); the hub's event outbox (queued for offline devices, ttl); library vectors in
+`tests/vectors/clipsync_wire_v1.json`. The library stays in this repo (item 5). Item 3, the Kotlin `:meshcore` module,
+is not done: the app keeps working through version 1.
+
 **Tests.** The full suite must pass unchanged (wire compatibility), plus new channel tests and the Kotlin module's own.
 
 ### 1b. Network lab and hard tests
@@ -206,6 +212,13 @@ lab's `benchnode.py` mesh mode shows the pieces exist: each device runs its `Hub
 choice per clip from the share-to and receive-from lists and the path each receiver answers on, an immediate fallback
 to the hub (B69), the hub keeping the delivery record. Depends on 1a (the library cut) and, for phones receiving
 directly, 1c (a server in the app).
+
+**State (2026-12-31).** Built for laptops on branch `clipsync-direct-or-hub-rule` (record
+`2026-12-31-direct-or-hub.md`, feature page `docs/design/direct-or-hub.md`): `meshcore/route.py` (the rule),
+`meshcore/peers.py` (peer links), the hub copy with a `direct` list so the hub keeps the record and forwards to the rest
+only, fallback with a top-up (B69), and the setting `route = "auto" | "hub"` (clipsync default `"auto"`). Tested on
+loopback and in the network lab with the real `Node` (`tests/netlab/test_netlab_route.py`). Not deployed: the deploy
+plan (box hub first) is on the feature page. The box check stayed open: the box refused this laptop's key.
 
 ### 1c. Phone can be the hub
 
@@ -336,9 +349,10 @@ notification sync and file sync on the event channel, the KDE Connect replacemen
    default with an off switch; he can say no.
 5. **Device runs:** real-device matrix (1b), tablet as hub (1c), PixelBoard on his phone (2), his look at the UI
    (3b, 3c), one run on the box (4).
-6. **Direct or hub** (Part 1b-d): yes or no to the rule of `docs/research/p2p-vs-hub.md`; and permission for one
-   read-only look at the box (CPU of `tailscaled` and the hub while a 2 MB clip passes) to confirm that the box, not
-   the phones' Tailscale, is the slow part of today's path.
+6. **Direct or hub** (Part 1b-d): ~~yes or no to the rule~~ (yes, 2026-12-31 06:03; built the same day); still open:
+   one read-only look at the box (CPU of `tailscaled` and the hub while a 2 MB clip passes) to confirm that the box,
+   not the phones' Tailscale, is the slow part of today's path. The 2026-12-31 run's one try was refused
+   (`Permission denied (publickey)`: this laptop's key is not on the box for root).
 
 ## 7. How to change this plan
 
