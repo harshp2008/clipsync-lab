@@ -746,7 +746,8 @@ class HubServer:
         record = records.get(frame.version)
         if record is None:
             record = records[frame.version] = {
-                "mime": frame.mime, "bytes": len(frame.body), "acked": set()
+                "mime": frame.mime, "bytes": len(frame.body), "acked": set(),
+                "sent_to": set(), "direct": tuple(frame.direct or ()),
             }
             while len(records) > _MAX_DELIVERIES:
                 records.pop(next(iter(records)))
@@ -837,6 +838,13 @@ class HubServer:
         version = frame.version
         record = self._delivery(group_id, frame)
         waiting: set[str] = set()
+        # A shorter "direct" list: a direct send failed (plan Part 1b-d). Then only the
+        # devices dropped from it get the item now; the others are still downloading it.
+        direct_now = tuple(frame.direct or ())
+        top_up = frame.direct is not None and set(direct_now) != set(record["direct"])
+        if top_up:
+            record["direct"] = direct_now
+            waiting |= record["sent_to"] - record["acked"]
         with self._clients_lock:
             targets = [
                 (ws, self._clients.get(ws), self._device_id_of(ws))
@@ -849,20 +857,28 @@ class HubServer:
         for ws, queue, target in targets:
             if queue is None or target is None or target == version.author:
                 continue
-            if target in record["acked"] or not frame.addressed_to(target):
+            if target in record["acked"] or not frame.via_hub(target):
+                continue
+            if top_up and self._already_sent_state(ws, frame.key, version):
                 continue
             queue.put_nowait(payload)
             self._mark_sent_state(ws, frame.key, version)
             waiting.add(target)
+        record["sent_to"] |= waiting
         own = self._device_id if group_id == self._group_id else None
         if (
             own is not None
             and own != version.author
             and self._local_acks
             and own not in record["acked"]
-            and frame.addressed_to(own)
+            and frame.via_hub(own)
         ):
             waiting.add(own)
+            if top_up and own not in record["sent_to"] and self._on_state_won is not None:
+                try:  # the hub's own device was dropped from "direct": give it the item
+                    self._on_state_won(frame.key, version, frame.body, payload)
+                except Exception:
+                    pass
         # Confirmations first: the author may have missed them.
         for device_id in sorted(record["acked"]):
             self._tell_ack(group_id, version, device_id)
@@ -1277,7 +1293,8 @@ class HubServer:
                                     ):
                                         target_id = self._device_id_of(other_ws)
                                         # "to" lists who gets it; none means everyone.
-                                        if not parsed.addressed_to(target_id):
+                                        # "direct": the author sent it to them already.
+                                        if not parsed.via_hub(target_id):
                                             continue
                                         other_queue.put_nowait(payload)
                                         self._mark_sent_state(other_ws, key, version)
@@ -1291,13 +1308,14 @@ class HubServer:
                             if (
                                 self._device_id is not None
                                 and self._group_id == bound_group_id
-                                and parsed.addressed_to(self._device_id)
+                                and parsed.via_hub(self._device_id)
                             ):
                                 delivered.append(self._device_id)
                             confirms = {
                                 d for d in delivered if self._is_ack_device(bound_group_id, d)
                             }
-                            self._delivery(bound_group_id, parsed)
+                            record = self._delivery(bound_group_id, parsed)
+                            record["sent_to"] |= confirms
                             if ws in self._ack_ws:
                                 self._tell_held(bound_group_id, version, confirms)
                             self._emit_flow(

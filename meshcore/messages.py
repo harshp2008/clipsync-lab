@@ -144,6 +144,8 @@ class StateFrame:
     mime: str | None = None
     channel: str = CHANNEL_STATE
     ttl: int | None = None
+    # Already sent straight by the author (plan Part 1b-d); None: no such field.
+    direct: tuple[str, ...] | None = None
 
     @property
     def is_event(self) -> bool:
@@ -154,6 +156,10 @@ class StateFrame:
         if self.to is None:
             return True
         return device_id is not None and device_id in self.to
+
+    def via_hub(self, device_id: str | None) -> bool:
+        """Addressed to the device and not already sent to it straight by the author."""
+        return self.addressed_to(device_id) and not (self.direct and device_id in self.direct)
 
 
 def decode_state_frame(frame: bytes | bytearray | memoryview) -> tuple[str, StateVersion, bytes]:
@@ -237,7 +243,28 @@ def decode_state_frame_ex(frame: bytes | bytearray | memoryview) -> StateFrame:
         ttl = _check_ttl(hdr.get("ttl"))
     elif channel != CHANNEL_STATE:
         raise ValueError(f"Unknown channel in state header: {channel!r}")
-    return StateFrame(key=key, version=version, body=body, to=to, mime=mime, channel=channel, ttl=ttl)
+    direct_value = hdr.get("direct")
+    direct: tuple[str, ...] | None = None
+    if direct_value is not None:
+        if not isinstance(direct_value, list):
+            raise ValueError("State header 'direct' must be a list of device ids")
+        direct = tuple(_check_to(direct_value))
+    return StateFrame(
+        key=key, version=version, body=body, to=to, mime=mime, channel=channel, ttl=ttl,
+        direct=direct,
+    )
+
+
+def with_header(frame: bytes, **changes: Any) -> bytes:
+    """The same frame with header fields changed (``to``, ``direct``), body untouched.
+    The author's own frames only: the hub never rewrites what it forwards."""
+    parsed = decode_state_frame_ex(frame)
+    fields: dict[str, Any] = {
+        "to": parsed.to, "mime": parsed.mime, "channel": parsed.channel, "ttl": parsed.ttl,
+        "direct": parsed.direct,
+    }
+    fields.update(changes)
+    return encode_state_frame(parsed.key, parsed.version, parsed.body, **fields)
 
 
 @dataclass(frozen=True)
@@ -251,6 +278,9 @@ class Hello:
     will_hub: bool = True
     group_id: str = "default"
     kind: str | None = None  # one of HELLO_KINDS; optional
+    # Takes direct items from peers on its own server (plan Part 1b-d). Sent only when
+    # true, so the hello of a device in "hub only" mode is what it was before.
+    direct: bool = False
 
 
 HELLO_KINDS = ("phone", "laptop", "relay", "other", "tablet")
@@ -294,6 +324,8 @@ def encode_hello(hello: Hello) -> dict[str, Any]:
         data["group_id"] = hello.group_id
     if hello.kind is not None:
         data.update(wire_kind(hello.kind))
+    if hello.direct:
+        data["direct"] = 1
     return data
 
 
@@ -326,6 +358,7 @@ def decode_hello(data: Mapping[str, Any]) -> Hello:
         will_hub=will_hub_val,
         group_id=group_id_val,
         kind=read_kind(data),
+        direct=data.get("direct") == 1,
     )
 
 

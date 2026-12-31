@@ -172,6 +172,12 @@ class MeshConfig:
     # MAX_STATE_PAYLOAD_BYTES (8 MiB, pinned by acceptance test S9); an app that
     # needs more raises it here together with max_frame_bytes.
     max_state_payload_bytes: int = MAX_STATE_PAYLOAD_BYTES
+    # Direct or hub per item (plan Part 1b-d, meshcore.route). "hub": everything through
+    # the hub (the library default, the behaviour before 2026-12-31); "auto": the rule of
+    # docs/research/p2p-vs-hub.md, with a fallback to the hub when a direct send fails.
+    route: str = "hub"
+    lan_direct_max: int = 5
+    hub_is_fast: bool = False
 
     def __post_init__(self) -> None:
         _validate_non_empty_str(self.device_id, "device_id")
@@ -273,6 +279,10 @@ class MeshConfig:
 
         if isinstance(self.max_frame_bytes, bool) or not isinstance(self.max_frame_bytes, int) or self.max_frame_bytes <= 0:
             raise ValueError(f"max_frame_bytes must be a positive int, got {self.max_frame_bytes!r}")
+        from meshcore.route import RouteSettings
+
+        RouteSettings(mode=self.route, lan_direct_max=self.lan_direct_max,
+                      hub_is_fast=bool(self.hub_is_fast))  # raises ValueError when wrong
         if (
             isinstance(self.max_state_payload_bytes, bool)
             or not isinstance(self.max_state_payload_bytes, int)
@@ -293,4 +303,11 @@ class MeshConfig:
             will_hub=self.will_hub,
             group_id=self.group_id,
             kind=self.kind,
+            direct=self.route == "auto" and self.role == "member",
         )
+
+    def route_settings(self) -> "RouteSettings":
+        from meshcore.route import RouteSettings
+
+        return RouteSettings(mode=self.route, lan_direct_max=self.lan_direct_max,
+                             hub_is_fast=bool(self.hub_is_fast))

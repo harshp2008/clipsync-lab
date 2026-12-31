@@ -53,7 +53,10 @@ from meshcore.messages import (
     decode_state_frame_ex,
     encode_state_frame,
     encode_state_sync,
+    with_header,
 )
+from meshcore.peers import PeerLinks
+from meshcore.route import ROUTE_AUTO, Plan, plan_route
 from meshcore.status import (
     ROLE_DEVICE_HUB,
     ROLE_RELAY,
@@ -182,6 +185,9 @@ class Node:
         self._hub_acks: bool = False  # the hub of the current link answered ack_sub
         self._hub_ack_version: int = 1  # the version that hub agreed in ack_ready
         self._delivery = DeliveryTracker()
+        # Direct or hub (plan Part 1b-d): the rule's settings and the peer links.
+        self._route = config.route_settings()
+        self._peers: PeerLinks | None = None
         self._confirmed: dict[StateVersion, None] = {}
         self.link_keepalive: float = LINK_KEEPALIVE_S
 
@@ -566,6 +572,10 @@ class Node:
         if link is not None:
             link.close()
 
+        peers, self._peers = self._peers, None
+        if peers is not None:
+            peers.close()
+
         if hub is not None:
             hub.stop()
 
@@ -710,6 +720,12 @@ class Node:
                 f"state frame too large: {len(frame)} bytes exceeds max_frame_bytes {self._config.max_frame_bytes}"
             )
 
+        # Direct or hub (plan Part 1b-d): the hub copy names who gets it straight.
+        plan = self._plan_direct(to, len(frame))
+        if plan is not None:
+            direct_frame = frame
+            frame = with_header(frame, direct=plan.direct)
+
         # Merge locally; on clock correction replace self-authored poisoned entry
         self._state_register.merge(key, version, raw_bytes, frame_bytes=frame, force=corrected)
         with self._state_stats_lock:
@@ -717,7 +733,14 @@ class Node:
         if self._acks:
             self._delivery.published(version, len(frame), frame)
 
-        # Best-effort send:
+        if plan is not None:
+            self._start_direct(key, version, raw_bytes, direct_frame, frame, plan)
+            return
+        self._send_hub_copy(version, body, frame)
+
+    def _send_hub_copy(self, version: StateVersion, body: bytes, frame: bytes) -> None:
+        """Best-effort send of a state frame to the hub (or, as the hub, to everyone)."""
+        key = decode_state_frame_ex(frame).key
         if self.is_hub:
             if self._hub is not None and self._hub.running:
                 self._delivery.sent(version)
@@ -737,6 +760,106 @@ class Node:
                             self._stat_sent += 1
                     except Exception:
                         pass
+
+    # -- direct or hub (plan Part 1b-d) ---------------------------------------------
+
+    def _peer_addresses(self, device_id: str) -> list[Any]:
+        peer = self._peer_by_id.get(device_id)
+        discovered = (
+            self._discovery.addresses_for(device_id) if self._discovery is not None else ()
+        )
+        if peer is None:
+            return [a for a in discovered]
+        return ordered_addresses(peer, discovered=discovered, last_good=self._last_good.get(device_id))
+
+    @property
+    def peer_links(self) -> PeerLinks | None:
+        return self._peers
+
+    def _plan_direct(self, to: Iterable[str] | None, nbytes: int) -> Plan | None:
+        """The plan for one item, or ``None`` when everything goes through the hub."""
+        settings = self._route
+        if settings.mode != ROUTE_AUTO or self.is_relay or self.is_hub or self._stopped:
+            return None
+        # The hub must keep the record without forwarding the item a second time: only
+        # a hub that speaks ack version 2 (this version) reads the "direct" field.
+        if not (self._hub_acks and self._hub_ack_version >= 2):
+            return None
+        roster = {h.device_id: h for h in self.roster()}
+        relay_id = self._config.relay.device_id if self._config.relay is not None else None
+        if to is not None:
+            receivers = [d for d in to if d != self.device_id]
+        else:
+            receivers = [d for d in roster if d not in (self.device_id, relay_id)]
+        if not receivers:
+            return None
+        if self._peers is None:
+            self._peers = PeerLinks(
+                token=self._config.token,
+                hello=self._config.hello,
+                addresses=self._peer_addresses,
+                max_frame_bytes=self._config.max_frame_bytes,
+                keepalive=self.link_keepalive,
+            )
+        peers = self._peers
+        reach = {
+            d: (peers.reach(d) if d in roster and roster[d].direct else None) for d in receivers
+        }
+        plan = plan_route(
+            receivers, reach, nbytes, settings,
+            open_links=peers.open_ids(), hub_id=self._current_hub,
+        )
+        logger.debug("route for %d bytes: direct %s, hub %s (%s)",
+                     nbytes, plan.direct, plan.hub, plan.reason)
+        return plan if plan.direct else None
+
+    def _start_direct(
+        self, key: str, version: StateVersion, raw_bytes: bytes, frame: bytes,
+        hub_frame: bytes, plan: Plan,
+    ) -> None:
+        """Send straight to ``plan.direct`` off this thread; the hub copy goes at once when
+        others need it, else when the direct sends are done; a failure tops it up."""
+        assert self._peers is not None
+        direct = list(plan.direct)
+        state = {"failed": set(), "done": set(), "hub_sent": False, "frame": hub_frame}
+        lock = threading.Lock()
+        body = decode_state_frame_ex(frame).body
+
+        def send_hub(direct_now: list[str]) -> None:
+            new_frame = with_header(frame, direct=direct_now)
+            entry = self._state_register.get(key)
+            if entry is not None and entry.version == version:
+                self._state_register.force_set(
+                    key, StateEntry(version, raw_bytes, frame_bytes=new_frame)
+                )
+            self._delivery.replace_item(version, new_frame)
+            self._send_hub_copy(version, body, new_frame)
+
+        def on_result(result: Any) -> None:
+            with lock:
+                state["done"].add(result.device_id)
+                if not result.ok:
+                    state["failed"].add(result.device_id)
+                finished = state["done"] >= set(direct)
+                failed = set(state["failed"])
+                # A failure: the hub copy goes at once (or again, shorter, as a top-up),
+                # without the devices that failed in "direct" (B69). All done and no hub
+                # copy yet: send it now. Claimed here, so each goes only once.
+                send_now = (not result.ok) or (finished and not state["hub_sent"])
+                state["hub_sent"] = state["hub_sent"] or send_now
+            self._emit_status({
+                "event": "direct", "v": 1, "to": result.device_id, "ok": result.ok,
+                "why": result.reason, "net": result.net, "item": [version.wall_ms,
+                version.counter, version.author], "seconds": round(result.seconds, 3),
+            })
+            if send_now:
+                send_hub([d for d in direct if d not in failed])
+
+        if plan.hub:
+            state["hub_sent"] = True
+            send_hub(direct)
+        frames = {d: with_header(frame, to=[d], direct=None) for d in direct}
+        self._peers.send_many(frames, version, on_result)
 
     # -- channels (coordination-v2 section 2, plan Part 1a) -------------------------
 
@@ -887,6 +1010,10 @@ class Node:
             if self._hub is not None:
                 self._hub.local_ack(version, self._config.group_id)
             return
+        if self._hub is not None:
+            # It may have come straight from its author to our own server (plan Part
+            # 1b-d); the server tells the author there. Nothing happens if it did not.
+            self._hub.local_ack(version, self._config.group_id)
         with self._link_lock:
             link = self._link
         if link is not None and link.connected and self._hub_acks:
@@ -897,6 +1024,9 @@ class Node:
 
     def tick_delivery(self) -> None:
         """Resend the unconfirmed own clip, or give up on a silent link, when due."""
+        peers = self._peers
+        if peers is not None:
+            peers.close_idle(keep=[h.device_id for h in self.roster()])
         if not self._acks or not (self.is_hub or self._hub_acks):
             return
         # Without _link_lock: a reconnect can hold it for seconds, and the app polls its

@@ -204,6 +204,12 @@ class DeliveryTracker:
             self._wait = self._retry_after + nbytes / SLOW_BYTES_PER_S
             self._held_wait = self._retry_after + nbytes / HELD_BYTES_PER_S
 
+    def replace_item(self, version: StateVersion, item: Any) -> None:
+        """A newer form of the same clip to resend (its hub copy changed, plan Part 1b-d)."""
+        with self._lock:
+            if version == self._version:
+                self._item = item
+
     def sent(self, version: StateVersion) -> None:
         """The clip is being put on a live connection (call before sending: replies are quick)."""
         with self._lock:
