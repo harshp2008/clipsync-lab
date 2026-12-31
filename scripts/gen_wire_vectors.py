@@ -271,6 +271,36 @@ def build() -> dict:
             [v.wall_ms, v.counter, v.author] for v in sorted(versions)
         ],
         "beacon": beacon_case(),
+        "library": library_cases(),
+    }
+
+
+def library_cases() -> dict:
+    """Plan Part 1a (2026-12-31): delivery acks in both versions and an event frame."""
+    from meshcore.delivery import (
+        encode_ack_ready,
+        encode_ack_sub,
+        encode_item_ack,
+        encode_item_held,
+    )
+    from meshcore.messages import CHANNEL_EVENT
+
+    item = StateVersion(1796400000123, 4, "laptop")
+    event = encode_state_frame(
+        "notes", StateVersion(1796400000999, 0, "phone"), b"opaque-body",
+        to=["laptop"], channel=CHANNEL_EVENT, ttl=600,
+    )
+    return {
+        "ack_sub_v1": encode_ack_sub(1),
+        "ack_sub_v2": encode_ack_sub(2),
+        "ack_ready_v1": encode_ack_ready(1),
+        "ack_ready_v2": encode_ack_ready(2),
+        "held_v1": encode_item_held(item, ["phone", "tablet"], v=1),
+        "held_v2": encode_item_held(item, ["phone", "tablet"], v=2),
+        "ack_v1_from_member": encode_item_ack(item, v=1),
+        "ack_v2_from_member": encode_item_ack(item, v=2),
+        "ack_v2_from_hub": encode_item_ack(item, "phone", v=2),
+        "event_frame_b64": b64(event),
     }
 
 

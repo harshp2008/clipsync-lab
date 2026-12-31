@@ -36,7 +36,7 @@ from meshcore.delivery import (
     RETRANSMIT,
     DeliveryTracker,
     encode_ack_sub,
-    encode_clip_ack,
+    encode_item_ack,
 )
 from meshcore.discovery import (
     Discovery,
@@ -47,6 +47,7 @@ from meshcore.election import Election
 from meshcore.hub import HubServer
 from meshcore.link import Link, LinkError, probe_hub
 from meshcore.messages import (
+    CHANNEL_EVENT,
     Hello,
     STATE_MAGIC,
     decode_state_frame_ex,
@@ -168,10 +169,18 @@ class Node:
         self._last_skew_warn_by_author: dict[str, float] = {}
         self._state_callbacks: list[Callable[[str, str, bytes], None]] = []
         self._clip_callbacks: list[Callable[[str, StateVersion, bytes], None]] = []
+        # Event channel (plan Part 1a): callbacks (channel, author, payload); IDs already
+        # given to the app (a hub may send one twice after a reconnect); own events not
+        # yet handed to a hub (monotonic expiry, ID, frame).
+        self._event_callbacks: list[Callable[[str, str, bytes], None]] = []
+        self._events_seen: dict[StateVersion, None] = {}
+        self._events_pending: list[tuple[float, StateVersion, bytes]] = []
+        self._events_lock = threading.Lock()
 
         # Delivery acks, off until the app says it will confirm what it applies.
         self._acks: bool = False
         self._hub_acks: bool = False  # the hub of the current link answered ack_sub
+        self._hub_ack_version: int = 1  # the version that hub agreed in ack_ready
         self._delivery = DeliveryTracker()
         self._confirmed: dict[StateVersion, None] = {}
         self.link_keepalive: float = LINK_KEEPALIVE_S
@@ -729,6 +738,108 @@ class Node:
                     except Exception:
                         pass
 
+    # -- channels (coordination-v2 section 2, plan Part 1a) -------------------------
+
+    def state_channel(self, name: str) -> Any:
+        """A state channel: the latest value wins and every device converges on it."""
+        from meshcore.channels import StateChannel
+
+        return StateChannel(self, name)
+
+    def event_channel(self, name: str, ttl: int = 600) -> Any:
+        """An event channel: each event reaches each device once, waits at the hub for a
+        device that is offline, and is dropped after ``ttl`` seconds."""
+        from meshcore.channels import EventChannel
+
+        return EventChannel(self, name, ttl)
+
+    def on_event(self, callback: Callable[[str, str, bytes], None]) -> None:
+        """Register a callback (channel, author, payload) for each new event."""
+        self._event_callbacks.append(callback)
+
+    def publish_event(
+        self,
+        channel: str,
+        payload: bytes | bytearray | memoryview,
+        *,
+        ttl: int = 600,
+        to: Iterable[str] | None = None,
+        mime: str | None = None,
+    ) -> StateVersion:
+        """Send one event and return its ID. It is never stored as a value. Without a hub
+        right now it waits here (until ``ttl``) and goes out on the next connection."""
+        if self.is_relay:
+            raise NodeError("Relay nodes cannot publish")
+        if not is_valid_state_key(channel):
+            raise NodeError(f"Invalid channel name: {channel!r}")
+        if not isinstance(payload, (bytes, bytearray, memoryview)):
+            raise NodeError(f"payload must be bytes-like, got {type(payload).__name__}")
+        raw_bytes = bytes(payload)
+        cap = getattr(self._config, "max_state_payload_bytes", MAX_STATE_PAYLOAD_BYTES)
+        if len(raw_bytes) > cap:
+            raise NodeError(f"event too large: {len(raw_bytes)} bytes exceeds cap {cap}")
+        version, _ = self._hlc.publish()
+        body = self._cipher.encrypt(raw_bytes) if self._cipher is not None else raw_bytes
+        try:
+            frame = encode_state_frame(
+                channel, version, body, to=to, mime=mime, channel=CHANNEL_EVENT, ttl=ttl
+            )
+        except ValueError as exc:
+            raise NodeError(str(exc)) from exc
+        if len(frame) > self._config.max_frame_bytes:
+            raise NodeError(f"event frame too large: {len(frame)} bytes")
+        with self._state_stats_lock:
+            self._stat_published += 1
+        if self.is_hub and self._hub is not None and self._hub.running:
+            reached = self._hub.submit_local_state(
+                channel, version, body, frame, group_id=self._config.group_id
+            )
+            if reached:
+                return version
+            # Alone on its own hub (the relay is away, say): keep it for the next link.
+        else:
+            link = self._link
+            if link is not None and link.connected:
+                try:
+                    link.send(frame)
+                    with self._state_stats_lock:
+                        self._stat_sent += 1
+                    return version
+                except Exception:
+                    pass
+        with self._events_lock:
+            self._events_pending.append((time.monotonic() + ttl, version, frame))
+            del self._events_pending[:-64]
+        return version
+
+    def _send_pending_events(self, link: Link) -> None:
+        now = time.monotonic()
+        with self._events_lock:
+            pending = [e for e in self._events_pending if e[0] > now]
+            self._events_pending = []
+        for i, (_, _, frame) in enumerate(pending):
+            try:
+                link.send(frame)
+            except Exception:
+                with self._events_lock:
+                    self._events_pending = pending[i:] + self._events_pending
+                return
+
+    def _apply_event(self, key: str, version: StateVersion, decrypted: bytes) -> None:
+        with self._events_lock:
+            if version in self._events_seen:
+                return
+            self._events_seen[version] = None
+            while len(self._events_seen) > 1024:
+                self._events_seen.pop(next(iter(self._events_seen)))
+        with self._state_stats_lock:
+            self._stat_applied += 1
+        for cb in list(self._event_callbacks):
+            try:
+                cb(key, version.author, decrypted)
+            except Exception:
+                pass
+
     # -- delivery acks -----------------------------------------------------------
 
     def enable_acks(self) -> None:
@@ -747,9 +858,11 @@ class Node:
         """Stop resending (the app was paused)."""
         self._delivery.cancel()
 
-    def on_clip(self, callback: Callable[[str, StateVersion, bytes], None]) -> None:
+    def on_item(self, callback: Callable[[str, StateVersion, bytes], None]) -> None:
         """Like :meth:`on_state`, with the whole version (its ID, for :meth:`ack_state`)."""
         self._clip_callbacks.append(callback)
+
+    on_clip = on_item  # the name before the library cut (plan Part 1a)
 
     def _notify_state(self, key: str, version: StateVersion, payload: bytes) -> None:
         for cb in list(self._state_callbacks):
@@ -778,7 +891,7 @@ class Node:
             link = self._link
         if link is not None and link.connected and self._hub_acks:
             try:
-                link.send_control(encode_clip_ack(version))
+                link.send_control(encode_item_ack(version, v=self._hub_ack_version))
             except LinkError:
                 pass  # the hub repeats the clip after the reconnect, and we confirm again
 
@@ -815,6 +928,7 @@ class Node:
     def _handle_ack(self, event: dict[str, Any]) -> None:
         """A delivery message from the hub (or from our own hub server)."""
         if event["event"] == "ready":
+            self._hub_ack_version = event["v"]
             self._hub_acks = True
         elif event["event"] == "held":
             self._delivery.held(event["id"], event["waiting"])
@@ -1039,6 +1153,7 @@ class Node:
             return
 
         self._hub_acks = False
+        self._hub_ack_version = 1
         self._delivery.connected()
         try:
             # Before state_sync, so the answer comes before the hub's stored clip does.
@@ -1047,6 +1162,7 @@ class Node:
             link.send_control(encode_state_sync())
         except Exception:
             return
+        self._send_pending_events(link)
         # Opt in to the status feed, with the roster we remember (an old hub ignores this).
         known = self.known_devices
         try:
@@ -1118,6 +1234,9 @@ class Node:
                 decrypted = body
 
             self._hlc.accept(version.wall_ms, version.counter)
+            if parsed.is_event:
+                self._apply_event(key, version, decrypted)
+                return
             won = self._state_register.merge(key, version, decrypted, frame_bytes=payload)
             if won:
                 with self._state_stats_lock:
@@ -1167,6 +1286,16 @@ class Node:
                 return
         else:
             decrypted = body
+
+        try:
+            parsed_own = decode_state_frame_ex(frame)
+        except ValueError:
+            parsed_own = None
+        if parsed_own is not None and parsed_own.is_event:
+            self._hlc.accept(version.wall_ms, version.counter)
+            if version.author != self.device_id and parsed_own.addressed_to(self.device_id):
+                self._apply_event(key, version, decrypted)
+            return
 
         self._state_register.force_set(
             key, StateEntry(version, decrypted, frame_bytes=frame)

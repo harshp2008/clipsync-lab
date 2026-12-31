@@ -218,5 +218,17 @@
     "device_id": "laptop",
     "port": 48767,
     "datagram": "{\"v\":1,\"group\":\"family-a\",\"device_id\":\"laptop\",\"port\":48767,\"ts\":1796400000.123456,\"mac\":\"1feda007fd8e06c02ad6b7ae28add57269d4514c78bbcf9362030994d2985dea\"}"
+  },
+  "library": {
+    "ack_sub_v1": "{\"type\":\"ack_sub\",\"v\":1}",
+    "ack_sub_v2": "{\"type\":\"ack_sub\",\"v\":2}",
+    "ack_ready_v1": "{\"type\":\"ack_ready\",\"v\":1}",
+    "ack_ready_v2": "{\"type\":\"ack_ready\",\"v\":2}",
+    "held_v1": "{\"id\":[1796400000123,4,\"laptop\"],\"type\":\"clip_held\",\"v\":1,\"waiting\":[\"phone\",\"tablet\"]}",
+    "held_v2": "{\"id\":[1796400000123,4,\"laptop\"],\"type\":\"held\",\"v\":2,\"waiting\":[\"phone\",\"tablet\"]}",
+    "ack_v1_from_member": "{\"id\":[1796400000123,4,\"laptop\"],\"type\":\"clip_ack\",\"v\":1}",
+    "ack_v2_from_member": "{\"id\":[1796400000123,4,\"laptop\"],\"type\":\"ack\",\"v\":2}",
+    "ack_v2_from_hub": "{\"from\":\"phone\",\"id\":[1796400000123,4,\"laptop\"],\"type\":\"ack\",\"v\":2}",
+    "event_frame_b64": "AG1jMnMAAAAAZXsiYXV0aG9yIjoicGhvbmUiLCJjaCI6ImV2ZW50IiwiaGxjIjpbMTc5NjQwMDAwMDk5OSwwXSwia2V5Ijoibm90ZXMiLCJ0byI6WyJsYXB0b3AiXSwidHRsIjo2MDAsInYiOjF9b3BhcXVlLWJvZHk="
   }
 }

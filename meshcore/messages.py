@@ -23,15 +23,29 @@ STATUS_VERSION = 1
 # Delivery acks (docs/design/delivery-acks.md), opt-in like the status feed.
 CONTROL_ACK_SUB = "ack_sub"
 CONTROL_ACK_READY = "ack_ready"
-CONTROL_CLIP_HELD = "clip_held"
-CONTROL_CLIP_ACK = "clip_ack"
-ACK_VERSION = 1  # the highest version spoken here; the range is 1 to this
+# Version 2 (plan Part 1a, 2026-12-31) has generic names: the library carries any item,
+# not only clips. Version 1 names are still sent to a device that asked for version 1
+# (the Android app, hubs from before 2026-12-31) and are always accepted.
+CONTROL_ITEM_HELD = "held"
+CONTROL_ITEM_ACK = "ack"
+CONTROL_CLIP_HELD = "clip_held"  # version 1 name of CONTROL_ITEM_HELD
+CONTROL_CLIP_ACK = "clip_ack"  # version 1 name of CONTROL_ITEM_ACK
+ACK_VERSION = 2  # the highest version spoken here; the range is 1 to this
+HELD_TYPES = (CONTROL_ITEM_HELD, CONTROL_CLIP_HELD)
+ACK_TYPES = (CONTROL_ITEM_ACK, CONTROL_CLIP_ACK)
 
 ENVELOPE_MAGIC = b"\x00mc2d\x00"
 STATE_MAGIC = b"\x00mc2s\x00"
 MAX_STATE_HEADER_BYTES = 4096
 MAX_TO_IDS = 32
 MAX_DEVICE_ID_CHARS = 128
+# Channels (coordination-v2 section 2, plan Part 1a). A state frame without "ch" is on a
+# state channel (latest value per key wins, the hub keeps it). "ch":"event" frames are
+# events: each is delivered once, the hub queues it for an addressed device that is
+# offline and drops it after "ttl" seconds; the hub never stores it as the key's value.
+CHANNEL_STATE = "state"
+CHANNEL_EVENT = "event"
+MAX_EVENT_TTL_S = 7 * 24 * 3600
 _MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}$")
 
 
@@ -63,8 +77,19 @@ def encode_state_frame(
     *,
     to: Iterable[str] | None = None,
     mime: str | None = None,
+    channel: str = CHANNEL_STATE,
+    ttl: int | None = None,
+    direct: Iterable[str] | None = None,
 ) -> bytes:
     """Encode a state frame with cleartext header and encrypted/raw body.
+
+    ``channel`` is ``"state"`` (the default; nothing extra on the wire) or ``"event"``,
+    which needs ``ttl`` (whole seconds, 1 to a week).
+
+    ``direct`` (plan Part 1b-d) lists devices the author already sent this item to
+    straight (peer links): a hub that knows the field stores the item and forwards it
+    to every other addressed device only. A hub that does not know it forwards to them
+    too, and they drop the second copy (same version).
 
     ``to`` (optional) lists the device ids that should receive the frame; the hub
     forwards it to those only, and a frame without ``to`` goes to everyone (the old
@@ -88,11 +113,24 @@ def encode_state_frame(
         hdr_data["to"] = _check_to(to)
     if mime is not None:
         hdr_data["mime"] = _check_mime(mime)
+    if direct is not None:
+        hdr_data["direct"] = _check_to(direct)
+    if channel == CHANNEL_EVENT:
+        hdr_data["ch"] = CHANNEL_EVENT
+        hdr_data["ttl"] = _check_ttl(ttl)
+    elif channel != CHANNEL_STATE or ttl is not None:
+        raise ValueError(f"unknown channel {channel!r} (or a ttl on a state channel)")
     hdr_bytes = json.dumps(hdr_data, sort_keys=True, separators=(",", ":")).encode("utf-8")
     if len(hdr_bytes) > MAX_STATE_HEADER_BYTES:
         raise ValueError(f"State header size ({len(hdr_bytes)} bytes) exceeds 4 KiB limit")
 
     return STATE_MAGIC + struct.pack(">I", len(hdr_bytes)) + hdr_bytes + body_bytes
+
+
+def _check_ttl(ttl: Any) -> int:
+    if isinstance(ttl, bool) or not isinstance(ttl, int) or not (1 <= ttl <= MAX_EVENT_TTL_S):
+        raise ValueError(f"event 'ttl' must be whole seconds, 1 to {MAX_EVENT_TTL_S}: {ttl!r}")
+    return ttl
 
 
 @dataclass(frozen=True)
@@ -104,6 +142,12 @@ class StateFrame:
     body: bytes
     to: tuple[str, ...] | None = None
     mime: str | None = None
+    channel: str = CHANNEL_STATE
+    ttl: int | None = None
+
+    @property
+    def is_event(self) -> bool:
+        return self.channel == CHANNEL_EVENT
 
     def addressed_to(self, device_id: str | None) -> bool:
         """True if a device with this id should get the frame (no ``to`` means everyone)."""
@@ -187,7 +231,13 @@ def decode_state_frame_ex(frame: bytes | bytearray | memoryview) -> StateFrame:
         to = tuple(_check_to(to_value))
     mime_value = hdr.get("mime")
     mime = _check_mime(mime_value) if mime_value is not None else None
-    return StateFrame(key=key, version=version, body=body, to=to, mime=mime)
+    channel = hdr.get("ch", CHANNEL_STATE)
+    ttl: int | None = None
+    if channel == CHANNEL_EVENT:
+        ttl = _check_ttl(hdr.get("ttl"))
+    elif channel != CHANNEL_STATE:
+        raise ValueError(f"Unknown channel in state header: {channel!r}")
+    return StateFrame(key=key, version=version, body=body, to=to, mime=mime, channel=channel, ttl=ttl)
 
 
 @dataclass(frozen=True)
@@ -323,7 +373,7 @@ def decode_control(text: str | Mapping[str, Any]) -> tuple[str, Any]:
     if msg_type in (CONTROL_STATUS_SUB, CONTROL_STATUS_ROSTER, CONTROL_STATUS_FLOW):
         # The payload is the message itself; meshcore.status validates the fields.
         return (msg_type, dict(data))
-    if msg_type in (CONTROL_ACK_SUB, CONTROL_ACK_READY, CONTROL_CLIP_HELD, CONTROL_CLIP_ACK):
+    if msg_type in (CONTROL_ACK_SUB, CONTROL_ACK_READY, *HELD_TYPES, *ACK_TYPES):
         return (msg_type, dict(data))  # meshcore.delivery validates the fields
 
     raise ValueError(f"Unknown control message type: {msg_type!r}")

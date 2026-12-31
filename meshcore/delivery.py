@@ -1,4 +1,4 @@
-"""Delivery acknowledgements, version 1 (docs/design/delivery-acks.md).
+"""Delivery acknowledgements, versions 1 and 2 (docs/design/delivery-acks.md).
 
 Opt-in control messages and the retry state of a member's latest own clip. A clip's ID is
 its state version, which already travels in the clear frame header; no message here ever
@@ -19,8 +19,12 @@ from meshcore.messages import (
     ACK_VERSION,
     CONTROL_ACK_READY,
     CONTROL_ACK_SUB,
+    ACK_TYPES,
     CONTROL_CLIP_ACK,
     CONTROL_CLIP_HELD,
+    CONTROL_ITEM_ACK,
+    CONTROL_ITEM_HELD,
+    HELD_TYPES,
     MAX_DEVICE_ID_CHARS,
 )
 
@@ -36,7 +40,11 @@ __all__ = [
     "encode_ack_sub",
     "encode_clip_ack",
     "encode_clip_held",
+    "encode_item_ack",
+    "encode_item_held",
+    "item_id",
     "parse_clip_id",
+    "parse_item_id",
 ]
 
 RETRY_AFTER_S = 2.0
@@ -56,12 +64,12 @@ RETRANSMIT = "retransmit"
 RECONNECT = "reconnect"
 
 
-def clip_id(version: StateVersion) -> list[Any]:
-    """The wire form of a clip's ID: ``[wall_ms, counter, author]``."""
+def item_id(version: StateVersion) -> list[Any]:
+    """The wire form of an item's ID: ``[wall_ms, counter, author]``."""
     return [version.wall_ms, version.counter, version.author]
 
 
-def parse_clip_id(raw: Any) -> StateVersion | None:
+def parse_item_id(raw: Any) -> StateVersion | None:
     if not isinstance(raw, list) or len(raw) != 3:
         return None
     wall_ms, counter, author = raw
@@ -73,49 +81,73 @@ def parse_clip_id(raw: Any) -> StateVersion | None:
         return None
 
 
+# Version 1 names, kept for callers from before the library cut (plan Part 1a).
+clip_id = item_id
+parse_clip_id = parse_item_id
+
+
 def _dumps(data: Mapping[str, Any]) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
-def encode_ack_sub() -> str:
+def _check_version(v: int) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not (1 <= v <= ACK_VERSION):
+        raise ValueError(f"ack version must be 1 to {ACK_VERSION}, got {v!r}")
+    return v
+
+
+def encode_ack_sub(v: int = ACK_VERSION) -> str:
     """The member's opt-in, naming the highest ack version it speaks."""
-    return _dumps({"type": CONTROL_ACK_SUB, "v": ACK_VERSION})
+    return _dumps({"type": CONTROL_ACK_SUB, "v": _check_version(v)})
 
 
 def encode_ack_ready(version: int) -> str:
     return _dumps({"type": CONTROL_ACK_READY, "v": version})
 
 
-def encode_clip_held(version: StateVersion, waiting: Iterable[str]) -> str:
-    return _dumps(
-        {"type": CONTROL_CLIP_HELD, "v": ACK_VERSION, "id": clip_id(version), "waiting": sorted(waiting)}
-    )
+def encode_item_held(version: StateVersion, waiting: Iterable[str], v: int = ACK_VERSION) -> str:
+    """The hub holds the item; ``waiting`` have not confirmed it. ``v`` is the version the
+    author's link agreed (``ack_ready``): version 1 uses the old name ``clip_held``."""
+    name = CONTROL_ITEM_HELD if _check_version(v) >= 2 else CONTROL_CLIP_HELD
+    return _dumps({"type": name, "v": v, "id": item_id(version), "waiting": sorted(waiting)})
 
 
-def encode_clip_ack(version: StateVersion, sender: str | None = None) -> str:
-    """``sender`` is added by the hub: which device confirmed."""
-    data: dict[str, Any] = {"type": CONTROL_CLIP_ACK, "v": ACK_VERSION, "id": clip_id(version)}
+def encode_item_ack(version: StateVersion, sender: str | None = None, v: int = ACK_VERSION) -> str:
+    """``sender`` is added by the hub: which device confirmed. Version 1 is ``clip_ack``."""
+    name = CONTROL_ITEM_ACK if _check_version(v) >= 2 else CONTROL_CLIP_ACK
+    data: dict[str, Any] = {"type": name, "v": v, "id": item_id(version)}
     if sender is not None:
         data["from"] = sender
     return _dumps(data)
 
 
+def encode_clip_held(version: StateVersion, waiting: Iterable[str]) -> str:
+    """Version 1 form (``clip_held``), for a link that agreed version 1."""
+    return encode_item_held(version, waiting, v=1)
+
+
+def encode_clip_ack(version: StateVersion, sender: str | None = None) -> str:
+    """Version 1 form (``clip_ack``), for a link that agreed version 1."""
+    return encode_item_ack(version, sender, v=1)
+
+
 def decode_ack(msg_type: str, data: Mapping[str, Any]) -> dict[str, Any] | None:
-    """A message from the hub as an event, or ``None`` to ignore it."""
+    """A message from the hub as an event, or ``None`` to ignore it. Both names of each
+    message are accepted at any version this side speaks."""
     number = data.get("v")
     if isinstance(number, bool) or not isinstance(number, int) or not (1 <= number <= ACK_VERSION):
         return None
     if msg_type == CONTROL_ACK_READY:
         return {"event": "ready", "v": number}
-    version = parse_clip_id(data.get("id"))
+    version = parse_item_id(data.get("id"))
     if version is None:
         return None
-    if msg_type == CONTROL_CLIP_HELD:
+    if msg_type in HELD_TYPES:
         waiting = data.get("waiting")
         if not isinstance(waiting, list) or not all(isinstance(x, str) for x in waiting):
             return None
         return {"event": "held", "id": version, "waiting": list(waiting)}
-    if msg_type == CONTROL_CLIP_ACK:
+    if msg_type in ACK_TYPES:
         sender = data.get("from")
         if not isinstance(sender, str) or not sender:
             return None

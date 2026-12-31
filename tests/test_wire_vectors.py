@@ -137,3 +137,20 @@ def test_beacon_vector_authenticates() -> None:
         case["port"],
     )
     assert decode_beacon(datagram, "another-token", now=ts) is None
+
+
+def test_library_vectors_decode() -> None:
+    """Plan Part 1a: both ack versions and an event frame (the Kotlin side reads the v1 ones)."""
+    from meshcore.delivery import decode_ack
+    from meshcore.messages import decode_state_frame_ex
+
+    lib = VECTORS["library"]
+    for name in ("held_v1", "held_v2", "ack_v2_from_hub"):
+        kind, payload = decode_control(lib[name])
+        event = decode_ack(kind, payload)
+        assert event is not None and event["id"].author == "laptop", name
+    assert json.loads(lib["held_v1"])["type"] == "clip_held"
+    assert json.loads(lib["held_v2"])["type"] == "held"
+    frame = decode_state_frame_ex(raw(lib["event_frame_b64"]))
+    assert frame.is_event and frame.ttl == 600 and frame.to == ("laptop",)
+    assert frame.body == b"opaque-body"

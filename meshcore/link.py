@@ -25,8 +25,8 @@ from meshcore.config import DEFAULT_MAX_FRAME_BYTES
 from meshcore.delivery import decode_ack
 from meshcore.messages import (
     CONTROL_ACK_READY,
-    CONTROL_CLIP_ACK,
-    CONTROL_CLIP_HELD,
+    ACK_TYPES,
+    HELD_TYPES,
     CONTROL_LEAVING,
     CONTROL_ROSTER,
     CONTROL_STATUS_FLOW,
@@ -652,7 +652,7 @@ class Link:
                                     self._on_status(event)
                                 except Exception:
                                     pass
-                        elif msg_type in (CONTROL_ACK_READY, CONTROL_CLIP_HELD, CONTROL_CLIP_ACK):
+                        elif msg_type in (CONTROL_ACK_READY, *HELD_TYPES, *ACK_TYPES):
                             ack = decode_ack(msg_type, payload)
                             if ack is not None and self._on_ack is not None:
                                 try:

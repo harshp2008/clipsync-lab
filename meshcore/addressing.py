@@ -48,7 +48,7 @@ class PortInUseError(OSError):
         flag = "-ltnp" if proto == "tcp" else "-lunp"
         self._message = (
             f"port {port}/{proto} on {host} is already in use by {holder} "
-            "(perhaps a second clipsync, an MCP gateway or tailscale serve; "
+            "(perhaps a second copy of this program, an MCP gateway or tailscale serve; "
             f"check: sudo ss {flag} 'sport = :{port}'). "
             f"Stop it or set a different '{setting}'."
         )
