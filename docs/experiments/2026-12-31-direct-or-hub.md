@@ -21,7 +21,7 @@ to the hub) with the lab scenarios as tests. **No deploy in this run.**
 | Base commit | `9cd4bd5` = `origin/docs/clipsync-plan` after this run merged PR #10 (`58c42e9`) and `origin/main` (`e124d11`) into it |
 | PR | draft #13 on `docs/clipsync-plan`: https://github.com/harshp2008/clipsync-lab/pull/13 |
 | Head commit | the branch tip; code commits `98ca551` (1a), `69b49bb` (1b-d), `d004919` and `09915f0` (lab) |
-| Sandbox | `/tmp/w11c-sandbox.4WpEXG` (55 MB: venvs, `wg` unpacked, raw logs; the results are in `2026-12-31-direct-or-hub-results.jsonl`); deleted at the end, with the 111 node state folders `/tmp/netlab-m*` the lab runs left (fixed: the lab now removes them) |
+| Sandbox | `/tmp/w11c-sandbox.4WpEXG` (55 MB: venvs, `wg` unpacked, raw logs; the results are in `2026-12-31-direct-or-hub-results.jsonl`). **Left in place:** the command guard refused the delete at the end (`rm -rf`), so it and the 111 node state folders `/tmp/netlab-m*-*` (09:53 to 10:59) the lab runs left are listed in the run report for removal by hand; the lab now removes its own state folders |
 | Tools | Python 3.12.3 venv (websockets 15.0.1, cryptography, pytest 9, Pillow, python-xlib) for the suite; Python 3.13.17 venv (websockets 15.0.1) box-like; rootlesskit 3.4.0+dev; iproute2 6.1.0; wireguard-tools `wg` (Ubuntu package, unpacked, not installed); git 2.43.0; gh 2.45.0; Claude Code 2.1.358 |
 | Not touched | the live clipsync daemon (`~/.local/share/clipsync-live-main`), the TV box hub, the tablet, the A55, `~/.config/clipsync`, other runs' worktrees, Harsh's rootless Docker |
 
