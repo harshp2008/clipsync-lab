@@ -5,9 +5,21 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-31 by `2026-12-31-b81-deploy.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-31, B81 memory fix merged and deployed; `2026-12-31-b81-deploy.md`)
+
+* PR #11 merged: `main` is `e124d11`. Box hub, main laptop daemon and old laptop daemon all run it. Revert tag
+  `pre-b81-deploy-2026-12-31`; box backup `/root/clipsync-opt-backup-20261231-pre-b81.tar.gz`; undo commands in the record.
+* 3.12 757 passed x3 (after one run with a load flake, B84); 3.13 747 passed, 10 skipped x3; Kotlin 204, 0 failed,
+  1 skipped, interop 4 of 4.
+* Memory: per round of 4 received images the old daemons grew 10 to 13 MB; the new ones did not grow.
+* Text and images: laptop to laptop both ways, laptops to phone and tablet. Phone or tablet to laptop not checked.
+
+**To do:** send one clip from the phone or tablet by hand; B82 (standby hub keeps clients), B83 (old laptop `xclip`
+read timeout), B84 (load flake). **Bugs:** B81 fixed and deployed; B82 to B84 new and open.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 

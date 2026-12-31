@@ -40,6 +40,11 @@ B67 built; the tablet runs the new build: echo test with Always PNG and Always J
 test group), B53 **VERIFIED** on real Wi-Fi (clip about 1.1 s after the network returns). **Merged into `main`** with
 `fix/image-sync-and-ui` and `fix/timing-bugs-2026-12-23` (revert tag `pre-merge-2026-12-23`). The live laptop daemon,
 the box and the A55 still run older code. Record: `docs/experiments/2026-12-24-startup-failback-tablet.md`.
+The box and both laptops were updated to `main` later that day (`2026-12-24-deploy-main.md`).
+
+**2026-12-31:** the B81 memory fix (PR #11) is **merged and deployed**: box hub, main laptop and old laptop run
+`e124d11`. Delivery checked laptop to laptop and laptops to phone and tablet; phone or tablet to laptop not
+re-checked. Record: `docs/experiments/2026-12-31-b81-deploy.md`.
 
 ## 1. Branches (state on 2026-12-05, before the merge)
 
