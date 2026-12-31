@@ -24,8 +24,10 @@ import json
 import os
 import queue
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -134,6 +136,8 @@ class Scene:
         self.lab.finish()
         self.kind = "tailnet" if PROFILES[profile].wireguard else "lan"
         self.procs: dict[str, Proc] = {}
+        # Every node's state dir lives here, so a killed node leaves nothing behind.
+        self.state_root = tempfile.mkdtemp(prefix="netlab-scene-")
 
     def ip(self, dev: Device) -> str:
         return self.lab.ip_of(dev)
@@ -147,7 +151,8 @@ class Scene:
         peers = [f"--peer={o.name}={self.ip(o)}:{PORT}:{self.kind}" for o in self.members if o is not dev]
         args = ["--mode", "member", f"--token={self.token}", f"--key={self.key}",
                 "--listen", self.ip(dev), "--port", str(PORT),
-                "--relay", f"{self.ip(self.box)}:{PORT}", "--route", self.route, *peers]
+                "--relay", f"{self.ip(self.box)}:{PORT}", "--route", self.route,
+                f"--state-root={self.state_root}", *peers]
         self.procs[dev.name] = Proc(self.lab, dev, args, self.python)
 
     def start(self) -> None:
@@ -223,6 +228,7 @@ class Scene:
         for p in self.procs.values():
             p.stop()
         self.lab.close()
+        shutil.rmtree(self.state_root, ignore_errors=True)
 
 
 # -- scenarios ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -56,7 +57,7 @@ def parse_peer(text: str) -> PeerConfig:
 class Member:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
-        self.state_dir = tempfile.mkdtemp(prefix=f"netlab-{args.name}-")
+        self.state_dir = tempfile.mkdtemp(prefix=f"netlab-{args.name}-", dir=args.state_root)
         self.node = Node(MeshConfig(
             device_id=args.name, name=args.name.upper(), group_id=GROUP, token=args.token,
             e2e_key=args.key, relay=RelayConfig(address=args.relay, device_id="box"),
@@ -108,6 +109,7 @@ class Member:
     def stop(self) -> None:
         self._stop.set()
         self.node.stop()
+        shutil.rmtree(self.state_dir, ignore_errors=True)
 
 
 class Relay:
@@ -150,6 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--route", default="auto", choices=("auto", "hub"))
     p.add_argument("--hub-is-fast", action="store_true")
     p.add_argument("--debounce", type=float, default=2.0)
+    p.add_argument("--state-root", default=None, help="parent folder of the state dir (the lab removes it)")
     args = p.parse_args(argv)
     dev: Member | Relay = Member(args) if args.mode == "member" else Relay(args)
     dev.start()
