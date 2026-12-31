@@ -340,7 +340,13 @@ def watch(
 
 
 def _mb(n: int | None) -> str:
-    return "?" if n is None else f"{n / 1_000_000:.1f} MB"
+    if n is None:
+        return "?"
+    if n < 1000:
+        return f"{n} B"
+    if n < 1_000_000:
+        return f"{n / 1000:.0f} kB"
+    return f"{n / 1_000_000:.1f} MB"
 
 
 def _text_printer(out: TextIO) -> Callable[[TileBoard, list[Change], str | None], None]:

@@ -26,6 +26,10 @@ restart    the laptop's clipsync restarts mid-transfer: the tile survives under 
     python3 scripts/incoming_feed_live_check.py                 # every case, about 2.5 min
     python3 scripts/incoming_feed_live_check.py --case one --case big
     python3 scripts/incoming_feed_live_check.py --keep          # keep the sandbox and logs
+    python3 scripts/incoming_feed_live_check.py --serve --rate 1000000
+        # no cases: keep the group up until Ctrl-C and print where things are, so a reader
+        # (Win11Clip) can follow the laptop's real feed; copy on a sender by replacing its
+        # clipboard file (an image's raw bytes, or text)
 
 Exit code 0 when every case passed. Discovery is off, everything binds 127.0.0.1, image
 notices are off and the D-Bus session address is removed from the children's environment,
@@ -516,11 +520,35 @@ def wait_ready(live: Live, reader: Reader) -> bool:
     return True
 
 
+def serve(live: Live, seconds: float, rate: float | None) -> int:
+    for m in live.members.values():
+        if m.proxy is not None:
+            m.proxy.rate = rate
+    print(f"laptop feed:  CLIPSYNC_CONTROL_SOCKET={live.members['laptop'].sock}", flush=True)
+    print(f"  watch it:   python3 -m clipsync.cli incoming --socket {live.members['laptop'].sock}", flush=True)
+    for name in ("tablet", "phone"):
+        print(f"{name} copies: replace {live.members[name].clip} (cp image.png there)", flush=True)
+    print(f"laptop clipboard file: {live.members['laptop'].clip}", flush=True)
+    print(f"senders' upload: {'not slowed' if not rate else f'{rate:.0f} bytes/s'}; Ctrl-C to stop", flush=True)
+    end = time.monotonic() + seconds if seconds > 0 else None
+    try:
+        while end is None or time.monotonic() < end:
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--case", action="append", choices=CASES, help="run only these (repeat)")
     parser.add_argument("--workdir", help="sandbox directory to use (default: a new temp dir)")
     parser.add_argument("--keep", action="store_true", help="keep the sandbox and the logs")
+    parser.add_argument("--serve", action="store_true",
+                        help="run no case: keep the group up until Ctrl-C (or --serve-seconds)")
+    parser.add_argument("--serve-seconds", type=float, default=0.0, help="with --serve: stop after this long")
+    parser.add_argument("--rate", type=float, default=0.0,
+                        help="with --serve: the senders' upload speed in bytes/s (default: not slowed)")
     args = parser.parse_args(argv)
     cases = args.case or list(CASES)
     work = Path(args.workdir) if args.workdir else Path(tempfile.mkdtemp(prefix="clipsync-incoming-live-"))
@@ -536,6 +564,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"--- {name}\n{m.child.tail(40) if m.child else ''}")
             return 1
         log("group up: relay, laptop, tablet, phone")
+        if args.serve:
+            return serve(live, args.serve_seconds, args.rate or None)
         for case in cases:
             if not settle(live):
                 log("  the group's clipboards did not settle before the case")
