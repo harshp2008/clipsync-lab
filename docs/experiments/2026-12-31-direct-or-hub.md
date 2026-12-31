@@ -19,6 +19,7 @@ to the hub) with the lab scenarios as tests. **No deploy in this run.**
 | OS | Ubuntu 24.04.5 LTS, GNOME Shell 46.0, kernel 7.0.0-56-generic |
 | Repo | `clipsync-lab`, branch `clipsync-direct-or-hub-rule` (worktree `~/Documents/GITHUB PROJECTS/clipsync-lab-wq-direct-or-hub`; the main checkout was not switched) |
 | Base commit | `9cd4bd5` = `origin/docs/clipsync-plan` after this run merged PR #10 (`58c42e9`) and `origin/main` (`e124d11`) into it |
+| PR | draft #13 on `docs/clipsync-plan`: https://github.com/harshp2008/clipsync-lab/pull/13 |
 | Head commit | the branch tip; code commits `98ca551` (1a), `69b49bb` (1b-d), `d004919` and `09915f0` (lab) |
 | Sandbox | `/tmp/w11c-sandbox.4WpEXG` (venvs, `wg` unpacked, logs) |
 | Tools | Python 3.12.3 venv (websockets 15.0.1, cryptography, pytest 9, Pillow, python-xlib) for the suite; Python 3.13.17 venv (websockets 15.0.1) box-like; rootlesskit 3.4.0+dev; iproute2 6.1.0; wireguard-tools `wg` (Ubuntu package, unpacked, not installed); git 2.43.0; gh 2.45.0; Claude Code 2.1.358 |

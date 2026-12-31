@@ -9,7 +9,7 @@ Last updated: 2026-12-31 by `2026-12-31-direct-or-hub.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
-## DONE (2026-12-31, direct or hub per clip, built, not deployed; `2026-12-31-direct-or-hub.md`, branch `clipsync-direct-or-hub-rule`, draft PR on `docs/clipsync-plan`)
+## DONE (2026-12-31, direct or hub per clip, built, not deployed; `2026-12-31-direct-or-hub.md`, branch `clipsync-direct-or-hub-rule`, draft PR #13 on `docs/clipsync-plan`)
 
 * PR #10 (research, lab) merged into `docs/clipsync-plan`, with `main` (B81) merged in.
 * Plan Part 1a, Python side: ack version 2 names (`held`, `ack`, `item`; version 1 kept for the app), event channel

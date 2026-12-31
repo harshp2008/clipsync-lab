@@ -12,7 +12,7 @@ merged) is **built and checked on the tablet**: read before overwrite, delivery 
 passed, 2 skipped. Not verified: acks on a flaky real network, tablet to laptop through the box. Record:
 `docs/experiments/2026-12-08-ordering-and-delivery-acks.md`.
 
-**2026-12-31:** branch `clipsync-direct-or-hub-rule` (on `docs/clipsync-plan`, draft PR): plan Part 1a on the Python
+**2026-12-31:** branch `clipsync-direct-or-hub-rule` (on `docs/clipsync-plan`, draft PR #13): plan Part 1a on the Python
 side (ack version 2, event channel) and Part 1b-d (direct or hub per item, fallback to the hub). Not deployed. Record:
 `docs/experiments/2026-12-31-direct-or-hub.md`.
 
