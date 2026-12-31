@@ -38,10 +38,10 @@ Collected with `hostname`, `lscpu`, `free -h`, `lsb_release`, `gnome-shell --ver
 * Worktree from `origin/main`; tag `pre-easy-setup-merge-2026-12-31` pushed.
 * Merge of `feat/easy-setup`: no conflicts (see "Merge").
 * Box backup made and copied to the Main laptop; checksums equal (see "Box backup").
+* Gate: three clean runs on 3.12 and 3.13, Kotlin tests, join check (see "Gate").
 
 **To do**
 
-* Gate: three clean runs on 3.12 and 3.13, Kotlin tests.
 * README and handbook to the merged state; PR; merge to `main`.
 * Deploy: box, Main laptop, OLD-LAPTOP, with a test clip after each.
 * Conflict check of the open branches against the new `main`.
@@ -59,6 +59,28 @@ B81 (`meshcore/link.py`, `tests/test_b81_link_inbox.py`). `link.py` merged by it
 (a frame given to `on_payload` is not queued), easy-setup adds the `/pair` helpers and new message names at the top
 of the file; neither touches the other's lines. The only test file of the frozen set the branch touches is
 `tests/acceptance/test_meshcore_groups.py`: five new modules added to the G7 dependency allowlist (not S1 to S14).
+
+## Gate (on the merge commit `2dbb42a`)
+
+Each run is the whole suite once (`python -m pytest -q`, `PYTHONPATH` unset), one process, one run at a time: 3.12 run 1,
+3.13 run 1, 3.12 run 2 and so on, 13:59 to 14:29 IST. Nothing else of this run was going on meanwhile. Load at the start
+5.1 (another run's Go test suite), 14 `claude` processes.
+
+| Run | 3.12 | 3.13 |
+|---|---|---|
+| 1 | 829 passed, 1 skipped, 295 s | 819 passed, 11 skipped, 307 s |
+| 2 | 829 passed, 1 skipped, 283 s | 819 passed, 11 skipped, 310 s |
+| 3 | 829 passed, 1 skipped, 278 s | 819 passed, 11 skipped, 298 s |
+
+Skips as on the branch: the QR read-back test (needs OpenCV) on both, and 10 Pillow tests on 3.13. The counts are the
+branch's (827 / 817) plus the two B81 tests from `main`. 3.13 has one warning, the same one in all three runs.
+
+| Other check | Result |
+|---|---|
+| Kotlin `testDebugUnitTest` under `scripts/android_interop_check.py` (JDK 21, `tsbridge.aar` copied from `~/.local/share/clipsync-build-main`, it is not in git) | 215 tests, 0 failed, 2 skipped, 1 min 42 s; Python received 4 of 4, last clip confirmed |
+| `scripts/android_join_check.py` (the app's join, two key changes and its removal against real Python nodes) | passed |
+| The easy-setup and B81 test files with the live laptop's `/usr/bin/python3` (3.12.3, cryptography 41.0.7, websockets 10.4, pytest 7.4.4) | 73 passed |
+| The same files in a box-like venv (3.13.17, cryptography 43.0.0, websockets 15.0.1) | 70 passed, 1 skipped (OpenCV) |
 
 ## Box backup
 
