@@ -48,8 +48,13 @@ hub, box, phone, tablet or installed Win11Clip.
 8. Docs (`4113945`): readers' guide `docs/design/incoming-feed-readers.md`; design status and section 12.3;
    `status-protocol.md` part 5; README; STATUS; handbook `06`, `08`, `09` (B86), `11`, `14`.
 
+9. Final gate at `4113945` (code as at the final head): full Python suite 916 passed, 0 failed (408 s); Android
+   unit tests 219, 0 failures, 3 skipped (117 s); the Android interop check against the real Python hub passed,
+   the laptop's feed showing the phone's image `sending -> forwarding -> writing -> arrived`.
+10. Measurements with the QUIET file (below).
+
 **To do**
-* Final gate (full suite, Android unit tests), measurements with the QUIET file, PR, report, cleanup.
+* PR, report, cleanup.
 
 **Bugs found**: B86 (open), below. None in the feed itself.
 
@@ -78,8 +83,27 @@ hub, box, phone, tablet or installed Win11Clip.
 | `tests/test_incoming_reader.py` | 16 passed | 11 s |
 | `tests/test_incoming_status_cases.py` | 3 passed, 3 runs (with the two above: 28 passed x3) | 12 s |
 | `tests/acceptance/test_incoming_live.py` (live check `one`, `two`, `restart`) | 1 passed | 18 to 20 s |
-| Live check, all 7 cases | 7 of 7, 3 runs (117 s, 135 s, and the final one below) | |
+| Live check, all 7 cases | 7 of 7, 4 runs (117 s, 135 s, 138 s under QUIET) | |
+| Full Python suite at `4113945` (final gate) | **916 passed**, 0 failed (887 + this run's 29) | 408 s |
+| Android `testDebugUnitTest` (JDK 21) at `4113945` | 219 tests, 0 failures, 3 skipped (the interop and real-adb cases, run by their scripts) | 117 s |
+| Android interop check with the real Python hub and daemon (`scripts/android_interop_check.py`) | passed: 4 of 4 items, the last clip confirmed, the feed showed the phone's image `sending -> forwarding -> writing -> arrived` | 39 s |
 | Live check, quick cases (`one`, or `one two restart`) | without C7's settle step: 11 of 14 runs (3 failed at start-up: B86); with it, under load 9 to 12: 8 of 10 (2 failed in a case; output not kept, most likely case `two`'s order assumption, C7); with it, load 1 to 5: 26 of 26 | about 18 s each |
+
+## Measurements (last, with the work-queue QUIET file set 17:03:44 to 17:07:29 IST)
+
+Live check on loopback (`scripts/incoming_feed_live_check.py`, code at `50a1efa`, the same as the final head),
+times taken by the reader in the script from the moment it replaced the sender's clipboard file. The senders'
+daemons poll every 0.05 s here (the default is 0.5 s, which a real laptop copy adds). Load average 5.0 at the
+start and 4.3 at the end (22 threads), 12 `claude` processes, a WebKit process using about 0.9 of a core.
+Six runs of each (the full run and five runs of `one` and `big`):
+
+| Case | Tile shown after the copy: median (min to max) | Item arrived after the copy |
+|---|---|---|
+| `one`: 2 MB image, 3.6 MB on the wire, upload at 4 MB/s | 0.11 s (0.09 to 0.13) | about 1.1 s |
+| `big`: 15 MB image, 26.7 MB on the wire, upload at 4 MB/s | 0.53 s (0.45 to 3.18; one outlier, the others within 0.57) | 8.05 s median (8.0 to 11.9); the upload alone is 6.7 s at that speed |
+
+The 0.5 s before a 15 MB image's tile is the sender reading, encoding and encrypting the image before it
+announces it; the backlog item "send the announce before the node encrypts" would move the tile earlier.
 
 ## Choices (each with its undo)
 

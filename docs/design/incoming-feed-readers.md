@@ -122,8 +122,11 @@ should use.
 
 | Case | Tile shown after the copy | Item arrived after the copy |
 |---|---|---|
-| 2 MB image | 0.09 to 0.12 s | about 1.1 s |
-| 15 MB image (26.7 MB on the wire, upload slowed to 4 MB/s) | 0.49 to 0.53 s | 7.9 to 8.0 s |
+| 2 MB image (3.6 MB on the wire, upload slowed to 4 MB/s) | median 0.11 s (0.09 to 0.13) | about 1.1 s |
+| 15 MB image (26.7 MB on the wire, upload slowed to 4 MB/s) | median 0.53 s (0.45 to 0.57, one outlier at 3.18 s) | median 8.05 s |
+
+Six runs each, under the work-queue QUIET file, load average 4 to 5 (details in the record). The senders
+poll their clipboard every 0.05 s in the check; a real laptop polls every 0.5 s, which adds up to that.
 
 On a real phone link the upload is the slow part; the 2026-12-30 run measured a 5.9 MB phone image
 showing its tile 0.64 s (median) after the copy and arriving 1.69 s after.
