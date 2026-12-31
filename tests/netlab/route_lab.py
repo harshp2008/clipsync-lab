@@ -13,7 +13,8 @@ Scenarios: ``lan:N`` / ``tailnet:N`` (N members, the box as hub; lan uses the sl
 profile of the research), ``b69`` (one pair cannot reach each other), ``kill-peer`` (a
 receiver is killed while a direct image is on its way, then comes back), ``hub-down`` (the
 box dies, a member becomes hub, the box comes back), ``l1`` (lab issue L1: long tailnet
-image runs, then new processes in the same lab), ``hub-only:N`` (route = "hub").
+image runs, then new processes in the same lab), ``l1-bench[:wait]`` (L1 exactly as the
+research saw it, with ``p2p_bench``), ``hub-only:N`` / ``tailnet-hub:N`` (route = "hub").
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet
 
-from tests.netlab.lab import IP, PROFILES, Device, Lab, inlab, reexec_in_lab
+from tests.netlab.lab import IP, PROFILES, TC, Device, Lab, inlab, reexec_in_lab
 
 PORT = 48765
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -236,7 +237,8 @@ def _counts(scene: Scene, profile: str, n: int, wg: str | None) -> dict[str, Any
     tally = scene.tally(items, receivers)
     # The hub copy follows the direct sends: give the (slow) box time to store it.
     box = scene.procs["box"]
-    wait(lambda: (box.status().get("stored") or {}).get("direct") is not None, 60, step=0.5)
+    if ok_direct:
+        wait(lambda: (box.status().get("stored") or {}).get("direct") is not None, 60, step=0.5)
     return {"items": items, "direct_ok": ok_direct, "direct_failed":
             sorted({d["to"] for d in scene.directs() if not d["ok"]}),
             "box": box.status(), **tally}
@@ -372,6 +374,84 @@ def run_l1(wg: str | None, python: str) -> dict[str, Any]:
         scene.close()
 
 
+def run_l1_bench(wg: str | None, python: str, wait_s: float = 2.0) -> dict[str, Any]:
+    """L1 as the research saw it: ``p2p_bench`` member-hub with 5.5 MB images on the tailnet
+    profile, then the p2p topology in the **same** lab. Snapshots of the queues and sockets
+    show what is left behind."""
+    from tests.netlab.p2p_bench import one_clip, start_topology
+
+    lab = Lab(PROFILES["tailnet"], wg_bin=wg)
+    token = secrets.token_urlsafe(24)
+    key = Fernet.generate_key().decode()
+    box = lab.add("box", "box")
+    members = [lab.add(f"m{i}") for i in range(3)]
+    lab.finish()
+
+    def snapshot() -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for dev in members:
+            q = lab._ns(dev.pid, TC, "-s", "qdisc", "show", check=False).stdout  # noqa: SLF001
+            backlog = [ln.strip() for ln in q.splitlines() if "backlog" in ln and not ln.strip().startswith("backlog 0b")]
+            ss = lab._ns(dev.pid, "ss", "-tanH", check=False).stdout.splitlines()  # noqa: SLF001
+            out[dev.name] = {"backlog": backlog, "tcp": len(ss),
+                             "tcp_states": sorted({ln.split()[0] for ln in ss if ln.split()})}
+        q = lab._ns(lab.switch.pid, TC, "-s", "qdisc", "show", check=False).stdout  # noqa: SLF001
+        out["switch_backlog"] = [ln.strip() for ln in q.splitlines()
+                                 if "backlog" in ln and not ln.strip().startswith("backlog 0b")]
+        return out
+
+    def probe() -> dict[str, Any]:
+        """At a failure: can m0 reach m2 at all (ping on both networks, a bare TCP connect)?"""
+        m0, m2 = members[0], members[2]
+        out: dict[str, Any] = {}
+        for label, host in (("overlay", lab.ip_of(m2)), ("underlay", m2.underlay_ip)):
+            r = lab._ns(m0.pid, "ping", "-c", "3", "-W", "2", host, check=False)  # noqa: SLF001
+            out[f"ping_{label}"] = [ln for ln in r.stdout.splitlines() if "packet loss" in ln]
+        code = ("import socket,sys,time;t=time.monotonic();s=socket.socket();s.settimeout(5);"
+                "r=s.connect_ex((sys.argv[1],int(sys.argv[2])));print(r,round(time.monotonic()-t,3))")
+        r = lab._ns(m0.pid, sys.executable, "-c", code, lab.ip_of(m2), "48765", check=False)  # noqa: SLF001
+        out["tcp_connect_m0_m2"] = r.stdout.strip() or r.stderr.strip()[-200:]
+        for dev in members:
+            r = lab._ns(dev.pid, lab.wg_bin, "show", "wg0", "latest-handshakes", check=False)  # noqa: SLF001
+            now = time.time()
+            out[f"wg_handshake_age_{dev.name}"] = [round(now - int(ln.split()[1])) if ln.split()[1] != "0"
+                                                   else None for ln in r.stdout.splitlines() if ln.split()]
+        return out
+
+    result: dict[str, Any] = {"wait_s": wait_s}
+    try:
+        procs, hub = start_topology(lab, "member-hub", members, box, python, token, key)
+        receivers = ["m1", "m2"]
+        lat = []
+        for seq in range(1, 5):
+            res = one_clip(procs, "m0", receivers, seq, "image", 5_500_000, 180)
+            lat.append(round(res["lat_last"], 2))
+        result.update(member_hub=hub, lat_last_s=lat)
+        for p in procs.values():
+            p.stop()
+        result["right_after_stop"] = snapshot()
+        time.sleep(wait_s)
+        result["before_next"] = snapshot()
+        t = time.monotonic()
+        try:
+            procs2, _ = start_topology(lab, "p2p", members, box, python, token, key)
+            result["next_connected_s"] = round(time.monotonic() - t, 2)
+            res = one_clip(procs2, "m0", receivers, 99, "image", 2_000_000, 120)
+            result["next_clip_s"] = round(res["lat_last"], 2)
+            for p in procs2.values():
+                p.stop()
+            result["next_error"] = None
+        except Exception as exc:  # noqa: BLE001
+            result["next_error"] = repr(exc)[:400]
+            result["next_failed_after_s"] = round(time.monotonic() - t, 2)
+            result["at_failure"] = snapshot()
+            result["probe"] = probe()
+    finally:
+        lab.close()
+    result.update(lost=[], dups=[], wrong=[], errors={})
+    return result
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--wg", default=None)
@@ -383,11 +463,12 @@ def main(argv: list[str]) -> int:
     for name in args.scenarios:
         start = time.monotonic()
         try:
-            if name.startswith(("lan:", "tailnet:", "hub-only:")):
+            if name.startswith(("lan:", "tailnet:", "hub-only:", "tailnet-hub:")):
                 kind, n = name.split(":")
-                profile = {"lan": "lan-slowbox", "tailnet": "tailnet", "hub-only": "lan-slowbox"}[kind]
+                profile = {"lan": "lan-slowbox", "tailnet": "tailnet", "hub-only": "lan-slowbox",
+                           "tailnet-hub": "tailnet"}[kind]
                 result = run_counts(profile, int(n), args.wg, args.python,
-                                    "hub" if kind == "hub-only" else "auto")
+                                    "hub" if kind in ("hub-only", "tailnet-hub") else "auto")
             elif name == "b69":
                 result = run_b69(args.wg, args.python)
             elif name == "kill-peer":
@@ -396,6 +477,9 @@ def main(argv: list[str]) -> int:
                 result = run_hub_down(args.wg, args.python)
             elif name == "l1":
                 result = run_l1(args.wg, args.python)
+            elif name.startswith("l1-bench"):
+                wait_s = float(name.split(":")[1]) if ":" in name else 2.0
+                result = run_l1_bench(args.wg, args.python, wait_s)
             else:
                 raise ValueError(name)
         except Exception as exc:  # noqa: BLE001
