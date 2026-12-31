@@ -9,7 +9,7 @@ The branch was built by the run in [`2026-12-24-easy-setup.md`](2026-12-24-easy-
 
 | What | Value |
 |---|---|
-| Date and time | 2026-12-31, 13:57 IST to (running) |
+| Date and time | 2026-12-31, 13:57 to 15:20 IST (usage-limit stop from about 14:30 to 14:53, nothing running) |
 | Model | Claude Opus 5.5 (Claude Code, unattended) |
 | Repo | `harshp2008/clipsync-lab` |
 | Work branch | `clipsync-easy-setup-merge`, worktree `~/Documents/GITHUB PROJECTS/clipsync-lab-wq-easy-merge` |
@@ -52,10 +52,11 @@ the same morning, PR #12, and `uname -r` today):
 * Deploy: box 15:00, Main laptop 15:01, OLD-LAPTOP 15:03; a test clip after each (see "Deploy").
 * Conflict check of the open branches against the new `main` (see "Open branches").
 * README, STATUS, `08`, `09`, `10`, `11` to the merged and deployed state; the doc tests passed again (205).
+* PR #14 opened ready and merged by a fast-forward of `main` to this branch (`e124d11..b12cc79`), 15:15. Note on PR #6.
+* Tracker section appended to `~/Documents/project-tracker.md` ("2026-12-31 15:15 IST: clipsync one-step setup merged").
 
 **To do**
 
-* Merge to `main` (this branch, fast-forward), report, tracker, clean-up.
 * Later runs: a real join and a removal through the box; the A55's app; B82, B85.
 
 **Bugs**
@@ -226,3 +227,8 @@ After undoing the box, check B82 (restart the Main laptop's daemon if a phone or
   the phone's and tablet's keyboard clipboard history may hold them.
 * Kept for undo: the box backups and `~/.config/clipsync/box/bundle-2026-12-31-easy-setup` (mode 700, holds the hub
   token), `~/.config/clipsync/backup-2026-12-31-pre-easy-setup/` on both laptops, `/root/clipsync-install-20261231-easy-setup` on the box.
+
+## Tracker entry
+
+Appended to `~/Documents/project-tracker.md` on the Main laptop (section "2026-12-31 15:15 IST: clipsync one-step
+setup merged into main and deployed").
