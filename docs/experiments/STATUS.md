@@ -9,7 +9,7 @@ Last updated: 2026-12-31 by `2026-12-31-p2p-vs-hub.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
-## DONE (2026-12-31, peer to peer or hub, research; `2026-12-31-p2p-vs-hub.md`, branch `clipsync-p2p-research`, draft PR on `docs/clipsync-plan`)
+## DONE (2026-12-31, peer to peer or hub, research; `2026-12-31-p2p-vs-hub.md`, branch `clipsync-p2p-research`, draft PR #10 on `docs/clipsync-plan`)
 
 * Answer and rule: `docs/research/p2p-vs-hub.md`; fitted into the plan as Part 1b-d. The box hub forwards the sender's
   exact bytes (552 of 552 lab clips); the re-compression per receiver ended with D9 (2026-12-18).
