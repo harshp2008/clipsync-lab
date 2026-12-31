@@ -5,22 +5,23 @@
 Investigation + prototype for reliable **two-way clipboard sync (text and images)**
 between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 
-## Current state (2026-12-24)
+## Current state (2026-12-31)
 
 | Part | State |
 |---|---|
-| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon` (still on `a69a2ce`, the 2026-12-18 code) |
-| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); last updated 2026-12-18 |
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on both of Harsh's laptops as the user unit `clipsync-daemon` (`main` at `e124d11` since 2026-12-31) |
+| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); runs `e124d11` since 2026-12-31 |
 | Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
 | Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
 | Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 
-Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
-`fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
-tablet runs it; the live laptop daemon, the box and the A55 still run the 2026-12-18 code and are updated separately
-(`docs/project/11-operations-testing-and-deploy.md`). `docs/experiments/STATUS.md` says what is installed and verified.
+Deployed: the box hub and both laptops run `main` at `e124d11`, which adds the B81 memory fix (a laptop daemon kept
+every received clip in memory) to the 2026-12-24 code; revert tag `pre-b81-deploy-2026-12-31`
+([record](docs/experiments/2026-12-31-b81-deploy.md), with the undo commands). The Android apps were not changed by
+that deploy. After a restart of the box hub, check that every device is back on it (B82).
+`docs/experiments/STATUS.md` says what is installed and verified.
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
@@ -46,7 +47,7 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | `examples/` | Commented configs that load through the real loader: relay, laptop member, phone placeholder, and the two-groups note. |
 | `scripts/gen_secrets.py` | Prints a fresh group token + Fernet key; `--write FILE` is 0600 and never overwrites. |
 | `scripts/smoke_two_processes.py` | Headless real-process smoke: relay + two members, file clipboard, loopback, failover check. Stdlib only. |
-| `deploy/` | systemd units (written, not installed) and install notes. |
+| `deploy/` | systemd units (installed on the box and the laptops) and install notes. |
 | [`docs/android-side.md`](docs/android-side.md) | Exact phone steps (UNTESTED). |
 | [`docs/orchestrator/`](docs/orchestrator/) | Plan, decisions, needs-human, final report. |
 

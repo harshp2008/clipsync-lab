@@ -79,6 +79,12 @@ backup, and in the running ruleset; B35). The dry run is still the default.
 * Keep the port free: the box also runs `mcpproxyd` (8765) and Tailscale serve (8766/443); clipsync uses 48765/48766 to avoid them.
 * Bind to the tailnet address, not `0.0.0.0`, until B4 is fixed.
 
+Deployed now: `main` at `e124d11` (2026-12-31), backup and undo commands in
+`docs/experiments/2026-12-31-b81-deploy.md`. The box key is passphrase protected: from a shell outside the desktop
+session use `export SSH_AUTH_SOCK=/run/user/1000/keyring/ssh`. After restarting the hub, check that every device is
+back on it (B82). The live laptop daemons run from detached worktrees (`~/.local/share/clipsync-live-main` on the main
+laptop, `~/.local/share/clipsync-live` on the old one), not from the repo folder.
+
 ### Laptop member (user unit)
 
 The template is `deploy/clipsync-member.service`; it is installed as `clipsync-daemon.service`.
