@@ -17,7 +17,7 @@ Last updated: 2026-12-31 by `2026-12-31-p2p-vs-hub.md`.
   from 3 devices away from home. Nothing built in the daemon or the app.
 * Network lab `tests/netlab/` (plan Part 1b, first piece): rootless via rootlesskit, profiles lan, lan-wifibox,
   lan-slowbox, tailnet; `CLIPSYNC_NETLAB=1` checks 3 passed.
-* B81 found and fixed (members kept every received clip in memory). Python 3.12: 759 passed, 1 skipped.
+* B81 found and fixed (members kept every received clip in memory). Python 3.12: 757 passed, 1 skipped.
 
 **To do:** Harsh's yes to the rule and one read-only look at the box (plan NEEDS_HARSH 6); build Part 1b-d after 1a.
 **Bugs:** B81 fixed on the branch (not deployed).
