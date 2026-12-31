@@ -26,12 +26,16 @@ Nothing live was touched: no live daemon, hub, box, phone, tablet or installed W
 2. Merged `origin/feat/incoming-signal` (PR #6) into a branch from `main` (`5cb4af1`). Seven conflicts, all
    both sides adding code at the same place: kept both (C2). Feed, coming and group suites: 66 passed.
 
-**To do**
-* Full Python suite on the merge.
-* Images in the headless `file` clipboard backend, so separate daemon processes can send images.
-* A reader module and `clipsync incoming`, the test client that prints the feed as ordered tiles.
-* Tests the item names that PR #6 did not have: a big image near the 16 MiB cap, timed out over a real hub,
-  and a live check with separate processes and ports for every case.
-* Docs: design status, reader guide, README, STATUS, handbook, backlog; PR.
+3. Full Python suite on the merge: 887 passed, 0 failed (374 s, load 8 to 12, other runs busy).
+4. The headless `file` clipboard backend keeps PNG, JPEG, GIF and WebP images (`c8c9606`), 9 tests.
+5. `clipsync/incoming_reader.py` and `clipsync incoming`, the reference reader and test client (`6e76323`), 16 tests.
+6. In-process cases at a real laptop daemon's caps: a 15 MB image, a stalled frame timing out over the hub then
+   arriving late, three images in order (`e288ed2`), 3 tests, 3 runs each.
+7. `scripts/incoming_feed_live_check.py`, separate processes, 7 cases, and an acceptance test of its 3 quick
+   cases (`13ee2bd`). B86 found and logged (open).
 
-**Bugs found**: none yet.
+**To do**
+* Docs: design status, reader guide, README, STATUS, handbook, backlog; final gate; PR.
+
+**Bugs found**: B86 (open): a copy on a laptop made while a clip from another device is being written there
+is lost (details in Bugs below).
