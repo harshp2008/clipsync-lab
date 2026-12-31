@@ -18,28 +18,29 @@ shows a code; run `clipsync approve` on the other one and type it. No key or con
 | The first device of all | `scripts/install.sh --new-group NAME` |
 
 `clipsync devices` lists the group, `clipsync revoke DEVICE` takes one out and gives the others a new key,
-`clipsync doctor` explains what is wrong. This is on the branch `feat/easy-setup` (2026-12-24), not in `main` yet:
-the hub and the approving device need this build. Not tried yet: a fresh machine (`apt`) and the box. How it works and
-what it protects: [`docs/design/easy-setup.md`](docs/design/easy-setup.md). Words: the
+`clipsync doctor` explains what is wrong. In `main` since 2026-12-31, and running on the box hub and both laptops
+(the hub and the approving device need this build). Not tried yet: a fresh machine (`apt`), and a real join or
+removal through the box. How it works and what it protects: [`docs/design/easy-setup.md`](docs/design/easy-setup.md). Words: the
 [glossary](docs/project/README.md#5-glossary).
 
-## Current state (2026-12-24)
+## Current state (2026-12-31)
 
 | Part | State |
 |---|---|
-| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon`, and on the old laptop (both on `main` at `555e929` since 2026-12-24) |
-| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); on `555e929` since 2026-12-24 |
-| Joining, device list, removing a device | Built on `feat/easy-setup`, tested on one laptop and with the tablet; not merged, not on the box or the laptops |
+| Laptop daemon (Ubuntu, Wayland via xclip) | Works and in daily use on Harsh's laptop as the user unit `clipsync-daemon`, and on the old laptop (both on `main` at `2dbb42a`, the easy-setup merge, since 2026-12-31 15:01) |
+| Hub on the TV box (`rk3188-box`) | Installed and running since 2026-12-06 (relay for group `family-a`); on `2dbb42a` since 2026-12-31 15:00 |
+| Joining, device list, removing a device | In `main` (2026-12-31). The box and both laptops run it; both laptops and the tablet are in the group's signed device list, the A55 shows as "manual config". Tested on one laptop and with the tablet; no real join or removal through the box yet |
+| Memory (B81) | Members no longer keep every received clip in memory (fixed and deployed 2026-12-31, PR #11) |
 | Android app (`android/`, debug build) | Runs on Harsh's A55 and the test tablet: text and images both ways, built-in clipboard helper, optional built-in Tailscale |
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
 | Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
 | Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 
-Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
-`fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
-box and both laptops run it; the A55 still runs the 2026-12-18 code. `feat/easy-setup` is built on it and not merged
-(revert tag `pre-easy-setup-2026-12-24`); the tablet runs that branch's app. `docs/experiments/STATUS.md` says what is installed and verified.
+Branches: `feat/easy-setup` is **merged into `main`** (2026-12-31, revert tag `pre-easy-setup-merge-2026-12-31`,
+record `docs/experiments/2026-12-31-easy-setup-merge.md`), on top of the B81 fix (PR #11) and the work of
+2026-12-18 to 2026-12-24. The box and both laptops run it; the tablet runs the easy-setup app, the A55 still runs the
+2026-12-18 app. Open pull requests are listed in `docs/experiments/STATUS.md`, which also says what is installed and verified.
 
 **clipsync does not protect passwords or secrets, on the laptop or the phone.** It syncs
 whatever is copied, including anything a password manager marks as secret or sensitive,
@@ -402,8 +403,9 @@ No phone, network or real clipboard needed. Two environments are kept in the rep
 cd android && ./gradlew testDebugUnitTest      # Kotlin unit tests (needs the Android SDK)
 ```
 
-Current counts (2026-12-24, `feat/easy-setup`): 3.12 **827 passed, 1 skipped**; 3.13 **817 passed, 11 skipped** (the
-skips need Pillow or OpenCV); Kotlin 215 tests, 3 skipped. `scripts/e2e_join.sh` checks joining and removing devices with
+Current counts (2026-12-31, `main` after the easy-setup merge): 3.12 **829 passed, 1 skipped**; 3.13 **819 passed,
+11 skipped** (the skips need Pillow or OpenCV), three runs each; Kotlin 215 tests, 0 failed, 2 skipped (run under
+`scripts/android_interop_check.py`). `scripts/e2e_join.sh` checks joining and removing devices with
 real daemons. A branch is done after three consecutive clean runs on both (rule in
 `docs/project/13-agent-rules.md`). The suite covers the wire format, the sync engine (echo,
 re-copy rules, ordering, B68 start rule), meshcore (election, failover and failback, groups,

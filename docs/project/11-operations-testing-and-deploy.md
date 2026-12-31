@@ -4,7 +4,7 @@ How to run it, configure it, deploy it, test it, and read the logs. Commands wer
 against `README.md`, `deploy/README.md` and the experiment records on 2026-12-05. If a command
 here disagrees with the repo, the repo wins; fix this file.
 
-## 0. Add, list and remove devices (2026-12-24, on `feat/easy-setup`)
+## 0. Add, list and remove devices (2026-12-24; in `main` and on the box since 2026-12-31)
 
 | What | Command |
 |---|---|
@@ -121,6 +121,16 @@ The unit runs whatever is checked out in the repo directory. With lingering on, 
 and waits until the desktop session publishes `DISPLAY`, then restarts once into the daemon. It
 stops at logout and starts at the next login. Exit 2 (config) and 3 (port taken) are not restarted.
 A reboot test is pending (2026-12-07).
+
+**Updating the live laptops (since 2026-12-24).** Both live daemons run from a detached worktree, never from a checkout
+that agent runs switch: `~/.local/share/clipsync-live-main` on the Main laptop, `~/.local/share/clipsync-live` on
+OLD-LAPTOP. Update: back up `~/.config/clipsync/member-laptop.toml`, the unit and `~/.local/state/meshcore/`, then
+`git -C <worktree> checkout --detach <commit> && systemctl --user restart clipsync-daemon` (OLD-LAPTOP fetches first).
+Order: box hub, then the Main laptop (its restart also ends B82 if a phone or tablet stayed on its standby hub), then
+OLD-LAPTOP. Check with a test text (`CLIPSYNC-TEST ...`) and `clipsync subscribe`: every other device must show
+`arrived`. The first start of an easy-setup build writes `identity.json` and `members.<group>.json` in
+`~/.local/state/meshcore/` (0600); an older build ignores them, so a rollback does not need to remove them.
+Last run: `docs/experiments/2026-12-31-easy-setup-merge.md`.
 
 ### Phone
 

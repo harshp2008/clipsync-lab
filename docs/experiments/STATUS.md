@@ -5,11 +5,53 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-easy-setup.md`.
+Last updated: 2026-12-31 by `2026-12-31-easy-setup-merge.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
 
-## DONE (2026-12-24, easy setup; `2026-12-24-easy-setup.md`, branch `feat/easy-setup`, pushed, not merged)
+## What runs where (2026-12-31)
+
+| Device | Code | Since |
+|---|---|---|
+| TV box hub (`clipsync-relay`) | `main` at `2dbb42a` (easy-setup merge) | 2026-12-31 15:00 IST |
+| Main laptop daemon (`~/.local/share/clipsync-live-main`) | `2dbb42a` | 2026-12-31 15:01 |
+| OLD-LAPTOP daemon (`~/.local/share/clipsync-live`) | `2dbb42a` | 2026-12-31 15:03 |
+| Tablet | the easy-setup debug app (2026-12-24) | 2026-12-24 |
+| A55 | the 2026-12-18 app | 2026-12-18 |
+
+## Open pull requests and how they merge with `main` (checked 2026-12-31 with `git merge-tree`)
+
+| PR | Branch | Against `main` after the easy-setup merge |
+|---|---|---|
+| #13 | `clipsync-direct-or-hub-rule` | conflicts: `clipsync/config.py`, `meshcore/hub.py`, `messages.py`, `node.py`, the G7 test, `README.md` and docs |
+| #12 | `docs/clipsync-b81-deploy` | conflicts in `README.md`, this file and `09`; its B81 to B84 rows are now in `09` on `main` |
+| #9 | `docs/security-page` | conflicts in docs only |
+| #8 | `cleanup/2026-12` | conflicts: `ConfigStore.kt`, `README.md`, docs |
+| #7 | `clipsync-shizuku-mode` | clean |
+| #6 | `feat/incoming-signal` | conflicts: `meshcore/hub.py`, `link.py`, `messages.py`, `node.py`, the G7 test, `README.md`, this file |
+| #5 | `docs/clipsync-plan` | conflicts in docs only |
+| #4, #3, #1 | design and audit docs | conflict in this file only (#1 also `09`) |
+| #2 | `fix/small-bugs-failure-tests` | conflicts: `clipsync/config.py`, `daemon.py`, `README.md`, docs (as the easy-setup record said) |
+
+## DONE (2026-12-31, easy setup merged and deployed; `2026-12-31-easy-setup-merge.md`)
+
+* Revert point: tag `pre-easy-setup-merge-2026-12-31` (= `e124d11`). `feat/easy-setup` merged without a conflict.
+* Gate on the merge: 3.12 829 passed, 1 skipped x3; 3.13 819 passed, 11 skipped x3; Kotlin 215 tests, 0 failed,
+  2 skipped; the app's join check passed.
+* Box backed up (`~/.config/clipsync/box/backup-2026-12-31-pre-easy-setup/`, checksums equal), then the box hub, the
+  Main laptop and OLD-LAPTOP updated. Test texts both ways between the laptops, to the phone and the tablet, and a
+  test PNG (same SHA-256 on OLD-LAPTOP): all arrived. Both laptops and the tablet are now in the signed device list.
+
+**To do:** a real join and a removal through the box; the A55 app update; B82 to B85. **Bugs:** B82 seen again (the
+tablet stayed on the Main laptop's standby hub after the box restart until that daemon restarted); B85 new (a
+manual-config laptop is listed as kind "other").
+
+## DONE (2026-12-31, B81 fixed and deployed; record on PR #12, branch `docs/clipsync-b81-deploy`)
+
+* B81 (members kept every received clip in memory) fixed in `meshcore/link.py`, merged as `e124d11` (PR #11), and
+  deployed to the box and both laptops. B82 to B84 found there (ledger `09`).
+
+## DONE (2026-12-24, easy setup; `2026-12-24-easy-setup.md`, branch `feat/easy-setup`, merged 2026-12-31)
 
 * Revert point: tag `pre-easy-setup-2026-12-24` (= `555e929`).
 * A new device joins with one command (or the app's "Join a group") and one approval: it shows a code, a device of the
