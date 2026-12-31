@@ -563,6 +563,8 @@ class Link:
     def recv(self) -> list[bytes]:
         """Drain and return all queued payload frames in FIFO order.
 
+        Only frames that arrived while no ``on_payload`` callback was set are queued:
+        a frame given to the callback is not kept (B81).
         Raises LinkError if disconnected.
         """
         if not self.connected:
@@ -662,13 +664,18 @@ class Link:
                     else:
                         raw_bytes = bytes(message)
                         sender_id, payload_bytes = unwrap_data_envelope(raw_bytes)
-                        with self._inbox_lock:
-                            self._inbox.append(payload_bytes)
-                        if self._on_payload is not None:
+                        on_payload = self._on_payload
+                        if on_payload is not None:
+                            # B81: a frame given to the callback is not also queued
+                            # for recv(). The Node never calls recv(), so every clip a
+                            # member received stayed in memory until the link closed.
                             try:
-                                self._on_payload(sender_id, payload_bytes)
+                                on_payload(sender_id, payload_bytes)
                             except Exception:
                                 pass
+                        else:
+                            with self._inbox_lock:
+                                self._inbox.append(payload_bytes)
             except Exception as exc:
                 if first_attempt:
                     first_attempt = False
