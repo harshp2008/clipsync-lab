@@ -4,7 +4,7 @@ A rootless network lab: one Linux network namespace per device, a bridge as the 
 the link, kernel WireGuard for the tailnet profile. Started 2026-12-31 for the peer-to-peer research
 (`docs/research/p2p-vs-hub.md`); it is the first piece of build plan Part 1b.
 
-* `lab.py`: the lab (namespaces, links, shaping, WireGuard mesh, ping). Profiles `lan`, `lan-wifibox`,
+* `lab.py`: the lab (namespaces, links, shaping, WireGuard mesh, ping). Profiles `lan`, `lan-wifibox`, `lan-slowbox`,
   `tailnet`.
 * `benchnode.py`: one device (relay hub, hub member, or peer-to-peer mesh node) with real meshcore
   and clipsync frames, driven by JSON lines on stdin and stdout.

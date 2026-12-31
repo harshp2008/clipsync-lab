@@ -55,11 +55,19 @@ class Profile:
     wireguard: bool = False
     #: lan: the box is on Wi-Fi too (shares the air) instead of on a cable
     box_on_air: bool = False
+    #: lan: cap the box's own throughput (both directions), standing in for a slow box
+    box_cap: LinkShape | None = None
 
 
 PROFILES: dict[str, Profile] = {
     # Home Wi-Fi 5 at a realistic 100 Mbit/s of shared airtime, 1.5 ms per air pass.
     "lan": Profile(name="lan", air=LinkShape(up_mbit=100, down_mbit=100, one_way_ms=1.5)),
+    # The same with the box capped at 18 Mbit/s each way. The real path through the box moved
+    # about 1.1 MB/s end to end on 2026-12-18 (8 MB image, 14 MB frame, about 13 s); the hub
+    # stores the whole frame before it sends it on, so that is about 2.2 MB/s per hop, if the
+    # box is what limits it.
+    "lan-slowbox": Profile(name="lan-slowbox", air=LinkShape(up_mbit=100, down_mbit=100, one_way_ms=1.5),
+                           box_cap=LinkShape(up_mbit=18, down_mbit=18, one_way_ms=0.1)),
     # The same, with the box on Wi-Fi (how it is connected at home is not recorded).
     "lan-wifibox": Profile(name="lan-wifibox", air=LinkShape(up_mbit=100, down_mbit=100, one_way_ms=1.5),
                            box_on_air=True),
@@ -198,6 +206,12 @@ class Lab:
             for hook in ("ingress", "egress"):
                 self._ns(sw, TC, "filter", "add", "dev", port, hook, "matchall",
                          "action", "mirred", "egress", "redirect", "dev", "ifb0")
+        elif p.box_cap is not None and kind == "box":
+            cap = p.box_cap
+            self._ns(dev.pid, TC, "qdisc", "add", "dev", "eth0", "root", "netem",
+                     *self._netem(cap.up_mbit, cap.one_way_ms, cap.jitter_ms))
+            self._ns(sw, TC, "qdisc", "add", "dev", port, "root", "netem",
+                     *self._netem(cap.down_mbit, cap.one_way_ms, cap.jitter_ms))
         elif p.access:
             shape = p.access[kind]
             # Up: the device's own egress. Down: the switch port's egress towards it.

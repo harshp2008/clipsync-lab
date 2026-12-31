@@ -135,7 +135,9 @@ def start_topology(lab: Lab, topo: str, members: list[Device], box: Device | Non
         p.stray = []
     # Hubs first: a member's first connect must find its hub listening.
     for p in procs.values():
-        p.wait_event("ready", 30)
+        # Up to 60 s: on a 10 Mbit/s link the previous topology's last image can still be
+        # draining from the queues, and each connect attempt may wait 10 s.
+        p.wait_event("ready", 90)
     expected_clients = {
         "relay": {hub_name: len(members)},
         "member-hub": {hub_name: len(members) - 1},
@@ -205,17 +207,17 @@ def run(args: argparse.Namespace) -> list[dict[str, Any]]:
     try:
         for prof_name in args.profiles:
             prof = PROFILES[prof_name]
-            for n in args.members:
+            for n, topo in [(n, t) for n in args.members for t in args.topologies]:
+                # A fresh lab (new namespaces) per topology: reusing one after a long image
+                # run on a 10 Mbit/s link left the next topology unable to connect.
                 with Lab(prof, wg_bin=args.wg) as lab:
                     box = lab.add("box", "box")
                     members = [lab.add(f"m{i}") for i in range(n)]
                     lab.finish()
                     rtt = {"m0-m1": lab.ping(members[0], members[1], 10),
                            "m0-box": lab.ping(members[0], box, 10)}
-                    print(f"# {prof_name} n={n} rtt {rtt}", flush=True)
-                    for topo in args.topologies:
-                        if topo == "member-hub" and n < 2:
-                            continue
+                    print(f"# {prof_name} n={n} {topo} rtt {rtt}", flush=True)
+                    if True:  # one topology per lab
                         procs, hub = start_topology(lab, topo, members, box, args.python, token, key)
                         try:
                             sender = members[0].name
@@ -250,6 +252,7 @@ def run(args: argparse.Namespace) -> list[dict[str, Any]]:
                         finally:
                             for p in procs.values():
                                 p.stop()
+                            time.sleep(args.settle)  # let the link queues drain
                             errs = [e for p in procs.values() for e in p.errors if "Traceback" in e
                                     or '"error"' in e]
                             if errs:
@@ -272,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reps-text", type=int, default=15)
     p.add_argument("--reps-image", type=int, default=4)
     p.add_argument("--gap", type=float, default=0.3)
+    p.add_argument("--settle", type=float, default=5.0, help="seconds between topologies")
     p.add_argument("--timeout", type=float, default=240.0)
     p.add_argument("--wg", default=None, help="path of the wg tool (wireguard-tools)")
     p.add_argument("--python", default=sys.executable)
