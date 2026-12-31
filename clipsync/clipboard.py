@@ -145,14 +145,29 @@ class FakeClipboard:
         self.payload = None
 
 
+def _file_image_mime(raw: bytes) -> str | None:
+    """The image type of ``raw`` from its first bytes (the ``file`` backend), or None."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 @dataclass
 class FileClipboardBackend:
-    """Text-only clipboard backed by a plain file.  Test/headless use only.
+    """Clipboard backed by a plain file.  Test/headless use only.
 
     Not the default: select it with ``clipboard_backend = "file"`` plus
     ``clipboard_file = "/path/to/clip.txt"``.  Every ``read()`` re-reads the file,
-    so the daemon's normal poll loop is the polling mechanism.  Images are
-    rejected with :class:`ClipboardError`.
+    so the daemon's normal poll loop is the polling mechanism.  The file holds UTF-8
+    text, or the raw bytes of a PNG, JPEG, GIF or WebP image (told apart by the
+    image's first bytes, which are never valid UTF-8 text), so separate daemon
+    processes can send images too (2026-12-31, the incoming-feed live check).
 
     This is a production seam for running real daemon processes on a headless
     machine (the deployment smoke test).  It never touches Wayland, ``wl-paste``
@@ -173,6 +188,13 @@ class FileClipboardBackend:
             raise ClipboardError(f"cannot read clipboard file {self.path}: {exc}") from exc
         if not raw:
             return None
+        image_mime = _file_image_mime(raw)
+        if image_mime is not None:
+            if len(raw) > MAX_IMAGE_BYTES:
+                raise ClipboardError(
+                    f"clipboard file {self.path} is {len(raw)} bytes, over the image limit"
+                )
+            return image_payload(raw, image_mime)
         if len(raw) > MAX_TEXT_BYTES:
             raise ClipboardError(
                 f"clipboard file {self.path} is {len(raw)} bytes, over the text limit"
@@ -186,13 +208,20 @@ class FileClipboardBackend:
         return text_payload(text, "text/plain")
 
     def write(self, payload: ClipPayload) -> None:
-        if payload.kind != "text" or payload.text is None:
-            raise ClipboardError("file clipboard backend supports text payloads only")
-        raw = payload.text.encode("utf-8")
-        if len(raw) > MAX_TEXT_BYTES:
-            raise ClipboardError(
-                f"text payload is {len(raw)} bytes, over the text limit"
-            )
+        if payload.kind == "image" and payload.data is not None:
+            if _file_image_mime(payload.data) is None:
+                raise ClipboardError(
+                    f"file clipboard backend cannot keep a {payload.mime} image"
+                )
+            raw = payload.data
+        elif payload.kind == "text" and payload.text is not None:
+            raw = payload.text.encode("utf-8")
+            if len(raw) > MAX_TEXT_BYTES:
+                raise ClipboardError(
+                    f"text payload is {len(raw)} bytes, over the text limit"
+                )
+        else:
+            raise ClipboardError("file clipboard backend supports text and image payloads only")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp_name = tempfile.mkstemp(
