@@ -35,7 +35,7 @@ removal through the box. How it works and what it protects: [`docs/design/easy-s
 | Images | Native format plus a PNG copy; settings Original / Always PNG / Always JPEG; phone sends up to 9 MB |
 | Failover | A device takes over when the hub dies and hands back when it returns. Since 2026-12-24: alone on its own hub it goes back within about 1 s of the network returning (was 37 to 38 s) |
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
-| Incoming feed (branch `feat/incoming-signal`, 2026-12-30, not on `main`) | A clip on its way shows on the laptop's `clipsync subscribe` from the moment the sender starts uploading (`incoming` events: `sending`, `forwarding`, `writing`, `arrived`, `failed`, `timed_out`); Win11Clip's loading tile follows it (Win11Clip PR #23). The Android app announces its sends. Not installed anywhere |
+| Incoming feed (branch `clipsync-incoming-status`, 2026-12-31, not on `main`) | A clip on its way shows on the laptop's `clipsync subscribe` from the moment the sender starts uploading (`incoming` events: `sending`, `forwarding`, `writing`, `arrived`, `failed`, `timed_out`); Win11Clip's loading tile follows it (Win11Clip PR #23). `clipsync incoming` prints the feed as tiles in the sender's order. Built on `feat/incoming-signal` (PR #6) and brought onto today's `main`; checked with separate daemon processes (one, three and a 15 MB image, a failure, a timeout, two senders, a restart). The Android app announces its sends. Not installed anywhere. How to read it: [`docs/design/incoming-feed-readers.md`](docs/design/incoming-feed-readers.md) |
 | Unfinished | Files and contacts, the device-graph UI, challenge-response auth (B4), mom's group, Windows/macOS. Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 
 Branches: `feat/easy-setup` is **merged into `main`** (2026-12-31, revert tag `pre-easy-setup-merge-2026-12-31`,
@@ -54,9 +54,11 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | [`docs/research/clipboard-sync.md`](docs/research/clipboard-sync.md) | Final synthesis: why sync breaks, 10-option comparison, recommendation + fallback, privacy note. |
 | [`docs/research/agy-options-landscape.md`](docs/research/agy-options-landscape.md) | Raw agy survey (kept for provenance; reviewer corrections at the top). |
 | [`docs/design/interfaces.md`](docs/design/interfaces.md) | Frozen module contracts that let separately-owned chunks fit together. |
-| [`docs/design/incoming-status-feed.md`](docs/design/incoming-status-feed.md) | Incoming-transfer status feed for Win11Clip placeholder tiles (designed 2026-12-25; built on `feat/incoming-signal` 2026-12-30, record `docs/experiments/2026-12-30-incoming-signal.md`). |
+| [`docs/design/incoming-status-feed.md`](docs/design/incoming-status-feed.md) | Incoming-transfer status feed for Win11Clip placeholder tiles (designed 2026-12-25; built on `feat/incoming-signal` 2026-12-30, records `docs/experiments/2026-12-30-incoming-signal.md` and `2026-12-31-incoming-status.md`). |
+| [`docs/design/incoming-feed-readers.md`](docs/design/incoming-feed-readers.md) | How a reader (Win11Clip) uses the incoming feed, and the tools to develop against it: `clipsync incoming`, the fake feed, the live check. |
 | `clipsync/protocol.py` | Wire format, strict validation of untrusted frames, content hashing. |
-| `clipsync/clipboard.py` | Backend interface, `FakeClipboard`, `WlClipboardBackend` (the default, never executed in tests), and the opt-in `FileClipboardBackend` (headless/test only). |
+| `clipsync/clipboard.py` | Backend interface, `FakeClipboard`, `WlClipboardBackend` (the default, never executed in tests), and the opt-in `FileClipboardBackend` (headless/test only; text or raw image bytes). |
+| `clipsync/incoming.py` / `incoming_reader.py` | The incoming feed (clips on their way) and its reference reader, `clipsync incoming`. |
 | `clipsync/transport.py` | `InMemoryTransport` + `FileTransport` fakes carrying opaque byte frames. |
 | `clipsync/crypto.py` | Optional Fernet E2E codec + scrypt key derivation. |
 | `clipsync/engine.py` | Two-way loop: echo prevention, dedup, ordering, reconnect/outbox. |
@@ -68,6 +70,7 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | `examples/` | Commented configs that load through the real loader: relay, laptop member, phone placeholder, and the two-groups note. |
 | `scripts/gen_secrets.py` | Prints a fresh group token + Fernet key; `--write FILE` is 0600 and never overwrites. |
 | `scripts/smoke_two_processes.py` | Headless real-process smoke: relay + two members, file clipboard, loopback, failover check. Stdlib only. |
+| `scripts/fake_incoming_feed.py`, `scripts/incoming_feed_live_check.py` | A fake incoming feed with scripted scenarios; the feed with separate daemon processes (seven cases, or `--serve` for a reader). |
 | `deploy/` | systemd units (written, not installed) and install notes. |
 | [`docs/android-side.md`](docs/android-side.md) | Exact phone steps (UNTESTED). |
 | [`docs/orchestrator/`](docs/orchestrator/) | Plan, decisions, needs-human, final report. |

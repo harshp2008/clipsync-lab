@@ -1,11 +1,16 @@
 # Incoming-transfer status feed (design, v1)
 
-**Status: BUILT on branch `feat/incoming-signal` (2026-12-30), not on `main`, not installed.**
-meshcore `meshcore/coming.py` (hub, link, node), the daemon's feed `clipsync/incoming.py`, the
-Android app's announce (`wire/Coming.kt`), Win11Clip's reader (Win11Clip PR #23). Record:
-`docs/experiments/2026-12-30-incoming-signal.md`; where the code differs from this text it is listed
-there (choices C3 to C8: extra reasons `receive_off`, `paused`, `undecryptable`, and `written` on
-`arrived`). Design run: `docs/experiments/2026-12-25-incoming-feed-design.md`.
+**Status: BUILT (2026-12-30, branch `feat/incoming-signal`, PR #6) and brought onto today's `main`
+with a reader and live checks (2026-12-31, branch `clipsync-incoming-status`); not merged into
+`main`, not installed.** meshcore `meshcore/coming.py` (hub, link, node), the daemon's feed
+`clipsync/incoming.py`, the reference reader and test client `clipsync/incoming_reader.py`
+(`clipsync incoming`), the Android app's announce (`wire/Coming.kt`), Win11Clip's reader
+(Win11Clip PR #23). **How to read the feed, and the tools to develop against:**
+[`incoming-feed-readers.md`](incoming-feed-readers.md). Records:
+`docs/experiments/2026-12-30-incoming-signal.md` (where the code differs from this text: choices C3
+to C8, extra reasons `receive_off`, `paused`, `undecryptable`, and `written` on `arrived`) and
+`docs/experiments/2026-12-31-incoming-status.md`. Design run:
+`docs/experiments/2026-12-25-incoming-feed-design.md`.
 
 Harsh, 25 Dec 04:55 IST: "when devices send images and it takes time... win11clip should make a
 fake spot for the incoming image(s, there could be more than one) and show them in the correct
@@ -397,3 +402,6 @@ fake clipboard), then a two-process run with separate test instances, ports and 
 * Add `scripts/fake_incoming_feed.py` (build run): serves a control socket at a given path and
   replays scripted scenarios F1, F2, F3, F4, F5, F6 and F7 (EOF, then a new `session`), so
   Win11Clip can test its tiles with no network, no second device and no real clipsync.
+* Built 2026-12-31: `clipsync incoming` (the reference reader, printing tiles in order) and
+  `scripts/incoming_feed_live_check.py` (the cases with separate daemon processes, and `--serve`).
+  See [`incoming-feed-readers.md`](incoming-feed-readers.md) section 7.
