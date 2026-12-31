@@ -963,6 +963,10 @@ def main(
     words = list(sys.argv[1:] if argv is None else argv)
     if words and words[0] in COMMANDS:
         return run_cli(words)
+    if words and words[0] == "incoming":  # the feed's test client (clipsync.incoming_reader)
+        from .incoming_reader import main as incoming_main
+
+        return incoming_main(words[1:])
     if words and words[0] in SETUP_COMMANDS:
         from .setup import run_setup
 
