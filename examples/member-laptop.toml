@@ -40,6 +40,15 @@ poll_interval = 0.2
 # Never set clipboard_backend="file" here: that headless backend is only for tests
 # and would replace your real clipboard with a text file.
 
+# Direct or hub per item (2026-12-31, docs/research/p2p-vs-hub.md).  "auto" (the
+# default) sends an image straight to the other laptops when that is faster: up to 5
+# devices on the home LAN, one receiver over the tailnet; the hub carries the rest and
+# keeps the record.  "hub" sends everything through the hub, as before.
+# route = "auto"
+# Set to true once the hub is fast (wired, keeps up with the Wi-Fi): images to 2 or
+# more receivers then go through it again.
+# hub_is_fast = false
+
 # Preferred hub: the relay from examples/relay.toml.  If it is unreachable, the
 # members elect a hub among themselves and hand back when it returns.
 [relay]

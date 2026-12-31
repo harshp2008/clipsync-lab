@@ -50,6 +50,8 @@ devices available for you to copy or receive from."
   below 3 devices everywhere; on the home Wi-Fi direct up to 5 while the box is the slow path it is today; through
   the hub from 3 devices when the sender is away from home. Text makes no difference. A failed direct send falls back
   to the hub (B69). Build plan Part 1b-d.
+* **Built 2026-12-31** for laptops (branch `clipsync-direct-or-hub-rule`, `docs/design/direct-or-hub.md`), setting
+  `route = "auto" | "hub"`; not deployed. Phones join when the app has a server (Part 1c).
 
 ## 2. Hub failure must "just work"
 

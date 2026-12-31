@@ -899,6 +899,9 @@ def test_g7_dependency_allowlist() -> None:
         "node.py",
         "status.py",  # 2026-12-06: known-device roster, stdlib only (feat/status-routing)
         "delivery.py",  # 2026-12-08: delivery acks, stdlib only (feat/ordering-and-acks)
+        "channels.py",  # 2026-12-31: state and event channels, stdlib only (plan Part 1a)
+        "route.py",  # 2026-12-31: the direct-or-hub rule, stdlib only (plan Part 1b-d)
+        "peers.py",  # 2026-12-31: direct peer links, stdlib + meshcore (plan Part 1b-d)
     }
     for path in files:
         roots = _import_roots(path.read_text(encoding="utf-8"), str(path))

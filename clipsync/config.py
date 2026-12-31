@@ -64,6 +64,8 @@ _ALLOWED_KEYS = frozenset(
         "notify_images",
         "image_helper",
         "png_copy_max_megapixels",
+        "route",
+        "hub_is_fast",
     }
 )
 
@@ -119,6 +121,13 @@ class DaemonConfig:
     # 2026-12-18 fix run (review M1, D8): largest image (megapixels) that also gets a
     # PNG copy in native mode; 0 = never.  Protects Win11Clip, which stores PNG only.
     png_copy_max_megapixels: float = 12.6
+    # 2026-12-31 (plan Part 1b-d, docs/research/p2p-vs-hub.md): "auto" sends an image
+    # straight to other laptops when the rule says direct is faster, with the hub as the
+    # fallback and the record keeper; "hub" = everything through the hub, as before.
+    route: str = "auto"
+    # true once the hub path is fast (a wired hub that keeps up with the Wi-Fi): images to
+    # 2 or more receivers then go through the hub again.
+    hub_is_fast: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.peers, tuple):
@@ -159,6 +168,8 @@ class DaemonConfig:
             # 2026-12-18: room for a MESH_IMAGE_BYTES image (meshcore defaults are 8 MiB).
             max_state_payload_bytes=mesh_state_payload_bytes(),
             max_frame_bytes=mesh_frame_bytes(),
+            route=self.route,
+            hub_is_fast=self.hub_is_fast,
         )
 
     def uses_meshcore(self) -> bool:
@@ -581,6 +592,17 @@ def load_config(path: str | Path) -> DaemonConfig:
             data["connect_timeout"], "connect_timeout"
         )
 
+    route = "auto"
+    if data.get("route") is not None:
+        if data["route"] not in ("auto", "hub"):
+            raise ConfigError(f"'route' must be \"auto\" or \"hub\", got {data['route']!r}")
+        route = data["route"]
+    hub_is_fast = False
+    if data.get("hub_is_fast") is not None:
+        if not isinstance(data["hub_is_fast"], bool):
+            raise ConfigError("'hub_is_fast' must be a bool")
+        hub_is_fast = data["hub_is_fast"]
+
     # discovery, discovery_port, state_dir
     discovery = False
     if "discovery" in data and data["discovery"] is not None:
@@ -730,6 +752,8 @@ def load_config(path: str | Path) -> DaemonConfig:
         discovery=discovery,
         discovery_port=discovery_port,
         state_dir=state_dir,
+        route=route,
+        hub_is_fast=hub_is_fast,
         poll_interval=poll_interval,
         reconnect_delay=reconnect_delay,
         connect_timeout=connect_timeout,

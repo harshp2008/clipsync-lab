@@ -18,11 +18,11 @@ import websockets
 
 from meshcore.addressing import PortInUseError
 from meshcore.delivery import (
-    clip_id,
     encode_ack_ready,
-    encode_clip_ack,
-    encode_clip_held,
-    parse_clip_id,
+    encode_item_ack,
+    encode_item_held,
+    item_id,
+    parse_item_id,
 )
 from meshcore.config import DEFAULT_MAX_FRAME_BYTES, GroupConfig
 from meshcore.link import ws_auth_header, ws_is_closed, ws_serve
@@ -35,8 +35,8 @@ from meshcore.coordination import (
 )
 from meshcore.messages import (
     ACK_VERSION,
+    ACK_TYPES,
     CONTROL_ACK_SUB,
-    CONTROL_CLIP_ACK,
     CONTROL_HELLO,
     CONTROL_LEAVING,
     CONTROL_STATE_SYNC,
@@ -75,6 +75,12 @@ DEAD_PEER_PROBE_S = 30  # and ask again this often
 
 # Clips per group whose confirmations are remembered (memory only).
 _MAX_DELIVERIES = 32
+# Event channel outbox (plan Part 1a): per offline device at most this many events, and
+# per group at most this many bytes in all; the oldest go first. Memory only.
+MAX_OUTBOX_EVENTS = 64
+MAX_OUTBOX_BYTES = 16 * 1024 * 1024
+# Event IDs per group remembered, so a resent event is not forwarded twice.
+_MAX_EVENTS_SEEN = 1024
 
 __all__ = [
     "DEFAULT_MAX_FRAME_BYTES",
@@ -265,6 +271,11 @@ class HubServer:
         # Delivery acks (docs/design/delivery-acks.md): the members that opted in, whether
         # the hub's own device confirms, and who confirmed each recent clip.
         self._ack_ws: set[Any] = set()
+        # The ack version each opted-in connection agreed (1 = old names, for the app).
+        self._ack_version_by_ws: dict[Any, int] = {}
+        # Event channel: group -> device -> event ID -> (expires, monotonic; frame).
+        self._outbox: dict[str, dict[str, dict[StateVersion, tuple[float, bytes]]]] = {}
+        self._events_seen: dict[str, dict[StateVersion, None]] = {}
         self._local_acks: bool = local_acks
         self._on_delivery = on_delivery
         self._deliveries: dict[str, dict[StateVersion, dict[str, Any]]] = {
@@ -391,6 +402,7 @@ class HubServer:
                 self._state_sent_versions.clear()
                 self._status_ws.clear()
                 self._ack_ws.clear()
+                self._ack_version_by_ws.clear()
 
     def _signal_stop(self) -> None:
         if self._stop_event is not None and not self._stop_event.is_set():
@@ -568,13 +580,16 @@ class HubServer:
         extra: dict[str, Any] = {}
         if self._is_ack_device(group_id, sender_id):
             extra = {
-                "clip": clip_id(frame.version),
+                "item": item_id(frame.version),
                 "confirms": [d for d in delivered if d in confirms],
             }
         if sender_id == self._device_id:
+            local_extra = dict(extra)
+            if "item" in local_extra:
+                local_extra["clip"] = local_extra["item"]  # the feed's version 1 name
             self._notify_local_status(
                 {"event": "flow", "v": 1, "dir": "out", "to": list(delivered),
-                 "mime": frame.mime, "bytes": nbytes, "time": now_ms, **extra}
+                 "mime": frame.mime, "bytes": nbytes, "time": now_ms, **local_extra}
             )
         elif queue_by_id.get(sender_id) is not None:
             queue_by_id[sender_id].put_nowait(
@@ -597,6 +612,114 @@ class HubServer:
                         direction="in", peers=sender_id, mime=frame.mime, nbytes=nbytes, now_ms=now_ms
                     )
                 )
+
+    # -- event channel -------------------------------------------------------------
+
+    def _route_event(self, group_id: str, sender_ws: Any, frame: StateFrame, payload: bytes) -> int:
+        """Deliver an event frame once: now to every addressed device online, later (on its
+        ``state_sync``) to every addressed device the group knows that is offline, until its
+        ``ttl`` runs out. Never stored as the key's value. Runs on the loop thread."""
+        version = frame.version
+        seen = self._events_seen.setdefault(group_id, {})
+        if version in seen:
+            return 0  # sent again (a lost answer, a reconnect): everyone has it or has it queued
+        seen[version] = None
+        while len(seen) > _MAX_EVENTS_SEEN:
+            seen.pop(next(iter(seen)))
+        online: set[str] = set()
+        delivered: list[str] = []
+        with self._clients_lock:
+            for other_ws, other_queue in list(self._clients.items()):
+                if self._group_by_ws.get(other_ws) != group_id or ws_is_closed(other_ws):
+                    continue
+                target_id = self._device_id_of(other_ws)
+                # Not yet state_sync: it gets the event from the outbox when it says it.
+                if target_id is None or other_ws not in self._state_capable_ws:
+                    continue
+                online.add(target_id)
+                if (
+                    other_ws == sender_ws
+                    or target_id == version.author
+                    or not frame.addressed_to(target_id)
+                ):
+                    continue
+                other_queue.put_nowait(payload)
+                if target_id not in delivered:
+                    delivered.append(target_id)
+        if self._device_id is not None and self._group_id == group_id:
+            online.add(self._device_id)
+            if version.author != self._device_id and frame.addressed_to(self._device_id):
+                delivered.append(self._device_id)
+                if self._on_state_won is not None:
+                    try:  # the hub's own node tells events from states by the header
+                        self._on_state_won(frame.key, version, frame.body, payload)
+                    except Exception:
+                        pass
+        known = self._known.get(group_id)
+        offline = [
+            entry.id
+            for entry in (known.entries() if known is not None else [])
+            if entry.id not in online and entry.id != version.author and frame.addressed_to(entry.id)
+        ]
+        if frame.to is not None:  # addressed to a device the hub has never seen: keep it too
+            offline += [d for d in frame.to if d not in online and d != version.author and d not in offline]
+        if offline:
+            expires = time.monotonic() + (frame.ttl or 0)
+            group_box = self._outbox.setdefault(group_id, {})
+            for device_id in offline:
+                box = group_box.setdefault(device_id, {})
+                box[version] = (expires, payload)
+                while len(box) > MAX_OUTBOX_EVENTS:
+                    box.pop(next(iter(box)))
+            self._trim_outbox(group_id)
+        sender_id = version.author
+        if delivered:
+            self._emit_flow(group_id, sender_id, sender_ws, frame, delivered, set())
+        if self._on_state_stat is not None and delivered:
+            self._on_state_stat("sent", len(delivered))
+        # Delivered now plus queued for later: 0 means it reached nobody at all.
+        return len(delivered) + len(offline)
+
+    def _trim_outbox(self, group_id: str) -> None:
+        """Drop expired events, then the oldest, until the group's outbox fits its budget."""
+        group_box = self._outbox.get(group_id)
+        if not group_box:
+            return
+        now = time.monotonic()
+        for device_id in list(group_box):
+            box = group_box[device_id]
+            for version in [v for v, (expires, _) in box.items() if expires <= now]:
+                del box[version]
+            if not box:
+                del group_box[device_id]
+        total = sum(len(f) for box in group_box.values() for _, f in box.values())
+        while total > MAX_OUTBOX_BYTES and group_box:
+            oldest = min(
+                ((d, v) for d, box in group_box.items() for v in box),
+                key=lambda dv: dv[1],
+            )
+            device_id, version = oldest
+            total -= len(group_box[device_id].pop(version)[1])
+            if not group_box[device_id]:
+                del group_box[device_id]
+
+    def _flush_outbox(self, group_id: str, ws: Any, queue: Any) -> int:
+        """A device said ``state_sync``: give it its queued events, oldest first, once."""
+        device_id = self._device_id_of(ws)
+        if device_id is None:
+            return 0
+        self._trim_outbox(group_id)
+        box = self._outbox.get(group_id, {}).pop(device_id, None)
+        if not box:
+            return 0
+        for _, frame in sorted(box.items(), key=lambda kv: kv[0]):
+            queue.put_nowait(frame[1])
+        return len(box)
+
+    def outbox_size(self, group_id: str) -> dict[str, int]:
+        """Queued events per offline device (for tests and the status page)."""
+        self._trim_outbox(group_id)
+        return {d: len(box) for d, box in self._outbox.get(group_id, {}).items()}
 
     def _device_id_of(self, ws: Any) -> str | None:
         hello = self._hello_by_ws.get(ws)
@@ -623,13 +746,17 @@ class HubServer:
         record = records.get(frame.version)
         if record is None:
             record = records[frame.version] = {
-                "mime": frame.mime, "bytes": len(frame.body), "acked": set()
+                "mime": frame.mime, "bytes": len(frame.body), "acked": set(),
+                "sent_to": set(), "direct": tuple(frame.direct or ()),
             }
             while len(records) > _MAX_DELIVERIES:
                 records.pop(next(iter(records)))
         return record
 
-    def _to_author(self, group_id: str, author: str, event: dict[str, Any], text: str) -> None:
+    def _to_author(
+        self, group_id: str, author: str, event: dict[str, Any], text: Callable[[int], str]
+    ) -> None:
+        """Pass a delivery event to the author; ``text(v)`` is the message in version ``v``."""
         if author == self._device_id and group_id == self._group_id:
             if self._local_acks and self._on_delivery is not None:
                 try:
@@ -639,20 +766,20 @@ class HubServer:
             return
         with self._clients_lock:
             queues = [
-                self._clients.get(ws)
+                (self._clients.get(ws), self._ack_version_by_ws.get(ws, 1))
                 for ws in self._ack_ws
                 if self._group_by_ws.get(ws) == group_id and self._device_id_of(ws) == author
             ]
-        for queue in queues:
+        for queue, v in queues:
             if queue is not None:
-                queue.put_nowait(text)
+                queue.put_nowait(text(v))
 
     def _tell_held(self, group_id: str, version: StateVersion, waiting: set[str]) -> None:
         self._to_author(
             group_id,
             version.author,
             {"event": "held", "id": version, "waiting": sorted(waiting)},
-            encode_clip_held(version, waiting),
+            lambda v: encode_item_held(version, waiting, v=v),
         )
 
     def _tell_ack(self, group_id: str, version: StateVersion, device_id: str) -> None:
@@ -660,7 +787,7 @@ class HubServer:
             group_id,
             version.author,
             {"event": "ack", "id": version, "from": device_id},
-            encode_clip_ack(version, device_id),
+            lambda v: encode_item_ack(version, device_id, v=v),
         )
 
     def _handle_ack(self, group_id: str, version: StateVersion, device_id: str) -> None:
@@ -674,7 +801,7 @@ class HubServer:
         if not first:
             return
         now_ms = int(self._wall_clock() * 1000)
-        common = {"mime": record["mime"], "nbytes": record["bytes"], "now_ms": now_ms, "clip": clip_id(version)}
+        common = {"mime": record["mime"], "nbytes": record["bytes"], "now_ms": now_ms, "item": item_id(version)}
         for who, direction, peers in (
             (device_id, "in", version.author),
             (version.author, "arrived", [device_id]),
@@ -683,7 +810,8 @@ class HubServer:
                 self._notify_local_status(
                     {"event": "flow", "v": 1, "dir": direction,
                      ("from" if direction == "in" else "to"): peers, "mime": record["mime"],
-                     "bytes": record["bytes"], "time": now_ms, "clip": common["clip"]}
+                     "bytes": record["bytes"], "time": now_ms,
+                     "item": common["item"], "clip": common["item"]}
                 )
                 continue
             if direction == "arrived" and not self._is_ack_device(group_id, who):
@@ -710,6 +838,13 @@ class HubServer:
         version = frame.version
         record = self._delivery(group_id, frame)
         waiting: set[str] = set()
+        # A shorter "direct" list: a direct send failed (plan Part 1b-d). Then only the
+        # devices dropped from it get the item now; the others are still downloading it.
+        direct_now = tuple(frame.direct or ())
+        top_up = frame.direct is not None and set(direct_now) != set(record["direct"])
+        if top_up:
+            record["direct"] = direct_now
+            waiting |= record["sent_to"] - record["acked"]
         with self._clients_lock:
             targets = [
                 (ws, self._clients.get(ws), self._device_id_of(ws))
@@ -722,20 +857,28 @@ class HubServer:
         for ws, queue, target in targets:
             if queue is None or target is None or target == version.author:
                 continue
-            if target in record["acked"] or not frame.addressed_to(target):
+            if target in record["acked"] or not frame.via_hub(target):
+                continue
+            if top_up and self._already_sent_state(ws, frame.key, version):
                 continue
             queue.put_nowait(payload)
             self._mark_sent_state(ws, frame.key, version)
             waiting.add(target)
+        record["sent_to"] |= waiting
         own = self._device_id if group_id == self._group_id else None
         if (
             own is not None
             and own != version.author
             and self._local_acks
             and own not in record["acked"]
-            and frame.addressed_to(own)
+            and frame.via_hub(own)
         ):
             waiting.add(own)
+            if top_up and own not in record["sent_to"] and self._on_state_won is not None:
+                try:  # the hub's own device was dropped from "direct": give it the item
+                    self._on_state_won(frame.key, version, frame.body, payload)
+                except Exception:
+                    pass
         # Confirmations first: the author may have missed them.
         for device_id in sorted(record["acked"]):
             self._tell_ack(group_id, version, device_id)
@@ -838,6 +981,8 @@ class HubServer:
             parsed = decode_state_frame_ex(frame)
         except ValueError:
             parsed = None
+        if parsed is not None and parsed.is_event:
+            return self._route_event(group_id, None, parsed, frame)
         delivered: list[str] = []
         with self._clients_lock:
             for other_ws, other_queue in list(self._clients.items()):
@@ -1123,6 +1268,10 @@ class HubServer:
                             self._log_skew_warning(key, version.author, version.wall_ms, now_ms)
                             continue
 
+                        if parsed.is_event:
+                            self._route_event(bound_group_id, ws, parsed, payload)
+                            continue
+
                         reg = self._state_registers.get(bound_group_id)
                         if reg is None:
                             continue
@@ -1144,7 +1293,8 @@ class HubServer:
                                     ):
                                         target_id = self._device_id_of(other_ws)
                                         # "to" lists who gets it; none means everyone.
-                                        if not parsed.addressed_to(target_id):
+                                        # "direct": the author sent it to them already.
+                                        if not parsed.via_hub(target_id):
                                             continue
                                         other_queue.put_nowait(payload)
                                         self._mark_sent_state(other_ws, key, version)
@@ -1158,13 +1308,14 @@ class HubServer:
                             if (
                                 self._device_id is not None
                                 and self._group_id == bound_group_id
-                                and parsed.addressed_to(self._device_id)
+                                and parsed.via_hub(self._device_id)
                             ):
                                 delivered.append(self._device_id)
                             confirms = {
                                 d for d in delivered if self._is_ack_device(bound_group_id, d)
                             }
-                            self._delivery(bound_group_id, parsed)
+                            record = self._delivery(bound_group_id, parsed)
+                            record["sent_to"] |= confirms
                             if ws in self._ack_ws:
                                 self._tell_held(bound_group_id, version, confirms)
                             self._emit_flow(
@@ -1269,11 +1420,13 @@ class HubServer:
                                 and type(wanted) is int
                                 and wanted >= 1
                             ):
+                                agreed = min(wanted, ACK_VERSION)
                                 with self._clients_lock:
                                     self._ack_ws.add(ws)
-                                queue.put_nowait(encode_ack_ready(min(wanted, ACK_VERSION)))
-                        elif msg_type == CONTROL_CLIP_ACK:
-                            acked = parse_clip_id(data.get("id"))
+                                    self._ack_version_by_ws[ws] = agreed
+                                queue.put_nowait(encode_ack_ready(agreed))
+                        elif msg_type in ACK_TYPES:
+                            acked = parse_item_id(data.get("id"))
                             device_id = self._device_id_of(ws)
                             if acked is not None and device_id is not None and ws in self._ack_ws:
                                 self._handle_ack(bound_group_id, acked, device_id)
@@ -1304,6 +1457,7 @@ class HubServer:
                                         snapshot_count += 1
                                 if self._on_state_stat is not None and snapshot_count > 0:
                                     self._on_state_stat("sent", snapshot_count)
+                            self._flush_outbox(bound_group_id, ws, queue)
                         else:
                             # Malformed / unknown control text is ignored
                             pass
@@ -1333,6 +1487,7 @@ class HubServer:
                 self._state_sent_versions.pop(ws, None)
                 self._status_ws.discard(ws)
                 self._ack_ws.discard(ws)
+                self._ack_version_by_ws.pop(ws, None)
             sender_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sender_task

@@ -137,9 +137,9 @@ def test_a_large_clip_waits_longer() -> None:
 def test_ids_and_messages() -> None:
     assert parse_clip_id(clip_id(V1)) == V1
     assert parse_clip_id([1, 2]) is None and parse_clip_id([True, 0, "a"]) is None
-    assert decode_ack("clip_ack", {"v": 2, "id": clip_id(V1), "from": "x"}) is None
+    assert decode_ack("clip_ack", {"v": 3, "id": clip_id(V1), "from": "x"}) is None
     assert decode_ack("clip_ack", {"v": 1, "id": clip_id(V1)}) is None, "no sender"
-    assert '"v":1' in encode_ack_sub()
+    assert '"v":2' in encode_ack_sub(), "version 2 since the library cut (plan Part 1a)"
 
 
 # -- real hubs -----------------------------------------------------------------------
@@ -278,7 +278,7 @@ def test_a_lost_confirmation_does_not_apply_the_clip_twice(pair: Group) -> None:
     lost: list[str] = []
 
     def lossy(text):
-        if '"clip_ack"' in text and not lost:
+        if '"type":"ack"' in text and not lost:
             lost.append(text)
             return
         send(text)
@@ -346,7 +346,7 @@ def test_a_device_that_comes_back_gets_only_the_latest_clip(tmp_path: Path) -> N
 def test_a_newer_clip_stops_the_retries_of_the_old_one(pair: Group) -> None:
     link = pair.nodes["phone"]._link  # noqa: SLF001
     send = link.send_control
-    link.send_control = lambda text: None if '"clip_ack"' in text else send(text)
+    link.send_control = lambda text: None if '"type":"ack"' in text else send(text)
     pair.copy("laptop", "never confirmed")
     pair.pump(lambda: pair.text("phone") == "never confirmed")
     assert pair.nodes["laptop"].unconfirmed is not None
@@ -364,7 +364,7 @@ def test_a_newer_clip_stops_the_retries_of_the_old_one(pair: Group) -> None:
 def test_pause_stops_the_retries(pair: Group) -> None:
     link = pair.nodes["phone"]._link  # noqa: SLF001
     send = link.send_control
-    link.send_control = lambda text: None if '"clip_ack"' in text else send(text)
+    link.send_control = lambda text: None if '"type":"ack"' in text else send(text)
     pair.copy("laptop", "then paused")
     pair.pump(lambda: pair.text("phone") == "then paused")
     pair.daemons["laptop"].handle_control("pause on")

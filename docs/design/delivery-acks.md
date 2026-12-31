@@ -19,7 +19,11 @@ clip arrived, resending one that was lost while both ends stayed "connected", an
 
 ## 2. Delivery acks, protocol version 1
 
-Supported version range: **1 to 1**. JSON text frames beside the other control frames.
+Supported version range: **1 to 2** (since 2026-12-31). Version 2 is the same protocol with generic names (`held`
+for `clip_held`, `ack` for `clip_ack`, `item` for `clip` in flow events), for meshcore as a library (plan Part 1a). The
+version is agreed per connection with `ack_sub` / `ack_ready`, so a version-1 device (the Android app) keeps the old
+names, and a receiver accepts both. Direct sends (`direct-or-hub.md`) need a version-2 hub. The tables below use the
+version-1 names. JSON text frames beside the other control frames.
 
 **Clip ID** = the state version already in the clear frame header: `[wall_ms, counter, "author"]`. Nothing new is
 invented, and an ack carries the ID only, never content or a content hash.

@@ -17,9 +17,11 @@ between an Ubuntu GNOME **Wayland** laptop and an **Android** phone.
 | Laptop start (B68, 2026-12-24) | A starting laptop daemon no longer puts its old clipboard over the group's newest clip; a copy made while clipsync was off is not sent |
 | Unfinished | The device-graph UI, the phone as a hub, the PixelBoard bridge, a TUI, files and contacts, challenge-response auth (B4), mom's group, Windows/macOS. Win11Clip's loading tile does not show yet for a real image (B78). Open bugs: `docs/project/09-known-issues-and-exceptions.md` |
 | Plan | The next runs, in order, with sizes and what needs Harsh: [`docs/project/15-build-plan.md`](docs/project/15-build-plan.md) |
-| Peer to peer or hub (research, 2026-12-31) | Measured in the network lab: the box forwards clips untouched; direct is faster below 3 devices everywhere and on home Wi-Fi up to 5 while the box is slow; the hub is faster from 3 devices away from home. Recommendation only, nothing built: [`docs/research/p2p-vs-hub.md`](docs/research/p2p-vs-hub.md) |
-| Network lab | `tests/netlab/`: rootless namespaces (rootlesskit), Wi-Fi and tailnet profiles, peer-to-peer prototype; the first piece of plan Part 1b. Run on its own with `CLIPSYNC_NETLAB=1` |
-| Memory (B81, 2026-12-31) | Members kept every received clip in memory until their link closed; fixed on branch `clipsync-p2p-research`, not yet on the live laptops |
+| Peer to peer or hub (research, 2026-12-31) | Measured in the network lab: the box forwards clips untouched; direct is faster below 3 devices everywhere and on home Wi-Fi up to 5 while the box is slow; the hub is faster from 3 devices away from home: [`docs/research/p2p-vs-hub.md`](docs/research/p2p-vs-hub.md) |
+| Direct or hub per clip (built 2026-12-31, **not deployed**) | That rule, built for laptops on branch `clipsync-direct-or-hub-rule` (draft PR on `docs/clipsync-plan`): a laptop sends an image straight to the other laptops when the rule says so, the hub keeps the record, a failed direct send goes through the hub at once. Setting `route = "auto"` (default) or `"hub"` (as before). Phones still go through the hub. [`docs/design/direct-or-hub.md`](docs/design/direct-or-hub.md) (with the deploy plan and undo) |
+| Sync library (plan Part 1a, 2026-12-31) | `meshcore/` speaks generic ack names (version 2, old names kept for the app) and has an event channel (queued at the hub for offline devices, ttl). The Kotlin module is not split out yet. Same branch, not deployed |
+| Network lab | `tests/netlab/`: rootless namespaces (rootlesskit), Wi-Fi and tailnet profiles, the peer-to-peer prototype and the direct-or-hub scenarios with the real `Node` (plan Part 1b). Run on its own with `CLIPSYNC_NETLAB=1` |
+| Memory (B81, 2026-12-31) | Members kept every received clip in memory until their link closed; fixed and merged into `main` (PR #11), not yet on the live laptops |
 
 Branches: the work of 2026-12-18 to 2026-12-24 (`fix/image-sync-and-ui`, `fix/timing-bugs-2026-12-23`,
 `fix/startup-failback-2026-12-23`) is **merged into `main`** (2026-12-24, revert tag `pre-merge-2026-12-23`). The
@@ -38,7 +40,8 @@ encrypted end to end between your own devices; the hub cannot read clips.
 | [`docs/research/clipboard-sync.md`](docs/research/clipboard-sync.md) | Final synthesis: why sync breaks, 10-option comparison, recommendation + fallback, privacy note. |
 | [`docs/research/agy-options-landscape.md`](docs/research/agy-options-landscape.md) | Raw agy survey (kept for provenance; reviewer corrections at the top). |
 | [`docs/research/p2p-vs-hub.md`](docs/research/p2p-vs-hub.md) | Peer to peer or hub on small networks: lab numbers, the recommended rule, the losing options. |
-| [`tests/netlab/`](tests/netlab/README.md) | Rootless network lab (namespaces, netem, WireGuard) and the peer-to-peer vs hub benchmark. |
+| [`tests/netlab/`](tests/netlab/README.md) | Rootless network lab (namespaces, netem, WireGuard), the peer-to-peer vs hub benchmark and the direct-or-hub scenarios. |
+| [`docs/design/direct-or-hub.md`](docs/design/direct-or-hub.md) | Direct or hub per clip: the setting, the rule, the fallback, compatibility, the deploy plan and undo. |
 | [`docs/design/interfaces.md`](docs/design/interfaces.md) | Frozen module contracts that let separately-owned chunks fit together. |
 | `clipsync/protocol.py` | Wire format, strict validation of untrusted frames, content hashing. |
 | `clipsync/clipboard.py` | Backend interface, `FakeClipboard`, `WlClipboardBackend` (the default, never executed in tests), and the opt-in `FileClipboardBackend` (headless/test only). |
@@ -390,8 +393,9 @@ No phone, network or real clipboard needed. Two environments are kept in the rep
 cd android && ./gradlew testDebugUnitTest      # Kotlin unit tests (needs the Android SDK)
 ```
 
-Current counts (2026-12-24): 3.12 **755 passed**; 3.13 **745 passed, 10 skipped** (the skips
-need Pillow). A branch is done after three consecutive clean runs on both (rule in
+Current counts (2026-12-24, `main`): 3.12 **755 passed**; 3.13 **745 passed, 10 skipped** (the skips
+need Pillow). On branch `clipsync-direct-or-hub-rule` (2026-12-31): 3.12 **801 passed, 2 skipped**; 3.13 **791 passed,
+12 skipped** (the extra skips are the network lab modules; `CLIPSYNC_NETLAB=1 tests/netlab`: 14 passed). A branch is done after three consecutive clean runs on both (rule in
 `docs/project/13-agent-rules.md`). The suite covers the wire format, the sync engine (echo,
 re-copy rules, ordering, B68 start rule), meshcore (election, failover and failback, groups,
 LAN, the state channel, delivery acks), the hub, the daemon and the deploy smoke test, all
