@@ -66,3 +66,10 @@ Tailscale (https://github.com/tailscale/tailscale), module tailscale.com v1.106.
   CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
   OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
   OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+mcp-gateway (Harsh Patel's own project, ~/mcp-gateway-repo)
+  Copyright (c) 2026 harshp2008. MIT License.
+  clipsync/qr.py is its terminal QR code encoder (bin/mcp-gateway), copied unchanged.
+  Ideas reused for joining a device: an 8-character one-time code from an alphabet without
+  look-alikes, valid 10 minutes, single use, locked after 5 wrong codes, and the approval
+  prompt on a trusted device.

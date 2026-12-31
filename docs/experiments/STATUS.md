@@ -5,9 +5,23 @@
 Every run updates this file: move items between sections, add the date and the run
 record that changed them. Oldest history stays at the bottom.
 
-Last updated: 2026-12-24 by `2026-12-24-startup-failback-tablet.md`.
+Last updated: 2026-12-24 by `2026-12-24-easy-setup.md`.
 
 **Test device is now the tablet: `R52X708AEHK` (SM-X616B, Android 16).** The A55 is left as it was.
+
+## DONE (2026-12-24, easy setup; `2026-12-24-easy-setup.md`, branch `feat/easy-setup`, pushed, not merged)
+
+* Revert point: tag `pre-easy-setup-2026-12-24` (= `555e929`).
+* A new device joins with one command (or the app's "Join a group") and one approval: it shows a code, a device of the
+  group types it (`clipsync approve`). No key or config file is copied by hand. Design: `docs/design/easy-setup.md`.
+* `scripts/install.sh` (laptop, `--relay`, `--new-group`), `clipsync join`, `approve`, `setup`, `doctor`.
+* Signed device list; `clipsync devices`; `clipsync revoke` gives the others a new token and key; `join --again`.
+* Tablet: join, text both ways, new key, removal and joining again passed in a throwaway group. It is back on
+  `family-a` and keeps this branch's debug build.
+* 3.12 827 passed, 1 skipped x3; 3.13 817 passed, 11 skipped x3; Kotlin 215 tests, 0 failed, 3 skipped.
+
+**To do:** Harsh's merge decision; then the box hub first, then laptops and phones; `install.sh` on a fresh machine;
+approve and remove from the app; a QR scanner. **Bugs:** B70 new and fixed.
 
 ## DONE (2026-12-24, main deployed to the box hub and both live laptops; `2026-12-24-deploy-main.md`)
 

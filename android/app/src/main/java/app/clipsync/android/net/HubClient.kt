@@ -1,5 +1,7 @@
 package app.clipsync.android.net
 
+import app.clipsync.android.mesh.GroupMember
+import app.clipsync.android.mesh.MeshException
 import app.clipsync.android.wire.AckEvent
 import app.clipsync.android.wire.Announce
 import app.clipsync.android.wire.DataEnvelope
@@ -14,6 +16,7 @@ import app.clipsync.android.wire.Limits
 import app.clipsync.android.wire.StateFrame
 import app.clipsync.android.wire.StateVersion
 import app.clipsync.android.wire.SyncState
+import com.google.gson.JsonParser
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -58,6 +61,10 @@ class HubClient(
     private val urls: () -> List<String> = { config.urls },
     /** An image announced on the data channel (2026-12-18 notice), with its sender. */
     private val onAnnounce: (Announce, String?) -> Unit = { _, _ -> },
+    /** This device in the group's device list; null for the one-shot tile connections. */
+    private val member: GroupMember? = null,
+    /** Something for the log only: never a secret. */
+    private val onNote: (String) -> Unit = {},
 ) {
     private val dataCipher by lazy { Fernet(config.e2eKey) }
     /** The address of the current or last attempt. */
@@ -195,6 +202,24 @@ class HubClient(
         }
     }
 
+    private fun groupSaid(ws: WebSocket, text: String) {
+        if (member == null || "\"group_" !in text) return
+        val message = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: return
+        inGroup { m -> m.onMessage(message)?.let(ws::send) }
+    }
+
+    /** A device list that does not check out changes nothing; the reason goes to the log. */
+    private fun inGroup(work: (GroupMember) -> Unit) {
+        val m = member ?: return
+        try {
+            work(m)
+        } catch (e: MeshException) {
+            onNote("device list not used: ${e.message}")
+        } catch (e: RuntimeException) { // gson: a field of a wrong type
+            onNote("device list not used: ${e.javaClass.simpleName}")
+        }
+    }
+
     @Synchronized
     private fun superseded() {
         state.currentVersion()?.let(delivery::superseded)
@@ -291,6 +316,7 @@ class HubClient(
         // Before state_sync, so the answer comes before the hub's stored clip does.
         if (acks) ws.send(Acks.SUB)
         ws.send(Control.STATE_SYNC)
+        member?.let { ws.send(it.onConnected()) }
         state.pendingFrame()?.let {
             delivery.sent(StateFrame.decode(it).version)
             ws.send(it.toByteString())
@@ -331,7 +357,8 @@ class HubClient(
                 webSocket.close(1000, null)
                 dropped(webSocket, "hub leaving")
             } else {
-                Acks.parse(text)?.let { hubSaid(webSocket, it) }
+                val event = Acks.parse(text)
+                if (event != null) hubSaid(webSocket, event) else groupSaid(webSocket, text)
             }
         }
 
@@ -343,8 +370,11 @@ class HubClient(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
             dropped(webSocket, "closed $code")
 
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            // Our token is refused: maybe the group has a new key. On OkHttp's thread, not under our lock.
+            if (response?.code == 403) inGroup { it.onRefused(url) }
             dropped(webSocket, response?.let { "HTTP ${it.code}" } ?: t.javaClass.simpleName)
+        }
     }
 
     private companion object {

@@ -59,15 +59,17 @@ class MainActivity : Activity() {
         )
 
         val status = TextView(this).also { column.addView(it) }
+        button("Join a group") { startActivity(Intent(this, JoinActivity::class.java)) }
+        shownSettings = settings(store)
         // --- Tailscale inside the app (docs/design/embedded-tailscale.md) ---
         column.addView(TextView(this).apply { text = "\nTailscale in this app"; textSize = 18f })
         tailnetStatus = TextView(this).also { column.addView(it) }
         tailnetButton = Button(this).apply {
             setOnClickListener(View.OnClickListener { startActivity(Intent(this@MainActivity, TailnetSetupActivity::class.java)) })
         }.also { column.addView(it) }
-        column.addView(TextView(this).apply { text = "\nHub"; textSize = 18f })
+        column.addView(TextView(this).apply { text = "\nHub (by hand; \"Join a group\" fills this in)"; textSize = 18f })
         fun showStatus() {
-            status.text = setupStatus(store.load() != null, store.serviceEnabled)
+            status.text = setupStatus(store.load() != null, store.serviceEnabled, GroupStore(this).removed())
         }
 
         val urls = input("Hub addresses, preferred first (ws://host:48765/)", store.field("urls"))
@@ -78,6 +80,7 @@ class MainActivity : Activity() {
 
         fun save(): Boolean {
             store.save(urls.text.toString(), token.text.toString(), key.text.toString(), device.text.toString(), group.text.toString())
+            shownSettings = settings(store)
             val ok = runCatching {
                 val config = store.load()!!
                 app.clipsync.android.wire.Fernet(config.e2eKey)
@@ -211,8 +214,15 @@ class MainActivity : Activity() {
     private var setupButton: Button? = null
     private val helperChanged: () -> Unit = { showHelperStatus() }
 
+    /** The settings in the fields. After a join they are old, and "Save" would put them back. */
+    private var shownSettings = ""
+
+    private fun settings(store: ConfigStore) =
+        listOf("urls", "device_id", "group_id").joinToString("|", transform = store::field) + store.serviceEnabled
+
     override fun onResume() {
         super.onResume()
+        if (settings(ConfigStore(this)) != shownSettings) return recreate()
         HelperManager.get(this).addListener(helperChanged)
         showHelperStatus()
         tailnet = if (AndroidTailnetPrefs(this).enabled) Tailnet.get(this) else null

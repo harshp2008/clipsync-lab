@@ -26,6 +26,7 @@ class DebugConfigActivity : Activity() {
             Fernet(key.trim()) // refuses a malformed key before anything is stored
             val store = ConfigStore(this)
             store.save(urls, token, key, extra("device_id"), extra("group_id"))
+            store.saveName(null) // a name from an earlier "Join a group" goes with that group
             store.serviceEnabled = true
             stopService(android.content.Intent(this, SyncService::class.java))
             SyncService.start(this)

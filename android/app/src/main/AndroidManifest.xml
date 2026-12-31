@@ -34,6 +34,15 @@
             </intent-filter>
         </activity>
 
+        <!-- "Join a group" (docs/design/easy-setup.md). A turn of the screen must not end a join. -->
+        <activity
+            android:name=".JoinActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:exported="false"
+            android:label="Join a group"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
+
         <activity
             android:name=".TrampolineActivity"
             android:excludeFromRecents="true"

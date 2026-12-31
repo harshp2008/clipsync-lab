@@ -60,7 +60,12 @@ meshcore file is standard-library only.
 | `node.py` | `Node` facade: roles member/relay, hub or client, publish/publish_state/on_state, security gate |
 | `addressing.py` | `Address`, `ordered_addresses`, `LastGoodStore` (remembers last working host:port per peer) |
 | `discovery.py` | UDP beacons (HMAC-authenticated), expiry, `create_udp_socket` |
-| `crypto.py` | `GroupCipher` (Fernet), lazy import of `cryptography` |
+| `crypto.py` | `GroupCipher` (Fernet), P-256 keys, sealed boxes, HKDF; lazy import of `cryptography` |
+| `pairing.py` | Joining with a code: both sides of the exchange, message by message (2026-12-24, `docs/design/easy-setup.md`) |
+| `rendezvous.py` | The hub's `/pair` meeting point for a device that has no token yet |
+| `enroll.py` | The new device's side over the network: find a hub, wait for the approval, catch up on a new key |
+| `members.py` | The group's signed device list, this device's two long-term keys, the group's current token and key |
+| `membership.py` | The list on a running node: follow it, add, remove, change to a new key |
 
 ### 3.2 `clipsync/` (the clipboard app, about 4.2k lines Python)
 
@@ -74,12 +79,14 @@ meshcore file is standard-library only.
 | `transport.py` | `Transport` interface, in-memory and file fakes, `FrameTooLarge` |
 | `config.py` | TOML loader for the daemon, includes group, relay, peers, discovery, mesh tuning |
 | `daemon.py` | `ClipboardDaemon` loop, backoff, signals, `clipsync` CLI (relay role is the same command) |
+| `setup.py`, `qr.py` | `clipsync join`, `approve`, `devices`, `revoke`, `setup`, `doctor`; the QR code in the terminal (2026-12-24) |
 | `crypto.py`, `relay_*.py`, `peer.py`, `mesh_transport.py` | **Legacy** single-relay path and old event adapter, kept until the Android client is proven, then deleted (B6) |
 
 ### 3.3 `android/` (Kotlin, built, run on one phone)
 
 See `05-android.md` for the full picture. Parts: `wire/` (Fernet, frames, versions, loop prevention), `clip/`
-(blob, image fit/codec, item picking), `net/HubClient.kt` (stub hub client), `helper/`
+(blob, image fit/codec, item picking), `net/HubClient.kt` (stub hub client), `mesh/` (joining and the device
+list, the Kotlin side of `meshcore/pairing.py` and `members.py`; no clipboard code), `JoinActivity`, `helper/`
 (Shizuku user service and shell-identity URI reads), `SyncService` (foreground service, boot
 receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug-only
 `DebugClipActivity` and `DebugConfigActivity`.
@@ -110,6 +117,9 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
   Max message 11,193,004 bytes (1009 above that). No TLS (see B4).
 * **Text frames = control:** `hello`, `roster`, `leaving`, `state_sync`; opt-in: `status_sub`/`status_roster`/`status_flow`, `ack_sub`/`ack_ready`/`clip_held`/`clip_ack`.
   Hello: `{device_id, group_id?, name, perm?, temp_rank?, will_hub}`.
+* **Joining and the device list (2026-12-24, additive; old builds ignore them):** `pair_*` and `group_*` control
+  messages, and two paths that need no token: `/pair` (join with a code) and `/group` (get the new key after a
+  removal, by signature). Exact steps: `docs/design/easy-setup.md`.
 * **Binary frames = data.** State frame:
   `00 6D 63 32 73 00 | u32be header_len | header JSON {v:1,key,hlc:[wall_ms,counter],author} | Fernet token`.
   Header is clear so the hub can compare versions without the key. Old event frames start with `\0mc2d\0` and are ignored by new clients.
@@ -151,7 +161,11 @@ receiver), `Tiles` (Send/Get), `Clipboard`, `ConfigStore`, `MainActivity`, debug
 * **Token crosses `ws://` in cleartext** (B4). Someone sniffing the LAN could join the hub and see metadata
   or spam, but cannot read or forge clips. Planned fix: challenge-response (`HMAC(token, nonce)`),
   no certificates. Until then use a tailnet or trusted LAN only.
-* **Revocation** is manual key rotation; removing a device from a roster does not revoke its key.
+* **Joining (2026-12-24):** the new device shows a one-time code (10 minutes, 5 tries), a device of the group types
+  it; the token and key travel sealed to the new device. Not a PAKE: see the limits in `docs/design/easy-setup.md`.
+* **Revocation (2026-12-24):** `clipsync revoke DEVICE` removes the device from the signed list and gives every other
+  listed device a new token and key. What the device already received stays on it. A device on an old build is not in
+  the list and must join again after a revoke.
 * **Wrong-key member:** can publish ciphertext the hub cannot validate; honest members drop it
   (`dropped_undecryptable`). Documented limitation.
 * **Android:** token and key wrapped with the Android Keystore, backups off, setup screen blocks

@@ -28,6 +28,11 @@ from meshcore.messages import (
     CONTROL_CLIP_ACK,
     CONTROL_CLIP_HELD,
     CONTROL_LEAVING,
+    CONTROL_GROUP_HEAD,
+    CONTROL_GROUP_HELLO,
+    CONTROL_GROUP_LOG,
+    CONTROL_PAIR_MSG,
+    CONTROL_PAIR_WAITING,
     CONTROL_ROSTER,
     CONTROL_STATUS_FLOW,
     CONTROL_STATUS_ROSTER,
@@ -83,16 +88,34 @@ def ws_connect(url: str, token: str, **kwargs: Any) -> Any:
     return _ws_connect(url, extra_headers=headers, **kwargs)
 
 
+def ws_connect_open(url: str, **kwargs: Any) -> Any:
+    """Open a client connection without a token (a new device's ``/pair`` request)."""
+    if _NEW_API:
+        return _ws_connect(url, **_NO_PROXY, **kwargs)
+    return _ws_connect(url, **kwargs)
+
+
+def _bare_path(path: str | None) -> str:
+    return (path or "/").split("?", 1)[0]
+
+
 def ws_serve(
     handler: Callable[..., Any],
     *,
     authorize: Callable[[str | None], bool],
+    open_paths: frozenset[str] = frozenset(),
     **kwargs: Any,
 ) -> Any:
-    """Serve ``handler``, answering 403 when ``authorize(header)`` is false."""
+    """Serve ``handler``, answering 403 when ``authorize(header)`` is false.
+
+    A request for one of ``open_paths`` needs no token; the handler must check it
+    itself (:func:`ws_path`).
+    """
     if _NEW_API:
 
         def process_request(connection: Any, request: Any) -> Any:
+            if _bare_path(request.path) in open_paths:
+                return None
             if authorize(request.headers.get("Authorization")):
                 return None
             return connection.respond(HTTPStatus.FORBIDDEN, "")
@@ -100,11 +123,45 @@ def ws_serve(
     else:
 
         async def process_request(path: str, request_headers: Any) -> Any:
+            if _bare_path(path) in open_paths:
+                return None
             if authorize(request_headers.get("Authorization")):
                 return None
             return (HTTPStatus.FORBIDDEN, [], b"")
 
     return _ws_serve(handler, process_request=process_request, **kwargs)
+
+
+def ws_path(ws: Any) -> str:
+    """The path of a server-side connection, without its query."""
+    path = ws.request.path if _NEW_API else getattr(ws, "path", "/")
+    return _bare_path(path)
+
+
+def ws_remote_host(ws: Any) -> str:
+    """The peer's IP address of a server-side connection ("" when unknown)."""
+    address = getattr(ws, "remote_address", None)
+    if isinstance(address, (tuple, list)) and address:
+        return str(address[0])
+    return ""
+
+
+def ws_refused_status(exc: BaseException) -> int | None:
+    """The HTTP status of a refused handshake (403 from a hub that predates ``/pair``)."""
+    status = getattr(exc, "status_code", None)  # legacy InvalidStatusCode
+    if status is None:
+        response = getattr(exc, "response", None)  # 13+ InvalidStatus
+        status = getattr(response, "status_code", None)
+    return int(status) if isinstance(status, int) else None
+
+
+def ws_limit_size(ws: Any, max_size: int) -> None:
+    """Lower the largest message one server-side connection may send (``/pair``)."""
+    protocol = getattr(ws, "protocol", None)
+    if _NEW_API and protocol is not None and hasattr(protocol, "max_size"):
+        protocol.max_size = max_size
+    elif hasattr(ws, "max_size"):
+        ws.max_size = max_size
 
 
 def ws_auth_header(ws: Any) -> str:
@@ -192,14 +249,17 @@ def relay_url(port: int, host: str = "127.0.0.1") -> str:
     return f"ws://{host}:{port}/"
 
 
-def probe_hub(url: str, token: str, timeout: float) -> bool:
+def probe_hub(
+    url: str, token: str, timeout: float, on_refused: Callable[[], None] | None = None
+) -> bool:
     """Return True when the hub answers an authenticated handshake within ``timeout``.
 
     The probe performs a real WebSocket connect and immediately closes it, so
     the hub never sees an invalid upgrade and does not log a failed handshake
     for every election round. The whole operation is bounded by ``timeout``, so
     the election's probe-timeout semantics are unchanged. Kept here so the
-    probe has one named seam and its timeout is easy to test.
+    probe has one named seam and its timeout is easy to test. ``on_refused`` is called
+    when a hub is there but does not accept the token.
     """
     async def _connect_and_close() -> None:
         ws = await ws_connect(
@@ -215,7 +275,9 @@ def probe_hub(url: str, token: str, timeout: float) -> bool:
     try:
         asyncio.run(asyncio.wait_for(_connect_and_close(), timeout))
         return True
-    except Exception:
+    except Exception as exc:
+        if on_refused is not None and ws_refused_status(exc) == 403:
+            on_refused()
         return False
 
 
@@ -246,8 +308,14 @@ class Link:
         on_status: Callable[[dict[str, Any]], None] | None = None,
         on_ack: Callable[[dict[str, Any]], None] | None = None,
         keepalive: float | None = None,
+        on_pair: Callable[[dict[str, Any]], None] | None = None,
+        on_refused: Callable[[], None] | None = None,
     ) -> None:
         self._url: str = url
+        # pair_waiting and pair_msg from the hub (meshcore.rendezvous), passed on as they are.
+        self._on_pair: Callable[[dict[str, Any]], None] | None = on_pair
+        # The hub is there but does not take the token. Must not wait.
+        self._on_refused: Callable[[], None] | None = on_refused
         # Seconds between pings, to notice a connection that is dead without a close.
         self._keepalive: float | None = keepalive
         self._on_ack: Callable[[dict[str, Any]], None] | None = on_ack
@@ -659,6 +727,15 @@ class Link:
                                     self._on_ack(ack)
                                 except Exception:
                                     pass
+                        elif msg_type in (
+                            CONTROL_PAIR_WAITING, CONTROL_PAIR_MSG,
+                            CONTROL_GROUP_HEAD, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO,
+                        ):
+                            if self._on_pair is not None:
+                                try:
+                                    self._on_pair(payload)
+                                except Exception:
+                                    pass
                         elif msg_type == CONTROL_LEAVING:
                             break
                     else:
@@ -677,6 +754,8 @@ class Link:
                             with self._inbox_lock:
                                 self._inbox.append(payload_bytes)
             except Exception as exc:
+                if self._on_refused is not None and ws_refused_status(exc) == 403:
+                    self._on_refused()
                 if first_attempt:
                     first_attempt = False
                     self._connect_error = exc

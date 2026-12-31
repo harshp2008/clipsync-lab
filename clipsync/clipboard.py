@@ -874,9 +874,10 @@ def resolve_clipboard_backend(
 
     Resolution table:
     1. If XDG_SESSION_TYPE == "wayland" and xclip is on PATH and DISPLAY is set -> "xclip", "wayland session"
-    2. Else if wl-paste and wl-copy are on PATH -> "wayland", "wl-clipboard on PATH"
-    3. Else if xclip is on PATH and DISPLAY is set -> "xclip", "x11 session"
-    4. Else raises :class:`ConfigError` listing missing tools and fix instructions.
+    2. Else if xclip is on PATH, DISPLAY is set and nothing says Wayland -> "xclip", "x11 session" (B70)
+    3. Else if wl-paste and wl-copy are on PATH -> "wayland", "wl-clipboard on PATH"
+    4. Else if xclip is on PATH and DISPLAY is set -> "xclip", "x11 session"
+    5. Else raises :class:`ConfigError` listing missing tools and fix instructions.
     """
     lookup = shutil.which if which is None else which
     environ = os.environ if env is None else env
@@ -888,6 +889,11 @@ def resolve_clipboard_backend(
 
     if session_type == "wayland" and has_xclip and has_display:
         return "xclip", "wayland session"
+    # B70 (2026-12-24): an X11 desktop that also has wl-clipboard installed (the installer
+    # puts both on every laptop) picked wl-clipboard, which cannot work without Wayland.
+    wayland = session_type == "wayland" or bool(str(environ.get("WAYLAND_DISPLAY") or "").strip())
+    if has_xclip and has_display and not wayland:
+        return "xclip", "x11 session"
     if has_wl:
         return "wayland", "wl-clipboard on PATH"
     if has_xclip and has_display:

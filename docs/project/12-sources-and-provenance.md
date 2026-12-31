@@ -100,6 +100,24 @@ If you cannot point to a record for a VERIFIED claim, downgrade it.
 * Source: the pasted prompt "CC-clipsync-helper-launch-fix" (Harsh, from chat Claude's live finding), run by Sonnet 5.5. Record `docs/experiments/2026-12-06-helper-launch-fix.md`.
 * B45 evidence (hang-up after 0.05 s / 0.12 s leaves no helper; logcat "WIFI TLS disconnect" 0.27 s after "adbd service requested") is chat Claude's, reported in the prompt. This run did not re-run the USB repro; it verified the fix with the app itself on the phone.
 
+## 4e. 2026-12-24 easy-setup run (pairing and device setup)
+
+* Source: the pasted prompt "CC-clipsync-easy-setup" (Harsh), run by Opus 5.6. Record `docs/experiments/2026-12-24-easy-setup.md`; design `docs/design/easy-setup.md`.
+* The pages below were found with a web search on 2026-12-24 and used through the search excerpts, **not read in full**. The LocalSend, Syncthing and OWASP numbers were not checked against the live page.
+
+| Topic | Source | Used for |
+| --- | --- | --- |
+| KDE Connect | [verification key mix-up, bug 501352](https://bugs.kde.org/show_bug.cgi?id=501352), [2016 thread "Security and TOFU"](https://mail.kde.org/pipermail/kdeconnect/2016-November/001723.html) | a key pair per device, a check value the user compares |
+| Syncthing | [configuration reference](https://docs.syncthing.net/users/config.html) (`introducer`, `skipIntroductionRemovals`) | the device list, removals included, travels to every device |
+| Tailscale | [auth keys](https://tailscale.com/kb/1085/auth-keys/), [device approval](https://tailscale.com/docs/features/access-control/device-management/device-approval) | one command plus one approval |
+| Magic Wormhole | [known vulnerabilities](https://magic-wormhole.readthedocs.io/en/latest/attacks.html), [client protocol](https://sources.debian.org/src/magic-wormhole/0.18.0-1/docs/client-protocol.rst) | one-time short codes, few tries, the server is not trusted |
+| Signal linked devices | [Google Threat Intelligence, 2025-02-19](https://cloud.google.com/blog/topics/threat-intelligence/russia-targeting-signal-messenger) | a scanned QR code must still ask, with the device's name |
+| LocalSend | [protocol](https://github.com/localsend/protocol) | multicast discovery on a LAN |
+| SPAKE2 | [RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html) | key confirmation in both directions; a slow hash for the code |
+| PBKDF2 rounds | [OWASP password storage cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) | 600 000 rounds of HMAC-SHA256 |
+| Android key agreement | [KeyAgreement](https://developer.android.com/reference/javax/crypto/KeyAgreement): ECDH from API 11, XDH from API 33 | P-256 and not X25519 |
+| Harsh's MCP gateway | `~/mcp-gateway-repo` (MIT), read in the repo | code format and limits; the QR encoder (see `NOTICE`) |
+
 ## 5. Known gaps in provenance
 
 * Test counts for older branches are quoted from their run records, not re-run for this handbook.
