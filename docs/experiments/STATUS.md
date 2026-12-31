@@ -51,6 +51,22 @@ manual-config laptop is listed as kind "other").
 * B81 (members kept every received clip in memory) fixed in `meshcore/link.py`, merged as `e124d11` (PR #11), and
   deployed to the box and both laptops. B82 to B84 found there (ledger `09`).
 
+## DONE (2026-12-30, incoming feed built, build plan Part 0; `2026-12-30-incoming-signal.md`, branch `feat/incoming-signal`, draft PR #6)
+
+* meshcore early signal (`coming_sub`/`coming_ready`, `state_coming`, `state_dropped`, generic names), the daemon's
+  `incoming` feed on `subscribe`, the Android app's announce, B77 fixed; Win11Clip reads it (Win11Clip PR #23) and
+  its `--slow` live check passes with a 5.9 MB image (tile median 0.64 s, 9 of 10 runs within 1 s). Nothing installed.
+
+**To do:** Harsh: review both PRs, O17, O18; Part P merges. **Bugs:** B77 and B78 fixed; none new open.
+
+## DONE (2026-12-25, incoming-transfer status feed, design only; `2026-12-25-incoming-feed-design.md`, branch `docs/burn-clipsync-feed-design`, draft PR)
+
+* Spec `docs/design/incoming-status-feed.md`: wire frames `coming_sub`/`coming_ready`, `state_coming`, `state_dropped`
+  (meshcore, generic); local `incoming` events on the existing `subscribe` stream; states `sending`, `forwarding`,
+  `writing`, `arrived`, `failed`, `timed_out`; restart, link/unlink, security, test plan. No code, 0 tests run.
+
+**To do:** built 2026-12-30 (above). **Bugs:** none new.
+
 ## DONE (2026-12-24, easy setup; `2026-12-24-easy-setup.md`, branch `feat/easy-setup`, merged 2026-12-31)
 
 * Revert point: tag `pre-easy-setup-2026-12-24` (= `555e929`).

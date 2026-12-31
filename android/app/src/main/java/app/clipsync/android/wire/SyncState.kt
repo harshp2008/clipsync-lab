@@ -224,7 +224,7 @@ class SyncState(
         val plain = message.encode()
         if (plain.size > Limits.MAX_STATE_PAYLOAD_BYTES) return null
         val next = hlc.publish()
-        val frame = StateFrame(KEY, next, cipher.encrypt(plain)).encode()
+        val frame = StateFrame(KEY, next, cipher.encrypt(plain), payload.mime).encode()
         version = next
         ownFrame = frame
         ownPayload = payload

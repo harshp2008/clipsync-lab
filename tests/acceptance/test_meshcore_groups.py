@@ -904,6 +904,7 @@ def test_g7_dependency_allowlist() -> None:
         "enroll.py",  # 2026-12-24: the new device's side; websockets only through link.py
         "members.py",  # 2026-12-24: signed device list; crypto through meshcore.crypto
         "membership.py",  # 2026-12-24: the node's part in that list, stdlib only
+        "coming.py",  # 2026-12-30: early signal, stdlib only (feat/incoming-signal)
     }
     for path in files:
         roots = _import_roots(path.read_text(encoding="utf-8"), str(path))

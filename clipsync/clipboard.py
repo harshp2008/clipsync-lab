@@ -828,6 +828,14 @@ class XclipClipboardBackend:
                     "install wl-clipboard"
                 )
             argv = WlClipboardBackend.build_write_command(payload.mime)
+        elif len(data) > XCLIP_MAX_WRITE_BYTES:
+            # B77: a plain X11 session has no wl-copy to hand it to, and xclip would leave
+            # the clipboard stuck (B19). Refuse it plainly; the image helper serves it.
+            raise ClipboardError(
+                f"{len(data)} bytes is more than xclip can serve on X11; "
+                "install python-xlib for the image helper (pip install python-xlib, "
+                "or the 'images' extra) and keep image_helper on"
+            )
         rc, _out, err = self._run(argv, data, timeout=self.WRITE_TIMEOUT)
         if rc != 0:
             detail = err.decode("utf-8", "replace").strip()[:200]

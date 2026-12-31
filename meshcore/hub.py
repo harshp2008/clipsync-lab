@@ -18,6 +18,17 @@ from typing import Any, Callable, Iterable
 import websockets
 
 from meshcore.addressing import PortInUseError
+from meshcore.coming import (
+    PHASE_FORWARDING,
+    PHASE_SENDING,
+    REASON_REJECTED,
+    REASON_SUPERSEDED,
+    Announced,
+    decode_coming,
+    encode_coming_ready,
+    encode_state_coming,
+    encode_state_dropped,
+)
 from meshcore.delivery import (
     clip_id,
     encode_ack_ready,
@@ -51,12 +62,15 @@ from meshcore.coordination import (
 from meshcore.members import LogError, MemberLog, MemberStore, group_challenge, token_hash
 from meshcore.messages import (
     ACK_VERSION,
+    COMING_VERSION,
     CONTROL_ACK_SUB,
     CONTROL_CLIP_ACK,
     CONTROL_GROUP_HEAD,
     CONTROL_GROUP_HELLO,
     CONTROL_GROUP_LOG,
     CONTROL_GROUP_SUB,
+    CONTROL_COMING_SUB,
+    CONTROL_STATE_COMING,
     CONTROL_HELLO,
     CONTROL_LEAVING,
     CONTROL_PAIR_SEND,
@@ -212,6 +226,7 @@ class HubServer:
         on_pair: Callable[[dict[str, Any]], None] | None = None,
         members: dict[str, MemberStore] | None = None,
         first_log: Callable[[MemberLog], bool] | None = None,
+        on_coming: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         if not isinstance(host, str) or len(host) == 0:
             raise ValueError("host must be a non-empty string")
@@ -326,6 +341,12 @@ class HubServer:
         self._group_requests = 0
         # Devices that asked to be listed (None: the hub's own): (group, message).
         self._askers: dict[Any, tuple[str, str]] = {}
+        # Early signal (meshcore.coming, docs/design/incoming-status-feed.md): the members
+        # that opted in, the versions announced per group whose frame has not come yet, and
+        # the callback that serves the hub's own device.
+        self._coming_ws: set[Any] = set()
+        self._announced: dict[str, Announced] = {g.id: Announced() for g in self._groups}
+        self._on_coming = on_coming
 
         self._lock = threading.Lock()
         self._clients_lock = threading.Lock()
@@ -1026,7 +1047,7 @@ class HubServer:
                 continue
             if target in record["acked"] or not frame.addressed_to(target):
                 continue
-            queue.put_nowait(payload)
+            self._put_state(ws, queue, payload, frame)
             self._mark_sent_state(ws, frame.key, version)
             waiting.add(target)
         own = self._device_id if group_id == self._group_id else None
@@ -1102,6 +1123,107 @@ class HubServer:
                 MAX_CLOCK_AHEAD_S,
             )
 
+    # -- early signal --------------------------------------------------------------
+
+    def _put_state(self, ws: Any, queue: Any, payload: bytes, frame: StateFrame | None) -> None:
+        """Queue a state frame for ``ws``, announced first (phase ``forwarding``) to a
+        member that opted in, so it knows the frame is on its way before it arrives."""
+        if frame is not None and ws in self._coming_ws:
+            queue.put_nowait(
+                encode_state_coming(
+                    frame.key, frame.version, len(payload), mime=frame.mime, to=frame.to,
+                    phase=PHASE_FORWARDING,
+                )
+            )
+        queue.put_nowait(payload)
+
+    def _own_device_in(self, group_id: str) -> str | None:
+        return self._device_id if group_id == self._group_id else None
+
+    def _tell_local_coming(self, event: dict[str, Any]) -> None:
+        if self._on_coming is not None:
+            try:
+                self._on_coming(event)
+            except Exception:
+                logger.debug("coming callback failed", exc_info=True)
+
+    def _handle_state_coming(self, group_id: str, ws: Any, data: dict[str, Any]) -> None:
+        """An author says it is about to upload a state frame: tell its receivers now."""
+        with self._clients_lock:
+            sender_hello = self._hello_by_ws.get(ws)
+        event = decode_coming(CONTROL_STATE_COMING, data)
+        if sender_hello is None or event is None or event["phase"] != PHASE_SENDING:
+            return
+        key, version = event["key"], event["version"]
+        if version.author != sender_hello.device_id:
+            return  # same author check as for state frames
+        now_ms = int(self._wall_clock() * 1000)
+        if version.wall_ms > now_ms + MAX_CLOCK_AHEAD_S * 1000:
+            return  # its frame would be refused
+        if event["wire_bytes"] > self._max_frame_bytes:
+            return  # too big: the connection is closed when it comes
+        reg = self._state_registers.get(group_id)
+        stored = reg.get(key) if reg is not None else None
+        if stored is not None and stored.version >= version:
+            return  # it would not be forwarded: nobody needs to wait for it
+        to = event["to"]
+
+        def addressed(device_id: str | None) -> bool:
+            return to is None or (device_id is not None and device_id in to)
+
+        text = encode_state_coming(
+            key, version, event["wire_bytes"], mime=event["mime"], to=to, phase=PHASE_SENDING
+        )
+        told: set[str] = set()
+        with self._clients_lock:
+            for other_ws in list(self._coming_ws):
+                target = self._device_id_of(other_ws)
+                queue = self._clients.get(other_ws)
+                if (
+                    other_ws is ws
+                    or queue is None
+                    or target is None
+                    or target == version.author
+                    or self._group_by_ws.get(other_ws) != group_id
+                    or ws_is_closed(other_ws)
+                    or not addressed(target)
+                ):
+                    continue
+                queue.put_nowait(text)
+                told.add(target)
+        own = self._own_device_in(group_id)
+        if own is not None and own != version.author and addressed(own) and self._on_coming:
+            told.add(own)
+            self._tell_local_coming({**event, "phase": PHASE_SENDING})
+        if told:
+            self._announced[group_id].add(key, version, told)
+
+    def _tell_dropped(self, group_id: str, key: str, version: StateVersion, reason: str) -> None:
+        """The announced ``version`` will not come: tell the devices that were told of it."""
+        told = self._announced[group_id].pop(key, version)
+        if not told:
+            return
+        own = self._own_device_in(group_id)
+        if own is not None and own in told:
+            self._tell_local_coming(
+                {"event": "dropped", "key": key, "version": version, "reason": reason}
+            )
+        text = encode_state_dropped(key, version, reason)
+        with self._clients_lock:
+            queues = [
+                self._clients.get(ws)
+                for ws in self._coming_ws
+                if self._group_by_ws.get(ws) == group_id and self._device_id_of(ws) in told
+            ]
+        for queue in queues:
+            if queue is not None:
+                queue.put_nowait(text)
+
+    def announced_count(self, group_id: str, author: str | None = None) -> int:
+        """How many announced versions wait for their frame (for tests and diagnostics)."""
+        announced = self._announced.get(group_id)
+        return announced.count(author) if announced is not None else 0
+
     def _already_sent_state(
         self, ws: Any, key: str, version: StateVersion
     ) -> bool:
@@ -1152,7 +1274,7 @@ class HubServer:
                     target_id = self._device_id_of(other_ws)
                     if parsed is not None and not parsed.addressed_to(target_id):
                         continue
-                    other_queue.put_nowait(frame)
+                    self._put_state(other_ws, other_queue, frame, parsed)
                     self._mark_sent_state(other_ws, key, version)
                     count += 1
                     if target_id is not None and target_id != version.author:
@@ -1423,6 +1545,7 @@ class HubServer:
                             if self._on_state_stat is not None:
                                 self._on_state_stat("rejected_skew", 1)
                             self._log_skew_warning(key, version.author, version.wall_ms, now_ms)
+                            self._tell_dropped(bound_group_id, key, version, REASON_REJECTED)
                             continue
 
                         reg = self._state_registers.get(bound_group_id)
@@ -1448,7 +1571,7 @@ class HubServer:
                                         # "to" lists who gets it; none means everyone.
                                         if not parsed.addressed_to(target_id):
                                             continue
-                                        other_queue.put_nowait(payload)
+                                        self._put_state(other_ws, other_queue, payload, parsed)
                                         self._mark_sent_state(other_ws, key, version)
                                         forward_count += 1
                                         # The author can have a second connection (an
@@ -1475,6 +1598,7 @@ class HubServer:
                             )
                             if self._on_state_stat is not None and forward_count > 0:
                                 self._on_state_stat("sent", forward_count)
+                            self._announced[bound_group_id].pop(key, version)
 
                             if self._on_state_won is not None:
                                 try:
@@ -1484,8 +1608,12 @@ class HubServer:
                         else:
                             if self._on_state_stat is not None:
                                 self._on_state_stat("ignored", 1)
+                            stored = reg.get(key)
+                            if stored is not None and stored.version > version:
+                                self._tell_dropped(
+                                    bound_group_id, key, version, REASON_SUPERSEDED
+                                )
                             if ws in self._ack_ws:
-                                stored = reg.get(key)
                                 if stored is not None and stored.version == version:
                                     self._resend(bound_group_id, parsed, payload, ws)
                                 elif stored is not None and stored.version > version:
@@ -1583,6 +1711,20 @@ class HubServer:
                         elif msg_type in (CONTROL_GROUP_SUB, CONTROL_GROUP_LOG, CONTROL_GROUP_HELLO):
                             if ws in self._hello_by_ws:
                                 self._group_message(ws, bound_group_id, msg_type, data, queue)
+                        elif msg_type == CONTROL_COMING_SUB:
+                            wanted = data.get("v")
+                            if (
+                                ws in self._hello_by_ws
+                                and type(wanted) is int
+                                and wanted >= 1
+                            ):
+                                with self._clients_lock:
+                                    self._coming_ws.add(ws)
+                                queue.put_nowait(
+                                    encode_coming_ready(min(wanted, COMING_VERSION))
+                                )
+                        elif msg_type == CONTROL_STATE_COMING:
+                            self._handle_state_coming(bound_group_id, ws, data)
                         elif msg_type == CONTROL_CLIP_ACK:
                             acked = parse_clip_id(data.get("id"))
                             device_id = self._device_id_of(ws)
@@ -1610,7 +1752,7 @@ class HubServer:
                                             self._device_id_of(ws)
                                         ):
                                             continue
-                                        queue.put_nowait(entry.frame_bytes)
+                                        self._put_state(ws, queue, entry.frame_bytes, held)
                                         self._mark_sent_state(ws, key, entry.version)
                                         snapshot_count += 1
                                 if self._on_state_stat is not None and snapshot_count > 0:
@@ -1647,6 +1789,7 @@ class HubServer:
                 self._group_ws.discard(ws)
                 self._askers.pop(ws, None)
                 self._stale_ws.discard(ws)
+                self._coming_ws.discard(ws)
             self._pair.member_gone(ws)
             sender_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
